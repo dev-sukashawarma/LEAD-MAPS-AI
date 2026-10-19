@@ -35,7 +35,7 @@ describe('AI outreach', () => {
 
   it('sends an AI-written opener as text and records it', async () => {
     const db = testDb()
-    updateSettings(db, { productInfo: 'We export coconut charcoal.' })
+    updateSettings(db, { productInfo: 'We export coconut charcoal.', aiInstructions: 'Ask for their monthly volume.' })
     const lead = insertLead(db, { name: 'Acme', city: 'Dubai', category: 'Pemasok', timezone: 'Asia/Dubai', kind: 'investor' })
     startAiOutreach(db, [lead.id], NOW)
     const wa = fakeWa()
@@ -44,7 +44,7 @@ describe('AI outreach', () => {
     expect((await processOutbox(db, wa.client, NOW, ai.ai)).processed).toBe(true)
 
     expect(ai.calls).toEqual([
-      { leadName: 'Acme', category: 'Pemasok', city: 'Dubai', country: 'AE', kind: 'investor', productInfo: 'We export coconut charcoal.' },
+      { leadName: 'Acme', category: 'Pemasok', city: 'Dubai', country: 'AE', kind: 'investor', productInfo: 'We export coconut charcoal.', instructions: 'Ask for their monthly volume.' },
     ])
     expect(wa.calls).toEqual([{ kind: 'text', to: lead.phoneE164, body: 'Hello Acme, we export coconut charcoal. Interested?' }])
     expect(db.select().from(messages).get()).toMatchObject({ author: 'ai', direction: 'out', body: 'Hello Acme, we export coconut charcoal. Interested?' })

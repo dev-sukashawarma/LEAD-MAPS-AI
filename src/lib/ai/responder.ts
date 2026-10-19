@@ -24,6 +24,7 @@ export interface AiResponder {
   respond(context: {
     leadName: string
     productInfo: string
+    instructions?: string
     messages: Array<{ role: 'user' | 'assistant'; content: string }>
   }): Promise<AiDecision>
   /** First message to a lead that has never been contacted (linked WhatsApp, no template). */
@@ -37,6 +38,19 @@ export type OpenerContext = {
   country: string
   kind: 'business' | 'investor'
   productInfo: string
+  instructions?: string
+}
+
+/** Owner's direction, appended to every prompt; facts still come only from the company info. */
+function instructionsBlock(instructions: string | undefined): string {
+  const text = instructions?.trim()
+  if (!text) return ''
+  return `
+
+The business owner gave these instructions. Follow them for the goal of the conversation, tone and what to say or avoid, but never invent facts that are not in the company information:
+<owner_instructions>
+${text}
+</owner_instructions>`
 }
 
 const OPT_OUT_FOOTER = {
@@ -58,7 +72,7 @@ Rules:
 
 <company_info>
 ${ctx.productInfo || 'A company looking for new business partners.'}
-</company_info>`
+</company_info>${instructionsBlock(ctx.instructions)}`
   const target =
     ctx.kind === 'investor'
       ? 'This is an investor. Introduce the company briefly and ask whether they would be open to hearing about the investment opportunity.'
@@ -154,7 +168,7 @@ export function createRouterResponder({
       return `${text}\n\n${ctx.country === 'ID' ? OPT_OUT_FOOTER.id : OPT_OUT_FOOTER.en}`
     },
 
-    async respond({ leadName, productInfo, messages }): Promise<AiDecision> {
+    async respond({ leadName, productInfo, instructions, messages }): Promise<AiDecision> {
       const systemPrompt = `You are an AI sales assistant responding to a prospect on WhatsApp.
 Prospect Business Name: ${leadName}
 
@@ -170,7 +184,7 @@ Instructions:
    - "opt_out": Prospect asks to be unsubscribed or to stop messaging.
    - "needs_human": Complex negotiation, angry customer, request to speak with a human manager, or edge case.
 3. You MUST respond with ONLY a valid JSON object in this exact schema, without additional commentary:
-{"reply": "<your response message>", "intent": "<interested | not_interested | question | opt_out | needs_human>"}`
+{"reply": "<your response message>", "intent": "<interested | not_interested | question | opt_out | needs_human>"}${instructionsBlock(instructions)}`
 
       return parseDecision(await complete([{ role: 'system', content: systemPrompt }, ...messages]))
     },

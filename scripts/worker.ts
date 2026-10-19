@@ -35,10 +35,15 @@ async function main() {
   }
 
   let stopping = false
-  process.on('SIGINT', () => {
+  const shutdown = () => {
+    if (stopping) return
     stopping = true
-    console.log('Stopping worker after current tick...')
-  })
+    console.log('Stopping worker...')
+    // The WhatsApp socket keeps the event loop alive, so exit explicitly.
+    setTimeout(() => process.exit(0), 2000)
+  }
+  process.on('SIGINT', shutdown)
+  process.on('SIGTERM', shutdown)
 
   console.log('LeadMap-AI worker started')
   if (hasCloudWa) console.log('WhatsApp Cloud API configured')

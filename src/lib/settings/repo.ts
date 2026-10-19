@@ -4,6 +4,8 @@ import { settings } from '@/lib/db/schema'
 
 export type Settings = {
   productInfo: string
+  /** Owner's direction for the AI: goal of the chat, tone, what to say or avoid. */
+  aiInstructions: string
   dailyCap: number
   minDelaySec: number
   maxDelaySec: number
@@ -25,6 +27,7 @@ export type WaLinkStatus = 'disconnected' | 'connecting' | 'qr' | 'connected'
 
 export const DEFAULT_SETTINGS: Settings = {
   productInfo: '',
+  aiInstructions: '',
   // Linked (unofficial) WhatsApp accounts get banned for volume; start low.
   dailyCap: 20,
   minDelaySec: 30,
@@ -44,6 +47,7 @@ export const DEFAULT_SETTINGS: Settings = {
 export const settingsPatchSchema = z
   .object({
     productInfo: z.string().max(10_000),
+    aiInstructions: z.string().max(5_000),
     dailyCap: z.number().int().min(1).max(1000),
     minDelaySec: z.number().int().min(5).max(3600),
     maxDelaySec: z.number().int().min(5).max(3600),

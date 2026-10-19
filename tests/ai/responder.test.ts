@@ -156,3 +156,30 @@ describe('writeOpener', () => {
     await expect(ai.writeOpener!({ leadName: 'A', category: null, city: null, country: 'AE', kind: 'business', productInfo: 'x' })).rejects.toThrow()
   })
 })
+
+describe('owner instructions', () => {
+  function capture(content: string) {
+    const bodies: Array<{ messages: Array<{ role: string; content: string }> }> = []
+    const fakeFetch = (async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string))
+      return new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200 })
+    }) as unknown as typeof fetch
+    return { bodies, ai: createRouterResponder({ baseUrl: 'http://router/v1', model: 'combo', fetch: fakeFetch }) }
+  }
+
+  it('adds the instructions to the opener and reply prompts', async () => {
+    const opener = capture('Hello!')
+    await opener.ai.writeOpener!({ leadName: 'A', category: null, city: null, country: 'AE', kind: 'business', productInfo: 'x', instructions: 'Goal: book a call. Never mention prices.' })
+    expect(opener.bodies[0].messages[0].content).toContain('<owner_instructions>\nGoal: book a call. Never mention prices.\n</owner_instructions>')
+
+    const reply = capture('{"reply":"Sure","intent":"question"}')
+    await reply.ai.respond({ leadName: 'A', productInfo: 'x', instructions: 'Answer in one sentence.', messages: [{ role: 'user', content: 'hi' }] })
+    expect(reply.bodies[0].messages[0].content).toContain('Answer in one sentence.')
+  })
+
+  it('leaves the prompt unchanged without instructions', async () => {
+    const opener = capture('Hello!')
+    await opener.ai.writeOpener!({ leadName: 'A', category: null, city: null, country: 'AE', kind: 'business', productInfo: 'x', instructions: '  ' })
+    expect(opener.bodies[0].messages[0].content).not.toContain('owner_instructions')
+  })
+})

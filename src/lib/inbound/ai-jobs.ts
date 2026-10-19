@@ -99,7 +99,7 @@ export async function processAiJobs(
 
     // Step 5: Call AI responder
     try {
-      const productInfo = getSettings(db).productInfo
+      const { productInfo, aiInstructions } = getSettings(db)
       const allMsgs = db
         .select()
         .from(messages)
@@ -115,6 +115,7 @@ export async function processAiJobs(
       const decision = await ai.respond({
         leadName: lead.name,
         productInfo,
+        instructions: aiInstructions,
         messages: history,
       })
 
