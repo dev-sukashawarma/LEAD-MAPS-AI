@@ -8,7 +8,7 @@ Status: Menunggu review user
 Web app untuk dipakai sendiri (single user) yang:
 
 1. **Lead Finder** — mencari bisnis dari Google Maps berdasarkan kata kunci + negara (+ kota opsional), menampilkan daftar (nama, alamat, kategori, kota, telepon), lalu user memilih lead yang disimpan.
-2. **Outreach Bot** — mengirim pesan pertama otomatis via **WhatsApp Cloud API resmi** (template yang sudah disetujui Meta) ke lead tersimpan, lalu **AI (Claude) membalas otomatis** ketika lead merespons.
+2. **Outreach Bot** — mengirim pesan pertama otomatis via **WhatsApp Cloud API resmi** (template yang sudah disetujui Meta) ke lead tersimpan, lalu **AI (via 9Router) membalas otomatis** ketika lead merespons.
 
 Kriteria sukses:
 - Input `charcoal` + `United States` + "Semua kota" + maks 500 → menghasilkan hingga 500 lead unik dengan nomor telepon, tanpa user mengatur radius.
@@ -27,15 +27,17 @@ Multi-user/login, ekspor ke CRM, scraping email, follow-up otomatis berulang, da
 - **Worker** — proses Node terpisah (`tsx scripts/worker.ts`) untuk job pencarian dan antrian kirim.
 - **Google Places API (New)** — Text Search.
 - **WhatsApp Cloud API** (Meta Graph API).
-- **Anthropic SDK** — model `claude-sonnet-5-5`.
-- Library: `libphonenumber-js` (normalisasi nomor), `tz-lookup` (zona waktu dari koordinat), `zod` (validasi), Vitest (test).
+- **9Router** (gateway AI self-hosted, MIT, `npm install -g 9router`) sebagai backend AI, diakses lewat endpoint OpenAI-compatible (`POST {AI_BASE_URL}/chat/completions`) memakai paket npm `openai`. Model dipilih via env `AI_MODEL` dengan format 9Router `provider/model` (mis. `cc/claude-opus-4-6`) atau nama combo (fallback antar model diatur di dashboard 9Router).
+- Library: `openai` (client untuk 9Router), `libphonenumber-js` (normalisasi nomor), `tz-lookup` (zona waktu dari koordinat), `zod` (validasi), Vitest (test).
 - Dijalankan lokal dengan **Cloudflare Tunnel** untuk URL webhook publik, atau di 1 VPS.
 
 ### Environment variables
 
 ```
 GOOGLE_PLACES_API_KEY=
-ANTHROPIC_API_KEY=
+AI_BASE_URL=http://localhost:20128/v1   # endpoint 9Router
+AI_API_KEY=                              # API key dari dashboard 9Router (boleh kosong bila REQUIRE_API_KEY=false)
+AI_MODEL=                                # mis. cc/claude-opus-4-6 atau nama combo 9Router
 WA_PHONE_NUMBER_ID=
 WA_ACCESS_TOKEN=
 WA_APP_SECRET=
@@ -81,7 +83,7 @@ data/cities/*.json          # top 200 kota per negara (nama, lat, lng, populasi)
 tests/
 ```
 
-Setiap modul di `lib/` tidak bergantung pada Next.js dan dapat dites terpisah; client eksternal (Places, WA, Claude) dapat di-inject/mock.
+Setiap modul di `lib/` tidak bergantung pada Next.js dan dapat dites terpisah; client eksternal (Places, WA, AI) dapat di-inject/mock.
 
 ## 5. Lead Finder
 
@@ -186,7 +188,7 @@ Urutan untuk tiap pesan masuk:
 1. **Opt-out keyword** (`optout.ts`, tanpa AI): `stop`, `unsubscribe`, `berhenti`, `jangan kirim`, dll. (case-insensitive) → masukkan ke `opt_outs`, kirim satu konfirmasi singkat, lead `status = opted_out`, AI tidak dipanggil lagi untuk nomor ini.
 2. Bila percakapan `mode = human` atau `needs_human` → jangan balas.
 3. Bila `now - last_inbound_at > 24 jam` → jangan balas (tidak mungkin terjadi untuk pesan baru, tapi dijaga).
-4. Panggil Claude (`claude-sonnet-5-5`) dengan: system prompt berisi **info produk/penawaran dari `/settings`**, nama bisnis lead, riwayat percakapan. Output terstruktur (JSON, divalidasi zod):
+4. Panggil model `AI_MODEL` lewat 9Router (`/chat/completions`, header `X-9Router-Token-Saver: off` agar token saver 9Router tidak menyisipkan prompt yang merusak format) dengan: system prompt berisi **info produk/penawaran dari `/settings`**, nama bisnis lead, riwayat percakapan. 9Router tidak mendokumentasikan JSON mode, jadi format JSON diminta lewat prompt; objek JSON pertama di respons diekstrak lalu divalidasi zod:
    ```json
    { "reply": "string", "intent": "interested | not_interested | question | opt_out | needs_human" }
    ```
@@ -227,7 +229,7 @@ settings        key PK, value(json)   # info produk AI, batas harian, jeda, jam 
   - `schedule`: batas harian, jam kerja per zona waktu, jeda, penjadwalan ke jam 09:00 berikutnya.
   - `whatsapp/webhook`: verifikasi signature (valid/invalid), parsing pesan & status, idempotensi.
   - `whatsapp/errors`: pemetaan kode error → tindakan.
-  - `ai/optout` dan `ai/responder` (Claude di-mock): opt-out, `needs_human`, JSON invalid, batas 10 balasan.
+  - `ai/optout` dan `ai/responder` (client AI di-mock): opt-out, `needs_human`, JSON invalid, batas 10 balasan.
 - **Integrasi**: alur penuh cari → simpan → kampanye → worker kirim → webhook pesan masuk → balasan AI, dengan database SQLite sementara dan semua API di-mock.
 - **Uji manual nyata**: nomor tes gratis dari Meta + maksimal 5 nomor penerima terdaftar (nomor milik sendiri) sebelum kampanye sungguhan.
 
@@ -235,7 +237,7 @@ settings        key PK, value(json)   # info produk AI, batas harian, jeda, jam 
 
 - Google Cloud project dengan **Places API (New)** aktif + API key + billing.
 - **Meta Business** + aplikasi WhatsApp di developers.facebook.com: Phone Number ID, access token permanen (System User), App Secret, dan **minimal 1 template yang sudah disetujui** (kategori Marketing).
-- Anthropic API key.
+- 9Router berjalan (lokal `npm install -g 9router` lalu `9router`, dashboard `http://localhost:20128`) dengan minimal 1 provider terhubung + API key dari dashboard bila `REQUIRE_API_KEY=true`.
 - Cloudflare Tunnel (lokal) atau VPS untuk URL webhook HTTPS publik.
 
 ## 10. Catatan risiko & kepatuhan
