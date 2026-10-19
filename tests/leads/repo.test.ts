@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { searchResults } from '@/lib/db/schema'
-import { listLeads, saveLeads } from '@/lib/leads/repo'
+import { leads, searchResults } from '@/lib/db/schema'
+import { countLeadsByKind, listLeads, saveLeads } from '@/lib/leads/repo'
 import { createSearch } from '@/lib/searches/run'
 import { testDb } from '../helpers/db'
 
@@ -54,5 +54,43 @@ describe('saveLeads', () => {
   it('returns zero for an unknown search', () => {
     const { db } = seed()
     expect(saveLeads(db, 999, ['mobile'])).toEqual({ saved: 0 })
+  })
+})
+describe('saveLeads kind and enrichment', () => {
+  it('copies the search kind and queues leads with a website for email lookup', () => {
+    const db = testDb()
+    const searchId = createSearch(db, {
+      kind: 'investor',
+      keyword: 'Investor: Venture Capital',
+      keywords: ['venture capital firm'],
+      country: 'AE',
+      city: null,
+      radiusM: null,
+      maxResults: 20,
+    })
+    db.insert(searchResults)
+      .values([
+        { searchId, placeId: 'site', name: 'Gulf VC', website: 'https://gulfvc.example' },
+        { searchId, placeId: 'nosite', name: 'Quiet Capital' },
+      ])
+      .run()
+    saveLeads(db, searchId, ['site', 'nosite'])
+    const byPlace = Object.fromEntries(listLeads(db).map((l) => [l.placeId, l]))
+    expect(byPlace.site).toMatchObject({ kind: 'investor', enrichStatus: 'pending' })
+    expect(byPlace.nosite).toMatchObject({ kind: 'investor', enrichStatus: 'none' })
+  })
+})
+
+describe('listLeads by kind', () => {
+  it('filters and counts business vs investor leads', () => {
+    const db = testDb()
+    db.insert(leads).values([
+      { placeId: 'b1', name: 'Shop', country: 'AE' },
+      { placeId: 'i1', name: 'VC', country: 'AE', kind: 'investor' },
+      { placeId: 'i2', name: 'PE', country: 'AE', kind: 'investor' },
+    ]).run()
+    expect(listLeads(db, 'investor').map((l) => l.placeId)).toEqual(['i2', 'i1'])
+    expect(listLeads(db).length).toBe(3)
+    expect(countLeadsByKind(db)).toEqual({ all: 3, business: 1, investor: 2 })
   })
 })

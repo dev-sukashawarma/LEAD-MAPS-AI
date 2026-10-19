@@ -1,7 +1,8 @@
 import tzlookup from '@photostructure/tz-lookup'
-import { and, desc, eq, inArray } from 'drizzle-orm'
+import { and, count, desc, eq, inArray } from 'drizzle-orm'
 import type { Db } from '@/lib/db/client'
 import { leads, searchResults, searches, type Lead } from '@/lib/db/schema'
+import { isSocialProfile } from '@/lib/enrich/website'
 import { normalizePhone } from '@/lib/phone/normalize'
 
 function timezoneFor(lat: number | null, lng: number | null): string | null {
@@ -46,6 +47,8 @@ export function saveLeads(db: Db, searchId: number, placeIds: string[]): { saved
         phoneE164: phone.e164,
         phoneType: phone.type,
         website: r.website,
+        kind: search.kind,
+        enrichStatus: r.website && !isSocialProfile(r.website) ? 'pending' : 'none',
         waStatus,
         sourceSearchId: searchId,
       })
@@ -56,6 +59,17 @@ export function saveLeads(db: Db, searchId: number, placeIds: string[]): { saved
   return { saved }
 }
 
-export function listLeads(db: Db): Lead[] {
-  return db.select().from(leads).orderBy(desc(leads.id)).all()
+export type LeadKindFilter = Lead['kind'] | 'all'
+
+export function listLeads(db: Db, kind: LeadKindFilter = 'all'): Lead[] {
+  const query = db.select().from(leads)
+  return (kind === 'all' ? query : query.where(eq(leads.kind, kind))).orderBy(desc(leads.id)).all()
+}
+
+export function countLeadsByKind(db: Db): Record<LeadKindFilter, number> {
+  const rows = db.select({ kind: leads.kind, n: count() }).from(leads).groupBy(leads.kind).all()
+  const byKind = Object.fromEntries(rows.map((r) => [r.kind, r.n]))
+  const business = byKind.business ?? 0
+  const investor = byKind.investor ?? 0
+  return { all: business + investor, business, investor }
 }

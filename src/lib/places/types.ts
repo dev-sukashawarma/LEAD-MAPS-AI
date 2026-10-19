@@ -7,6 +7,8 @@ export type PlaceResult = {
   addressComponents?: { longText: string; shortText: string; types?: string[] }[]
   location?: { latitude: number; longitude: number }
   primaryTypeDisplayName?: { text: string }
+  primaryType?: string
+  types?: string[]
   nationalPhoneNumber?: string
   internationalPhoneNumber?: string
   websiteUri?: string

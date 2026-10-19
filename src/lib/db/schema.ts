@@ -5,6 +5,9 @@ const createdAt = () =>
     .notNull()
     .$defaultFn(() => new Date())
 
+export const LEAD_KINDS = ['business', 'investor'] as const
+export const ENRICH_STATUSES = ['none', 'pending', 'done', 'failed'] as const
+
 export const searches = sqliteTable('searches', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   keyword: text('keyword').notNull(),
@@ -12,6 +15,9 @@ export const searches = sqliteTable('searches', {
   city: text('city'),
   radiusM: integer('radius_m'),
   maxResults: integer('max_results').notNull(),
+  kind: text('kind', { enum: LEAD_KINDS }).notNull().default('business'),
+  /** Every query term for this search; null means just `keyword`. */
+  keywords: text('keywords', { mode: 'json' }).$type<string[]>(),
   status: text('status', { enum: ['queued', 'running', 'done', 'failed'] })
     .notNull()
     .default('queued'),
@@ -64,6 +70,10 @@ export const leads = sqliteTable('leads', {
   phoneE164: text('phone_e164'),
   phoneType: text('phone_type').notNull().default('unknown'),
   website: text('website'),
+  kind: text('kind', { enum: LEAD_KINDS }).notNull().default('business'),
+  email: text('email'),
+  linkedin: text('linkedin'),
+  enrichStatus: text('enrich_status', { enum: ENRICH_STATUSES }).notNull().default('none'),
   waStatus: text('wa_status', { enum: WA_STATUSES }).notNull().default('new'),
   intent: text('intent'),
   status: text('status', { enum: ['active', 'opted_out'] }).notNull().default('active'),

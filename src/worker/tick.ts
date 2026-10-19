@@ -1,4 +1,6 @@
 import type { AiResponder } from '@/lib/ai/responder'
+import { processEnrichment } from '@/lib/enrich/run'
+import type { EnrichDeps } from '@/lib/enrich/website'
 import type { Db } from '@/lib/db/client'
 import { processAiJobs } from '@/lib/inbound/ai-jobs'
 import type { City, PlacesClient } from '@/lib/places/types'
@@ -12,6 +14,8 @@ export type WorkerContext = {
   loadCities: (country: string) => City[]
   wa?: WhatsAppClient
   ai?: AiResponder
+  /** When set, look up emails/LinkedIn from lead websites. */
+  enrich?: EnrichDeps
   now?: () => Date
 }
 
@@ -28,7 +32,12 @@ export async function tick(ctx: WorkerContext): Promise<void> {
     await processOutbox(ctx.db, ctx.wa, now)
   }
 
-  // 3. Process search jobs
+  // 3. Look up emails/LinkedIn for a few saved leads
+  if (ctx.enrich) {
+    await processEnrichment(ctx.db, ctx.enrich)
+  }
+
+  // 4. Process search jobs
   const searchId = claimNextSearch(ctx.db)
   if (searchId !== null) {
     await runSearchJob(ctx.db, searchId, ctx)

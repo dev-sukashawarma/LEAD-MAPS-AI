@@ -9,6 +9,8 @@ export const PLACES_FIELD_MASK = [
   'places.addressComponents',
   'places.location',
   'places.primaryTypeDisplayName',
+  'places.primaryType',
+  'places.types',
   'places.nationalPhoneNumber',
   'places.internationalPhoneNumber',
   'places.websiteUri',

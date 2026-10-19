@@ -173,3 +173,42 @@ describe('normalizePlace', () => {
     expect(p.city).toBe('Dubai')
   })
 })
+describe('sweepSearch with several keywords', () => {
+  it('runs every keyword per city, dedupes across them and resumes on the flat cursor', async () => {
+    const t = setup({
+      'venture capital in New York|': { places: [place('a'), place('b')] },
+      'family office in New York|': { places: [place('b'), place('c')] },
+      'venture capital in Los Angeles|': { places: [place('d')] },
+    })
+    const res = await sweepSearch({ ...base, keywords: ['venture capital', 'family office'] }, t.deps)
+    expect(t.calls.slice(0, 3).map((c) => c.textQuery)).toEqual([
+      'venture capital in New York',
+      'family office in New York',
+      'venture capital in Los Angeles',
+    ])
+    expect(t.saved.map((p) => p.placeId)).toEqual(['a', 'b', 'c', 'd'])
+    expect(res.count).toBe(4)
+    expect(t.checkpoints.slice(0, 2)).toEqual([
+      [1, 2],
+      [2, 3],
+    ])
+
+    const resumed = setup({ 'venture capital in Los Angeles|': { places: [place('d')] } })
+    await sweepSearch({ ...base, keywords: ['venture capital', 'family office'], cursor: 2 }, resumed.deps)
+    expect(resumed.calls[0].textQuery).toBe('venture capital in Los Angeles')
+  })
+
+  it('skips places whose type is excluded', async () => {
+    const t = setup({
+      'charcoal in New York|': {
+        places: [
+          place('bank', { primaryType: 'bank' }),
+          place('atm', { types: ['atm', 'finance'] }),
+          place('vc', { primaryType: 'finance', types: ['finance'] }),
+        ],
+      },
+    })
+    await sweepSearch({ ...base, excludeTypes: ['bank', 'atm'] }, t.deps)
+    expect(t.saved.map((p) => p.placeId)).toEqual(['vc'])
+  })
+})

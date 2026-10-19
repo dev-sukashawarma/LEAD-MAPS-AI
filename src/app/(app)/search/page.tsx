@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, type FormEvent } from 'react'
+import { INVESTOR_TYPES, type InvestorTypeId } from '@/lib/searches/investor'
 
 type Country = { code: string; name: string }
 type Result = {
@@ -10,23 +11,36 @@ type Result = {
   category: string | null
   city: string | null
   phoneRaw: string | null
+  website: string | null
 }
 type SearchState = {
   status: 'queued' | 'running' | 'done' | 'failed'
   resultCount: number
   error: string | null
 }
+type Mode = 'business' | 'investor'
 
 const MAX_OPTIONS = [20, 60, 100, 250, 500]
 const RADIUS_OPTIONS = [5, 10, 25, 50]
+const DEFAULT_INVESTORS: InvestorTypeId[] = ['venture_capital', 'private_equity', 'angel', 'family_office']
 
 const inputClass =
-  'w-full rounded-lg border border-slate-200 bg-paper px-3 py-2 text-sm focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200'
+  'w-full rounded-xl border border-slate-200 bg-paper px-3.5 py-2.5 text-sm outline-none transition focus:border-amber-400 focus:ring-4 focus:ring-amber-100'
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return url
+  }
+}
 
 export default function SearchPage() {
   const [countries, setCountries] = useState<Country[]>([])
   const [cities, setCities] = useState<string[]>([])
+  const [mode, setMode] = useState<Mode>('business')
   const [keyword, setKeyword] = useState('')
+  const [investorTypes, setInvestorTypes] = useState<Set<InvestorTypeId>>(new Set(DEFAULT_INVESTORS))
   const [country, setCountry] = useState('US')
   const [city, setCity] = useState('')
   const [radiusKm, setRadiusKm] = useState('')
@@ -70,14 +84,25 @@ export default function SearchPage() {
     }
   }, [searchId])
 
+  function toggleInvestorType(id: InvestorTypeId) {
+    setInvestorTypes((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault()
     setMessage(null)
+    const target = mode === 'business' ? { keyword } : { investorTypes: [...investorTypes] }
     const res = await fetch('/api/searches', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        keyword,
+        kind: mode,
+        ...target,
         country,
         city: city || null,
         radiusKm: radiusKm ? Number(radiusKm) : null,
@@ -102,7 +127,11 @@ export default function SearchPage() {
       body: JSON.stringify({ searchId, placeIds: [...selected] }),
     })
     const data = await res.json()
-    setMessage(res.ok ? `${data.saved} lead baru disimpan.` : data.error)
+    setMessage(
+      res.ok
+        ? `${data.saved} lead baru disimpan. Email & LinkedIn dari website diambil otomatis di Lead Tersimpan.`
+        : data.error,
+    )
     if (res.ok) setSelected(new Set())
   }
 
@@ -119,19 +148,71 @@ export default function SearchPage() {
   const running = search?.status === 'queued' || search?.status === 'running'
 
   return (
-    <div className="space-y-6 rounded-2xl bg-paper p-6">
-      <p className="text-sm text-slate-600">
-        Masukkan kata kunci bisnis dan lokasi untuk menarik data bisnis terbaru.
-      </p>
+    <div className="space-y-6">
+      <form onSubmit={submit} className="space-y-5 rounded-2xl bg-paper p-6 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold">Cari Lead</h1>
+            <p className="text-sm text-slate-500">
+              {mode === 'business'
+                ? 'Masukkan kata kunci bisnis dan lokasi untuk menarik data bisnis terbaru.'
+                : 'Cari kantor investor (VC, private equity, angel, family office) dari Google Maps.'}
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-sm" role="group" aria-label="Jenis pencarian">
+            {(['business', 'investor'] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setMode(value)}
+                aria-pressed={mode === value}
+                className={`rounded-lg px-4 py-2 font-medium transition-colors ${
+                  mode === value ? 'bg-amber-500 text-white shadow-sm' : 'text-slate-600 hover:text-slate-800'
+                }`}
+              >
+                {value === 'business' ? 'Bisnis' : 'Investor'}
+              </button>
+            ))}
+          </div>
+        </div>
 
-      <form onSubmit={submit} className="space-y-4 rounded-xl border border-slate-200 bg-paper/60 p-5">
-        <div className="grid gap-4 md:grid-cols-3">
-          <label className="space-y-1 text-sm">
-            <span>Kata kunci</span>
-            <input className={inputClass} value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="charcoal" required />
+        {mode === 'business' ? (
+          <label className="block space-y-1.5 text-sm">
+            <span className="font-medium">Kata kunci</span>
+            <input className={inputClass} value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="mis. charcoal" required />
           </label>
-          <label className="space-y-1 text-sm">
-            <span>Negara</span>
+        ) : (
+          <fieldset className="space-y-2 text-sm">
+            <legend className="mb-1.5 font-medium">Jenis investor</legend>
+            <div className="flex flex-wrap gap-2">
+              {INVESTOR_TYPES.map((t) => {
+                const on = investorTypes.has(t.id)
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => toggleInvestorType(t.id)}
+                    aria-pressed={on}
+                    className={`rounded-full border px-3.5 py-1.5 transition-colors ${
+                      on ? 'border-amber-500 bg-amber-50 font-semibold text-amber-800' : 'border-slate-200 text-slate-600 hover:border-amber-300'
+                    }`}
+                  >
+                    {on ? '✓ ' : ''}
+                    {t.label}
+                  </button>
+                )
+              })}
+            </div>
+            <p className="text-xs text-slate-500">
+              Tiap jenis dicari di setiap kota, jadi lebih banyak jenis = lebih banyak request ke Google. Bank, ATM, dan asuransi
+              otomatis disaring.
+            </p>
+          </fieldset>
+        )}
+
+        <div className="grid gap-4 md:grid-cols-4">
+          <label className="space-y-1.5 text-sm">
+            <span className="font-medium">Negara</span>
             <select className={inputClass} value={country} onChange={(e) => setCountry(e.target.value)}>
               {countries.map((c) => (
                 <option key={c.code} value={c.code}>
@@ -140,9 +221,16 @@ export default function SearchPage() {
               ))}
             </select>
           </label>
-          <label className="space-y-1 text-sm">
-            <span>Kota</span>
-            <select className={inputClass} value={city} onChange={(e) => { setCity(e.target.value); if (!e.target.value) setRadiusKm('') }}>
+          <label className="space-y-1.5 text-sm">
+            <span className="font-medium">Kota</span>
+            <select
+              className={inputClass}
+              value={city}
+              onChange={(e) => {
+                setCity(e.target.value)
+                if (!e.target.value) setRadiusKm('')
+              }}
+            >
               <option value="">Semua kota</option>
               {cities.map((name) => (
                 <option key={name} value={name}>
@@ -151,8 +239,8 @@ export default function SearchPage() {
               ))}
             </select>
           </label>
-          <label className="space-y-1 text-sm">
-            <span>Radius</span>
+          <label className="space-y-1.5 text-sm">
+            <span className="font-medium">Radius</span>
             <select className={inputClass} value={radiusKm} onChange={(e) => setRadiusKm(e.target.value)} disabled={!city}>
               <option value="">Otomatis</option>
               {RADIUS_OPTIONS.map((km) => (
@@ -162,8 +250,8 @@ export default function SearchPage() {
               ))}
             </select>
           </label>
-          <label className="space-y-1 text-sm">
-            <span>Maksimal hasil</span>
+          <label className="space-y-1.5 text-sm">
+            <span className="font-medium">Maksimal hasil</span>
             <select className={inputClass} value={maxResults} onChange={(e) => setMaxResults(Number(e.target.value))}>
               {MAX_OPTIONS.map((n) => (
                 <option key={n} value={n}>
@@ -173,18 +261,25 @@ export default function SearchPage() {
             </select>
           </label>
         </div>
-        <button type="submit" disabled={running} className="rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white shadow hover:bg-amber-600 disabled:opacity-50">
-          {running ? 'Mencari...' : 'Cari lead'}
-        </button>
-        {message && <p className="text-sm text-slate-700">{message}</p>}
+
+        <div className="flex flex-wrap items-center gap-4">
+          <button
+            type="submit"
+            disabled={running || (mode === 'investor' && investorTypes.size === 0)}
+            className="rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-amber-600 disabled:opacity-50"
+          >
+            {running ? 'Mencari...' : mode === 'business' ? 'Cari lead' : 'Cari investor'}
+          </button>
+          {message && <p className="text-sm text-slate-700">{message}</p>}
+        </div>
       </form>
 
-      <section className="rounded-xl border border-slate-200 bg-paper">
+      <section className="overflow-hidden rounded-2xl bg-paper shadow-sm">
         {!search ? (
           <p className="p-10 text-center text-sm text-slate-500">Belum ada hasil. Jalankan pencarian di atas dulu.</p>
         ) : (
           <>
-            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3 text-sm">
               <span>
                 {search.status === 'failed'
                   ? `Pencarian gagal: ${search.error}`
@@ -192,43 +287,56 @@ export default function SearchPage() {
                     ? `Mencari... ${results.length} hasil sejauh ini.`
                     : `${results.length} hasil ditemukan. Pilih lead yang ingin disimpan.`}
               </span>
-              <button onClick={save} disabled={selected.size === 0} className="rounded-lg bg-amber-500 px-3 py-1.5 text-white disabled:opacity-40">
+              <button onClick={save} disabled={selected.size === 0} className="rounded-xl bg-amber-500 px-4 py-2 font-medium text-white disabled:opacity-40">
                 Simpan {selected.size} lead terpilih
               </button>
             </div>
-            <table className="w-full text-left text-sm">
-              <thead className="text-slate-500">
-                <tr>
-                  <th className="w-10 px-4 py-2">
-                    <input
-                      type="checkbox"
-                      checked={allSelected}
-                      onChange={() => setSelected(allSelected ? new Set() : new Set(results.map((r) => r.placeId)))}
-                    />
-                  </th>
-                  <th className="px-2 py-2">Bisnis</th>
-                  <th className="px-2 py-2">Kategori</th>
-                  <th className="px-2 py-2">Kota</th>
-                  <th className="px-2 py-2">Telepon</th>
-                </tr>
-              </thead>
-              <tbody>
-                {results.map((r) => (
-                  <tr key={r.placeId} className="border-t border-slate-100">
-                    <td className="px-4 py-3">
-                      <input type="checkbox" checked={selected.has(r.placeId)} onChange={() => toggle(r.placeId)} />
-                    </td>
-                    <td className="px-2 py-3">
-                      <div className="font-medium">{r.name}</div>
-                      <div className="text-xs text-slate-500">{r.address}</div>
-                    </td>
-                    <td className="px-2 py-3">{r.category ?? '-'}</td>
-                    <td className="px-2 py-3">{r.city ?? '-'}</td>
-                    <td className="px-2 py-3">{r.phoneRaw ?? '-'}</td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="text-xs text-slate-500">
+                  <tr>
+                    <th className="w-10 px-5 py-2.5">
+                      <input
+                        type="checkbox"
+                        aria-label="Pilih semua"
+                        checked={allSelected}
+                        onChange={() => setSelected(allSelected ? new Set() : new Set(results.map((r) => r.placeId)))}
+                      />
+                    </th>
+                    <th className="px-2 py-2.5 font-medium">Bisnis</th>
+                    <th className="px-2 py-2.5 font-medium">Kategori</th>
+                    <th className="px-2 py-2.5 font-medium">Kota</th>
+                    <th className="px-2 py-2.5 font-medium">Telepon</th>
+                    <th className="px-2 py-2.5 font-medium">Website</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {results.map((r) => (
+                    <tr key={r.placeId} className="border-t border-slate-100">
+                      <td className="px-5 py-3">
+                        <input type="checkbox" aria-label={`Pilih ${r.name}`} checked={selected.has(r.placeId)} onChange={() => toggle(r.placeId)} />
+                      </td>
+                      <td className="px-2 py-3">
+                        <div className="font-medium">{r.name}</div>
+                        <div className="text-xs text-slate-500">{r.address}</div>
+                      </td>
+                      <td className="px-2 py-3">{r.category ?? '-'}</td>
+                      <td className="px-2 py-3">{r.city ?? '-'}</td>
+                      <td className="px-2 py-3 whitespace-nowrap">{r.phoneRaw ?? '-'}</td>
+                      <td className="px-2 py-3">
+                        {r.website ? (
+                          <a href={r.website} target="_blank" rel="noreferrer" className="text-amber-600 hover:underline">
+                            {hostOf(r.website)}
+                          </a>
+                        ) : (
+                          '-'
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </>
         )}
       </section>

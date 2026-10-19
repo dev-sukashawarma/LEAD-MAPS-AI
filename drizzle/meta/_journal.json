@@ -15,6 +15,13 @@
       "when": 1792404476733,
       "tag": "0001_outreach",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1792409264278,
+      "tag": "0002_investor",
+      "breakpoints": true
     }
   ]
 }

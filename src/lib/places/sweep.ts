@@ -5,6 +5,10 @@ const MAX_PAGES = 3
 
 export type SweepInput = {
   keyword: string
+  /** Several query terms searched per city (e.g. investor types); defaults to [keyword]. */
+  keywords?: string[] | null
+  /** Google place types to drop, matched against primaryType and types. */
+  excludeTypes?: string[]
   country: string
   city?: City
   radiusM?: number | null
@@ -35,19 +39,28 @@ export function normalizePlace(p: PlaceResult, target: City): NormalizedPlace {
   }
 }
 
+function isExcluded(p: PlaceResult, excluded: Set<string>): boolean {
+  if (excluded.size === 0) return false
+  return (p.primaryType !== undefined && excluded.has(p.primaryType)) || (p.types ?? []).some((t) => excluded.has(t))
+}
+
 export async function sweepSearch(input: SweepInput, deps: SweepDeps): Promise<{ count: number }> {
-  const targets = input.city ? [input.city] : deps.cities
+  const cities = input.city ? [input.city] : deps.cities
+  const queries = input.keywords?.length ? input.keywords : [input.keyword]
+  // City-major order spreads results across cities; the cursor indexes this flat list.
+  const targets = cities.flatMap((city) => queries.map((query) => ({ city, query })))
+  const excluded = new Set(input.excludeTypes ?? [])
   const seen = new Set(input.existingIds)
   if (seen.size >= input.max) return { count: seen.size }
 
   for (let i = input.cursor; i < targets.length; i++) {
-    const target = targets[i]
+    const { city: target, query } = targets[i]
     const radius = input.radiusM ?? autoRadius(target.population)
     let pageToken: string | undefined
 
     for (let page = 0; page < MAX_PAGES; page++) {
       const res = await deps.places.textSearch({
-        textQuery: `${input.keyword} in ${target.name}`,
+        textQuery: `${query} in ${target.name}`,
         regionCode: input.country,
         languageCode: 'id',
         pageSize: 20,
@@ -62,6 +75,7 @@ export async function sweepSearch(input: SweepInput, deps: SweepDeps): Promise<{
         if (seen.size >= input.max) break
         if (seen.has(p.id)) continue
         if (p.businessStatus && p.businessStatus !== 'OPERATIONAL') continue
+        if (isExcluded(p, excluded)) continue
         seen.add(p.id)
         fresh.push(normalizePlace(p, target))
       }

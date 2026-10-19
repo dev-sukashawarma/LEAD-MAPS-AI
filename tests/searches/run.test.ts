@@ -85,3 +85,31 @@ describe('search jobs', () => {
     expect(s.error).toBe('quota exceeded')
   })
 })
+describe('investor search jobs', () => {
+  it('searches every investor query and drops banks', async () => {
+    const db = testDb()
+    const id = createSearch(db, {
+      kind: 'investor',
+      keyword: 'Investor: Venture Capital, Family Office',
+      keywords: ['venture capital firm', 'family office'],
+      country: 'AE',
+      city: 'Dubai',
+      radiusM: null,
+      maxResults: 20,
+    })
+    const calls: string[] = []
+    const places: PlacesClient = {
+      async textSearch(req) {
+        calls.push(req.textQuery)
+        return req.textQuery.startsWith('venture')
+          ? { places: [{ id: 'vc', displayName: { text: 'Gulf VC' }, primaryType: 'finance' }, { id: 'bank', displayName: { text: 'Big Bank' }, primaryType: 'bank' }] }
+          : { places: [{ id: 'fo', displayName: { text: 'Al Family Office' } }] }
+      },
+    }
+    await runSearchJob(db, id, { places, loadCities })
+    expect(calls).toEqual(['venture capital firm in Dubai', 'family office in Dubai'])
+    const res = getSearchWithResults(db, id)!
+    expect(res.search).toMatchObject({ kind: 'investor', status: 'done', resultCount: 2 })
+    expect(res.results.map((r) => r.placeId)).toEqual(['vc', 'fo'])
+  })
+})

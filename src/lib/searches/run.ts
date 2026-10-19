@@ -4,12 +4,17 @@ import { searchResults, searches, type Search, type SearchResult } from '@/lib/d
 import { sweepSearch } from '@/lib/places/sweep'
 import type { City, PlacesClient } from '@/lib/places/types'
 import type { CreateSearchInput } from './input'
+import { INVESTOR_EXCLUDED_TYPES } from './investor'
 
-export function createSearch(db: Db, input: CreateSearchInput): number {
+type NewSearch = Omit<CreateSearchInput, 'kind' | 'keywords'> & Partial<Pick<CreateSearchInput, 'kind' | 'keywords'>>
+
+export function createSearch(db: Db, input: NewSearch): number {
   return db
     .insert(searches)
     .values({
       keyword: input.keyword,
+      kind: input.kind ?? 'business',
+      keywords: input.keywords ?? null,
       country: input.country,
       city: input.city,
       radiusM: input.radiusM,
@@ -56,6 +61,8 @@ export async function runSearchJob(
     const { count } = await sweepSearch(
       {
         keyword: search.keyword,
+        keywords: search.keywords,
+        excludeTypes: search.kind === 'investor' ? INVESTOR_EXCLUDED_TYPES : [],
         country: search.country,
         city,
         radiusM: search.radiusM,

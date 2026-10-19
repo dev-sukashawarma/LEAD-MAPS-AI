@@ -1,4 +1,5 @@
 import { getDb } from '@/lib/db/client'
+import { defaultEnrichDeps } from '@/lib/enrich/website'
 import { loadCities } from '@/lib/places/cities'
 import { createPlacesClient } from '@/lib/places/client'
 import { getAiResponder, getWhatsAppClient } from '@/lib/services'
@@ -17,6 +18,7 @@ async function main() {
     loadCities: (country) => loadCities(country),
     wa: hasWa ? getWhatsAppClient() : undefined,
     ai: getAiResponder(),
+    enrich: defaultEnrichDeps,
   }
 
   let stopping = false

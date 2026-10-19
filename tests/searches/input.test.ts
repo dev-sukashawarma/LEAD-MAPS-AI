@@ -9,7 +9,7 @@ describe('parseSearchInput', () => {
   it('accepts a country-wide search', () => {
     expect(parseSearchInput({ keyword: ' charcoal ', country: 'us', maxResults: 500 }, cities)).toEqual({
       ok: true,
-      value: { keyword: 'charcoal', country: 'US', city: null, radiusM: null, maxResults: 500 },
+      value: { kind: 'business', keyword: 'charcoal', keywords: null, country: 'US', city: null, radiusM: null, maxResults: 500 },
     })
   })
 
@@ -20,7 +20,7 @@ describe('parseSearchInput', () => {
     )
     expect(res).toEqual({
       ok: true,
-      value: { keyword: 'charcoal', country: 'US', city: 'Chicago', radiusM: 10_000, maxResults: 60 },
+      value: { kind: 'business', keyword: 'charcoal', keywords: null, country: 'US', city: 'Chicago', radiusM: 10_000, maxResults: 60 },
     })
   })
 
@@ -30,5 +30,31 @@ describe('parseSearchInput', () => {
     expect(parseSearchInput({ keyword: 'k', country: 'US', maxResults: 30 }, cities).ok).toBe(false)
     expect(parseSearchInput({ keyword: '', country: 'US', maxResults: 20 }, cities).ok).toBe(false)
     expect(parseSearchInput(null, cities).ok).toBe(false)
+  })
+})
+describe('parseSearchInput investor mode', () => {
+  it('turns chosen investor types into several query terms', () => {
+    expect(
+      parseSearchInput({ kind: 'investor', investorTypes: ['venture_capital', 'family_office'], country: 'US', maxResults: 100 }, cities),
+    ).toEqual({
+      ok: true,
+      value: {
+        kind: 'investor',
+        keyword: 'Investor: Venture Capital, Family Office',
+        keywords: ['venture capital firm', 'family office'],
+        country: 'US',
+        city: null,
+        radiusM: null,
+        maxResults: 100,
+      },
+    })
+  })
+
+  it('requires at least one known investor type', () => {
+    expect(parseSearchInput({ kind: 'investor', investorTypes: [], country: 'US', maxResults: 20 }, cities)).toEqual({
+      ok: false,
+      error: 'Pilih minimal satu jenis investor',
+    })
+    expect(parseSearchInput({ kind: 'investor', investorTypes: ['hedge'], country: 'US', maxResults: 20 }, cities).ok).toBe(false)
   })
 })
