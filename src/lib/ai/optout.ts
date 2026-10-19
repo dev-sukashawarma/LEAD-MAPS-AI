@@ -1,0 +1,48 @@
+export const OPT_OUT_CONFIRMATION =
+  'You have been unsubscribed and will not receive further messages.'
+
+const EXACT_KEYWORDS = new Set([
+  'stop',
+  'unsubscribe',
+  'berhenti',
+  'cancel',
+  'quit',
+  'end',
+  'optout',
+  'opt-out',
+])
+
+const PHRASES = [
+  'stop messaging',
+  'stop contact',
+  'stop wa',
+  'jangan kirim',
+  'jangan hubungi',
+  'tidak usah kirim',
+  'tolong hapus',
+  'hapus nomor',
+  'remove my number',
+  'do not message',
+  'do not contact',
+]
+
+export function isOptOut(text: string): boolean {
+  const normalized = text.trim().toLowerCase()
+  if (!normalized) return false
+
+  // Check exact words or single-word matches
+  const tokens = normalized.split(/\s+/)
+  if (tokens.length === 1 && EXACT_KEYWORDS.has(tokens[0])) return true
+
+  // Check if string contains explicit stop phrases
+  for (const phrase of PHRASES) {
+    if (normalized.includes(phrase)) return true
+  }
+
+  // Check if message is essentially just a short opt-out like "please stop"
+  if (/^(please\s+)?(stop|unsubscribe|cancel|berhenti)(\s+please)?$/i.test(normalized)) {
+    return true
+  }
+
+  return false
+}
