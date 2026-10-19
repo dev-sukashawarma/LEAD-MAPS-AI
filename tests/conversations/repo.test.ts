@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest'
+import { eq } from 'drizzle-orm'
+import {
+  addMessage,
+  flagNeedsHuman,
+  getConversationDetail,
+  getOrCreateConversation,
+  isWithinReplyWindow,
+  listConversations,
+  sendManualReply,
+  setConversationMode,
+} from '@/lib/conversations/repo'
+import { conversations } from '@/lib/db/schema'
+import { testDb } from '../helpers/db'
+import { fakeWa } from '../helpers/fakes'
+import { insertLead } from '../helpers/leads'
+
+const NOW = new Date('2026-10-19T08:00:00Z')
+const HOUR = 60 * 60_000
+
+describe('conversations', () => {
+  it('creates one conversation per lead', () => {
+    const db = testDb()
+    const lead = insertLead(db)
+    const a = getOrCreateConversation(db, lead.id, NOW)
+    const b = getOrCreateConversation(db, lead.id, NOW)
+    expect(a.id).toBe(b.id)
+    expect(a).toMatchObject({ mode: 'ai', needsHuman: false, aiReplyCount: 0, lastInboundAt: null })
+  })
+
+  it('adds messages and lists conversations with the last message', () => {
+    const db = testDb()
+    const lead = insertLead(db, { name: 'Acme', intent: 'interested' })
+    const conv = getOrCreateConversation(db, lead.id, NOW)
+    addMessage(db, { conversationId: conv.id, direction: 'out', author: 'template', body: 'Hello Acme' }, NOW)
+    const later = new Date(NOW.getTime() + HOUR)
+    const msg = addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body: 'Price?', waMessageId: 'wamid.in1' }, later)
+    expect(msg).toMatchObject({ body: 'Price?', waMessageId: 'wamid.in1' })
+    expect(listConversations(db)[0]).toMatchObject({
+      id: conv.id,
+      leadName: 'Acme',
+      leadPhone: lead.phoneE164,
+      intent: 'interested',
+      optedOut: false,
+      lastMessage: 'Price?',
+      updatedAt: later,
+    })
+  })
+
+  it('switches modes and flags human handoff', () => {
+    const db = testDb()
+    const conv = getOrCreateConversation(db, insertLead(db).id, NOW)
+    flagNeedsHuman(db, conv.id)
+    expect(db.select().from(conversations).where(eq(conversations.id, conv.id)).get()!.needsHuman).toBe(true)
+    setConversationMode(db, conv.id, 'human')
+    setConversationMode(db, conv.id, 'ai')
+    expect(db.select().from(conversations).where(eq(conversations.id, conv.id)).get()).toMatchObject({
+      mode: 'ai',
+      needsHuman: false,
+    })
+  })
+
+  it('computes the 24h reply window', () => {
+    expect(isWithinReplyWindow({ lastInboundAt: null }, NOW)).toBe(false)
+    expect(isWithinReplyWindow({ lastInboundAt: new Date(NOW.getTime() - 23 * HOUR) }, NOW)).toBe(true)
+    expect(isWithinReplyWindow({ lastInboundAt: new Date(NOW.getTime() - 25 * HOUR) }, NOW)).toBe(false)
+  })
+
+  it('sends a manual reply only inside the window', async () => {
+    const db = testDb()
+    const lead = insertLead(db)
+    const conv = getOrCreateConversation(db, lead.id, NOW)
+    const wa = fakeWa()
+
+    expect(await sendManualReply(db, wa.client, conv.id, 'Hi', NOW)).toEqual({
+      ok: false,
+      error: 'Di luar jendela 24 jam: hanya template yang boleh dikirim',
+    })
+
+    db.update(conversations).set({ lastInboundAt: new Date(NOW.getTime() - HOUR) }).where(eq(conversations.id, conv.id)).run()
+    expect(await sendManualReply(db, wa.client, conv.id, 'Hi there', NOW)).toEqual({ ok: true })
+    expect(wa.calls).toEqual([{ kind: 'text', to: lead.phoneE164, body: 'Hi there' }])
+    const detail = getConversationDetail(db, conv.id, NOW)!
+    expect(detail.conversation.mode).toBe('human')
+    expect(detail.canReply).toBe(true)
+    expect(detail.messages.at(-1)).toMatchObject({ author: 'human', body: 'Hi there', waMessageId: 'wamid.out1' })
+  })
+})
