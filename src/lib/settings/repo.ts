@@ -1,0 +1,58 @@
+import { z } from 'zod'
+import type { Db } from '@/lib/db/client'
+import { settings } from '@/lib/db/schema'
+
+export type Settings = {
+  productInfo: string
+  dailyCap: number
+  minDelaySec: number
+  maxDelaySec: number
+  startHour: number
+  endHour: number
+  globalPause: boolean
+  pauseReason: string | null
+  nextAllowedAt: number | null
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  productInfo: '',
+  dailyCap: 50,
+  minDelaySec: 30,
+  maxDelaySec: 90,
+  startHour: 9,
+  endHour: 17,
+  globalPause: false,
+  pauseReason: null,
+  nextAllowedAt: null,
+}
+
+export const settingsPatchSchema = z
+  .object({
+    productInfo: z.string().max(10_000),
+    dailyCap: z.number().int().min(1).max(1000),
+    minDelaySec: z.number().int().min(5).max(3600),
+    maxDelaySec: z.number().int().min(5).max(3600),
+    startHour: z.number().int().min(0).max(23),
+    endHour: z.number().int().min(1).max(24),
+  })
+  .partial()
+  .strict()
+
+export function getSettings(db: Db): Settings {
+  const stored: Record<string, unknown> = {}
+  for (const row of db.select().from(settings).all()) {
+    if (row.key in DEFAULT_SETTINGS) stored[row.key] = row.value
+  }
+  return { ...DEFAULT_SETTINGS, ...stored } as Settings
+}
+
+export function updateSettings(db: Db, patch: Partial<Settings>): Settings {
+  for (const [key, value] of Object.entries(patch)) {
+    if (!(key in DEFAULT_SETTINGS) || value === undefined) continue
+    db.insert(settings)
+      .values({ key, value })
+      .onConflictDoUpdate({ target: settings.key, set: { value } })
+      .run()
+  }
+  return getSettings(db)
+}

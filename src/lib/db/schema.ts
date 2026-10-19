@@ -76,3 +76,93 @@ export const leads = sqliteTable('leads', {
 export type Search = typeof searches.$inferSelect
 export type SearchResult = typeof searchResults.$inferSelect
 export type Lead = typeof leads.$inferSelect
+
+export type VariableSource = { field: 'name' | 'city' | 'category' } | { text: string }
+
+export const campaigns = sqliteTable('campaigns', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  name: text('name').notNull(),
+  templateName: text('template_name').notNull(),
+  templateLang: text('template_lang').notNull(),
+  variableMap: text('variable_map', { mode: 'json' }).$type<VariableSource[]>().notNull(),
+  status: text('status', { enum: ['running', 'paused', 'done'] }).notNull().default('running'),
+  createdAt: createdAt(),
+})
+
+export const outbox = sqliteTable(
+  'outbox',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    campaignId: integer('campaign_id')
+      .notNull()
+      .references(() => campaigns.id, { onDelete: 'cascade' }),
+    leadId: integer('lead_id')
+      .notNull()
+      .references(() => leads.id, { onDelete: 'cascade' }),
+    status: text('status', { enum: ['pending', 'sending', 'sent', 'failed'] })
+      .notNull()
+      .default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    sendAfter: integer('send_after', { mode: 'timestamp_ms' }).notNull(),
+    waMessageId: text('wa_message_id'),
+    lastError: text('last_error'),
+    sentAt: integer('sent_at', { mode: 'timestamp_ms' }),
+  },
+  (t) => [uniqueIndex('outbox_lead').on(t.leadId)],
+)
+
+export const conversations = sqliteTable('conversations', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  leadId: integer('lead_id')
+    .notNull()
+    .unique()
+    .references(() => leads.id, { onDelete: 'cascade' }),
+  mode: text('mode', { enum: ['ai', 'human'] }).notNull().default('ai'),
+  needsHuman: integer('needs_human', { mode: 'boolean' }).notNull().default(false),
+  aiReplyCount: integer('ai_reply_count').notNull().default(0),
+  lastInboundAt: integer('last_inbound_at', { mode: 'timestamp_ms' }),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+})
+
+export const messages = sqliteTable('messages', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  conversationId: integer('conversation_id')
+    .notNull()
+    .references(() => conversations.id, { onDelete: 'cascade' }),
+  direction: text('direction', { enum: ['in', 'out'] }).notNull(),
+  author: text('author', { enum: ['lead', 'ai', 'human', 'template'] }).notNull(),
+  body: text('body').notNull(),
+  waMessageId: text('wa_message_id').unique(),
+  status: text('status'),
+  createdAt: createdAt(),
+})
+
+export const optOuts = sqliteTable('opt_outs', {
+  phoneE164: text('phone_e164').primaryKey(),
+  reason: text('reason').notNull(),
+  createdAt: createdAt(),
+})
+
+export type AiReplyPayload = { conversationId: number; messageId: number }
+
+export const jobs = sqliteTable('jobs', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  type: text('type', { enum: ['ai_reply'] }).notNull(),
+  payload: text('payload', { mode: 'json' }).$type<AiReplyPayload>().notNull(),
+  status: text('status', { enum: ['pending', 'done'] }).notNull().default('pending'),
+  attempts: integer('attempts').notNull().default(0),
+  createdAt: createdAt(),
+})
+
+export const settings = sqliteTable('settings', {
+  key: text('key').primaryKey(),
+  value: text('value', { mode: 'json' }).$type<unknown>(),
+})
+
+export type Campaign = typeof campaigns.$inferSelect
+export type OutboxItem = typeof outbox.$inferSelect
+export type Conversation = typeof conversations.$inferSelect
+export type Message = typeof messages.$inferSelect
+export type Job = typeof jobs.$inferSelect
