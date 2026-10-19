@@ -15,6 +15,15 @@ const INSTRUCTIONS_PLACEHOLDER = `Contoh:
 - Jangan sebut harga; kalau ditanya harga, minta volume dan negara tujuan dulu.
 - Kalau mereka tertarik, minta nama PIC dan email untuk dikirimi katalog.`
 
+/** Reads a JSON body without throwing on empty or HTML error responses. */
+async function readJson(res: Response): Promise<{ error?: string; message?: string }> {
+  try {
+    return await res.json()
+  } catch {
+    return { error: `Server membalas ${res.status}` }
+  }
+}
+
 const textareaClass =
   'w-full rounded-xl border border-slate-200 bg-paper p-3 text-sm outline-none transition focus:border-amber-400 focus:ring-4 focus:ring-amber-100'
 
@@ -54,16 +63,21 @@ export function AiBriefCard() {
   async function save() {
     setSaving(true)
     setMessage(null)
-    const res = await fetch('/api/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ productInfo, aiInstructions }),
-    })
-    const data = await res.json()
-    setSaving(false)
-    if (!res.ok) {
-      setMessage({ ok: false, text: data.error ?? 'Gagal menyimpan' })
+    try {
+      const res = await fetch('/api/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ productInfo, aiInstructions }),
+      })
+      if (!res.ok) {
+        setMessage({ ok: false, text: (await readJson(res)).error ?? 'Gagal menyimpan' })
+        return
+      }
+    } catch {
+      setMessage({ ok: false, text: 'Koneksi terputus, coba lagi.' })
       return
+    } finally {
+      setSaving(false)
     }
     setSaved({ productInfo, aiInstructions })
     setMessage({ ok: true, text: 'Arahan disimpan. AI memakainya untuk pesan pembuka dan balasan berikutnya.' })
@@ -74,15 +88,20 @@ export function AiBriefCard() {
     setPreviewing(true)
     setPreview(null)
     setMessage(null)
-    const res = await fetch('/api/ai/preview', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ leadId, productInfo, aiInstructions }),
-    })
-    const data = await res.json()
-    setPreviewing(false)
-    if (!res.ok) setMessage({ ok: false, text: data.error ?? 'Gagal membuat contoh' })
-    else setPreview(data.message)
+    try {
+      const res = await fetch('/api/ai/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ leadId, productInfo, aiInstructions }),
+      })
+      const data = await readJson(res)
+      if (!res.ok || !data.message) setMessage({ ok: false, text: data.error ?? 'Gagal membuat contoh' })
+      else setPreview(data.message)
+    } catch {
+      setMessage({ ok: false, text: 'Koneksi terputus, coba lagi.' })
+    } finally {
+      setPreviewing(false)
+    }
   }
 
   return (
