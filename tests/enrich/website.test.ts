@@ -98,7 +98,7 @@ describe('enrichWebsite', () => {
 })
 
 describe('isSocialProfile', () => {
-  it.each(['https://instagram.com/x', 'http://linktree.com/x', 'https://www.facebook.com/x', 'https://wa.me/123', 'https://linktr.ee/x', 'https://m.facebook.com/x'])(
+  it.each(['https://instagram.com/x', 'http://linktree.com/x', 'https://simplife.ae/company-details/x-1', 'https://www.facebook.com/x', 'https://wa.me/123', 'https://linktr.ee/x', 'https://m.facebook.com/x'])(
     'skips %s',
     (url) => expect(isSocialProfile(url)).toBe(true),
   )

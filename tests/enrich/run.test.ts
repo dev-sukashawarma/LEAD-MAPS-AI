@@ -42,3 +42,16 @@ describe('processEnrichment social profiles', () => {
     expect(db.select().from(leads).where(eq(leads.id, lead.id)).get()!.enrichStatus).toBe('none')
   })
 })
+
+describe('processEnrichment order', () => {
+  it('handles the newest pending lead first', async () => {
+    const db = testDb()
+    const older = insertLead(db, { website: 'https://older.example/', enrichStatus: 'pending' })
+    const newer = insertLead(db, { website: 'https://newer.example/', enrichStatus: 'pending' })
+    const fetchImpl = (async () => new Response('<p>hi@newer.example</p>', { headers: { 'content-type': 'text/html' } })) as unknown as typeof fetch
+    await processEnrichment(db, { fetch: fetchImpl, lookup }, 1)
+    const get = (id: number) => db.select().from(leads).where(eq(leads.id, id)).get()!
+    expect(get(newer.id).enrichStatus).toBe('done')
+    expect(get(older.id).enrichStatus).toBe('pending')
+  })
+})

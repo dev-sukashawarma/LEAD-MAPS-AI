@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm'
+import { desc, eq } from 'drizzle-orm'
 import type { Db } from '@/lib/db/client'
 import { leads } from '@/lib/db/schema'
 import { defaultEnrichDeps, enrichWebsite, isSocialProfile, type EnrichDeps } from './website'
@@ -9,7 +9,8 @@ export async function processEnrichment(db: Db, deps: EnrichDeps = defaultEnrich
     .select({ id: leads.id, website: leads.website })
     .from(leads)
     .where(eq(leads.enrichStatus, 'pending'))
-    .orderBy(asc(leads.id))
+    // Newest first: freshly saved leads are the ones the user is looking at.
+    .orderBy(desc(leads.id))
     .limit(limit)
     .all()
 

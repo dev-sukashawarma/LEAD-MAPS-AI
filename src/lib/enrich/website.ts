@@ -32,9 +32,24 @@ const SOCIAL_HOSTS = [
   'linkedin.com',
   'youtube.com',
   'bit.ly',
+  // Directories and marketplaces: their contact email belongs to the directory, not the lead.
+  'simplife.ae',
+  'neargo.ai',
+  'yellowpages.ae',
+  'yellowpages.com',
+  'yelp.com',
+  'tripadvisor.com',
+  'zomato.com',
+  'talabat.com',
+  'deliveroo.ae',
+  'careem.com',
+  'google.com',
 ]
 
-/** Social profiles and link-in-bio pages have no business email to read (and forbid scraping). */
+/**
+ * Social profiles, link-in-bio pages and directories have no email of the lead itself
+ * (and social platforms forbid scraping), so they are skipped.
+ */
 export function isSocialProfile(website: string): boolean {
   try {
     const host = new URL(website).hostname.toLowerCase()
