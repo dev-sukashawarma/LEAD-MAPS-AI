@@ -38,6 +38,29 @@ export function parseDecision(text: string): AiDecision {
   return decisionSchema.parse(parsed)
 }
 
+type CompletionChunk = { choices?: { message?: { content?: string }; delta?: { content?: string } }[] }
+
+/**
+ * 9Router combos can answer as server-sent events even when stream=false,
+ * so accept both a plain completion and an SSE stream of deltas.
+ */
+async function readCompletionText(res: Response): Promise<string> {
+  const raw = await res.text()
+  if (!raw.trimStart().startsWith('data:')) {
+    const data = JSON.parse(raw) as CompletionChunk
+    return data.choices?.[0]?.message?.content ?? ''
+  }
+  let text = ''
+  for (const line of raw.split('\n')) {
+    const payload = line.startsWith('data:') ? line.slice(5).trim() : ''
+    if (!payload || payload === '[DONE]') continue
+    const chunk = JSON.parse(payload) as CompletionChunk
+    const choice = chunk.choices?.[0]
+    text += choice?.delta?.content ?? choice?.message?.content ?? ''
+  }
+  return text
+}
+
 type RouterOptions = {
   baseUrl: string
   apiKey?: string
@@ -74,6 +97,7 @@ Instructions:
 
       const payload = {
         model,
+        stream: false,
         messages: [
           { role: 'system', content: systemPrompt },
           ...messages,
@@ -98,9 +122,7 @@ Instructions:
         throw new Error(`9Router error ${res.status}: ${await res.text()}`)
       }
 
-      const data = await res.json()
-      const content = data.choices?.[0]?.message?.content ?? ''
-      return parseDecision(content)
+      return parseDecision(await readCompletionText(res))
     },
   }
 }

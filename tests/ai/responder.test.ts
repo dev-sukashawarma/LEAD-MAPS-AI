@@ -80,3 +80,34 @@ describe('createRouterResponder', () => {
     expect(body.messages[0].content).toContain('premium coconut shell charcoal')
   })
 })
+describe('createRouterResponder with 9Router streaming', () => {
+  const sse = (chunks: string[]) =>
+    chunks.map((c) => `data: ${JSON.stringify({ id: 'x', choices: [{ index: 0, delta: { content: c } }] })}\n\n`).join('') +
+    'data: [DONE]\n\n'
+
+  it('asks for a non-streaming completion', async () => {
+    let body: Record<string, unknown> = {}
+    const fakeFetch = (async (_url: string, init: RequestInit) => {
+      body = JSON.parse(init.body as string)
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{"reply":"Hi","intent":"question"}' } }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }) as unknown as typeof fetch
+    const ai = createRouterResponder({ baseUrl: 'http://router/v1', model: 'combo', fetch: fakeFetch })
+    await ai.respond({ leadName: 'Acme', productInfo: 'x', messages: [{ role: 'user', content: 'hi' }] })
+    expect(body.stream).toBe(false)
+  })
+
+  it('reads a server-sent-events answer when the router streams anyway', async () => {
+    const fakeFetch = (async () =>
+      new Response(sse(['{"reply":"Our MOQ is ', 'one container.","intent":', '"question"}']), {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      })) as unknown as typeof fetch
+    const ai = createRouterResponder({ baseUrl: 'http://router/v1', model: 'combo', fetch: fakeFetch })
+    await expect(
+      ai.respond({ leadName: 'Acme', productInfo: 'x', messages: [{ role: 'user', content: 'MOQ?' }] }),
+    ).resolves.toEqual({ reply: 'Our MOQ is one container.', intent: 'question' })
+  })
+})
