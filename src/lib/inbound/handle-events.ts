@@ -19,9 +19,10 @@ export async function handleWaEvents(
 
   for (const ev of events) {
     if (ev.kind === 'status') {
+      const outboxStatus = ev.status === 'failed' ? 'failed' : 'sent'
       db.update(outbox)
         .set({
-          status: ev.status,
+          status: outboxStatus,
           ...(ev.errorCode !== undefined ? { lastError: `Error ${ev.errorCode}` } : {}),
         })
         .where(eq(outbox.waMessageId, ev.waMessageId))

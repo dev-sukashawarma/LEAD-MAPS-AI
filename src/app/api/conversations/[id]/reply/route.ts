@@ -1,0 +1,23 @@
+import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { sendManualReply } from '@/lib/conversations/repo'
+import { getDb } from '@/lib/db/client'
+import { getWhatsAppClient } from '@/lib/services'
+
+const replySchema = z.object({
+  body: z.string().trim().min(1, 'Pesan tidak boleh kosong'),
+})
+
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  const json = await req.json().catch(() => null)
+  const parsed = replySchema.safeParse(json)
+  if (!parsed.success) {
+    return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Pesan tidak valid' }, { status: 400 })
+  }
+  const result = await sendManualReply(getDb(), getWhatsAppClient(), Number(id), parsed.data.body)
+  if (!result.ok) {
+    return NextResponse.json({ error: result.error }, { status: 400 })
+  }
+  return NextResponse.json(result)
+}

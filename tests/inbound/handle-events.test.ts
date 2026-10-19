@@ -29,7 +29,7 @@ describe('handleWaEvents', () => {
       { kind: 'status', waMessageId: 'wamid.out1', status: 'delivered' },
     ], NOW)
 
-    expect(db.select().from(outbox).where(eq(outbox.waMessageId, 'wamid.out1')).get()!.status).toBe('delivered')
+    expect(db.select().from(outbox).where(eq(outbox.waMessageId, 'wamid.out1')).get()!.status).toBe('sent')
   })
 
   it('records inbound message, updates conversation lastInboundAt, and creates ai_reply job', async () => {
