@@ -1,0 +1,106 @@
+import { asc, eq, inArray } from 'drizzle-orm'
+import type { Db } from '@/lib/db/client'
+import { searchResults, searches, type Search, type SearchResult } from '@/lib/db/schema'
+import { sweepSearch } from '@/lib/places/sweep'
+import type { City, PlacesClient } from '@/lib/places/types'
+import type { CreateSearchInput } from './input'
+
+export function createSearch(db: Db, input: CreateSearchInput): number {
+  return db
+    .insert(searches)
+    .values({
+      keyword: input.keyword,
+      country: input.country,
+      city: input.city,
+      radiusM: input.radiusM,
+      maxResults: input.maxResults,
+    })
+    .returning({ id: searches.id })
+    .get().id
+}
+
+export function claimNextSearch(db: Db): number | null {
+  const next = db
+    .select({ id: searches.id })
+    .from(searches)
+    .where(inArray(searches.status, ['queued', 'running']))
+    .orderBy(asc(searches.id))
+    .get()
+  if (!next) return null
+  db.update(searches).set({ status: 'running' }).where(eq(searches.id, next.id)).run()
+  return next.id
+}
+
+export async function runSearchJob(
+  db: Db,
+  id: number,
+  deps: { places: PlacesClient; loadCities: (country: string) => City[] },
+): Promise<void> {
+  const search = db.select().from(searches).where(eq(searches.id, id)).get()
+  if (!search) return
+
+  try {
+    const cities = deps.loadCities(search.country)
+    const city = search.city ? cities.find((c) => c.name === search.city) : undefined
+    if (search.city && !city) throw new Error(`Kota "${search.city}" tidak ditemukan`)
+
+    const existingIds = new Set(
+      db
+        .select({ placeId: searchResults.placeId })
+        .from(searchResults)
+        .where(eq(searchResults.searchId, id))
+        .all()
+        .map((r) => r.placeId),
+    )
+
+    const { count } = await sweepSearch(
+      {
+        keyword: search.keyword,
+        country: search.country,
+        city,
+        radiusM: search.radiusM,
+        max: search.maxResults,
+        cursor: search.cursor,
+        existingIds,
+      },
+      {
+        places: deps.places,
+        cities,
+        save: (found) => {
+          db.insert(searchResults)
+            .values(found.map((p) => ({ searchId: id, ...p })))
+            .onConflictDoNothing()
+            .run()
+        },
+        checkpoint: (cursor, resultCount) => {
+          db.update(searches).set({ cursor, resultCount }).where(eq(searches.id, id)).run()
+        },
+      },
+    )
+
+    db.update(searches)
+      .set({ status: 'done', resultCount: count, error: null })
+      .where(eq(searches.id, id))
+      .run()
+  } catch (err) {
+    db.update(searches)
+      .set({ status: 'failed', error: err instanceof Error ? err.message : String(err) })
+      .where(eq(searches.id, id))
+      .run()
+  }
+}
+
+export function getSearchWithResults(
+  db: Db,
+  id: number,
+): { search: Search; results: SearchResult[] } | null {
+  const search = db.select().from(searches).where(eq(searches.id, id)).get()
+  if (!search) return null
+  const results = db
+    .select()
+    .from(searchResults)
+    .where(eq(searchResults.searchId, id))
+    .orderBy(asc(searchResults.id))
+    .all()
+  return { search, results }
+}
