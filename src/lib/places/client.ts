@@ -1,0 +1,65 @@
+import type { PlacesClient, TextSearchRequest, TextSearchResponse } from './types'
+
+const ENDPOINT = 'https://places.googleapis.com/v1/places:searchText'
+
+export const PLACES_FIELD_MASK = [
+  'places.id',
+  'places.displayName',
+  'places.formattedAddress',
+  'places.addressComponents',
+  'places.location',
+  'places.primaryTypeDisplayName',
+  'places.nationalPhoneNumber',
+  'places.internationalPhoneNumber',
+  'places.websiteUri',
+  'places.businessStatus',
+  'nextPageToken',
+].join(',')
+
+export class PlacesApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(`Places API ${status}: ${message}`)
+    this.name = 'PlacesApiError'
+  }
+}
+
+type Options = {
+  apiKey: string
+  fetch?: typeof fetch
+  sleep?: (ms: number) => Promise<void>
+  retryDelaysMs?: number[]
+}
+
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+export function createPlacesClient({
+  apiKey,
+  fetch: fetchImpl = globalThis.fetch,
+  sleep = defaultSleep,
+  retryDelaysMs = [1000, 4000],
+}: Options): PlacesClient {
+  return {
+    async textSearch(req: TextSearchRequest): Promise<TextSearchResponse> {
+      for (let attempt = 0; ; attempt++) {
+        const res = await fetchImpl(ENDPOINT, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': apiKey,
+            'X-Goog-FieldMask': PLACES_FIELD_MASK,
+          },
+          body: JSON.stringify(req),
+        })
+        if (res.ok) return (await res.json()) as TextSearchResponse
+        const retryable = res.status === 429 || res.status >= 500
+        if (!retryable || attempt >= retryDelaysMs.length) {
+          throw new PlacesApiError(res.status, await res.text())
+        }
+        await sleep(retryDelaysMs[attempt])
+      }
+    },
+  }
+}
