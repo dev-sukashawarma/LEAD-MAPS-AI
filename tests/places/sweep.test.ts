@@ -158,4 +158,18 @@ describe('normalizePlace', () => {
     expect(p.name).toBe('')
     expect(p.phoneRaw).toBe('(650) 253-0000')
   })
+
+  it('tolerates address components without types (seen in real API responses)', () => {
+    const p = normalizePlace(
+      {
+        id: 'c',
+        addressComponents: [
+          { longText: 'Sahara Building', shortText: 'Sahara Building' },
+          { longText: 'Dubai', shortText: 'Dubai', types: ['locality', 'political'] },
+        ],
+      },
+      NY,
+    )
+    expect(p.city).toBe('Dubai')
+  })
 })

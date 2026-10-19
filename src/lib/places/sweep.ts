@@ -21,7 +21,7 @@ export type SweepDeps = {
 }
 
 export function normalizePlace(p: PlaceResult, target: City): NormalizedPlace {
-  const locality = p.addressComponents?.find((c) => c.types.includes('locality'))
+  const locality = p.addressComponents?.find((c) => c.types?.includes('locality'))
   return {
     placeId: p.id,
     name: p.displayName?.text ?? '',

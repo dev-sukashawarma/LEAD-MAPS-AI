@@ -4,7 +4,7 @@ export type PlaceResult = {
   id: string
   displayName?: { text: string }
   formattedAddress?: string
-  addressComponents?: { longText: string; shortText: string; types: string[] }[]
+  addressComponents?: { longText: string; shortText: string; types?: string[] }[]
   location?: { latitude: number; longitude: number }
   primaryTypeDisplayName?: { text: string }
   nationalPhoneNumber?: string
