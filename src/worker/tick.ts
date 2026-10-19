@@ -1,14 +1,36 @@
+import type { AiResponder } from '@/lib/ai/responder'
 import type { Db } from '@/lib/db/client'
+import { processAiJobs } from '@/lib/inbound/ai-jobs'
 import type { City, PlacesClient } from '@/lib/places/types'
+import { processOutbox } from '@/lib/queue/outbox'
 import { claimNextSearch, runSearchJob } from '@/lib/searches/run'
+import type { WhatsAppClient } from '@/lib/whatsapp/client'
 
 export type WorkerContext = {
   db: Db
   places: PlacesClient
   loadCities: (country: string) => City[]
+  wa?: WhatsAppClient
+  ai?: AiResponder
+  now?: () => Date
 }
 
 export async function tick(ctx: WorkerContext): Promise<void> {
+  const now = ctx.now ? ctx.now() : new Date()
+
+  // 1. Process AI reply background jobs (priority over outbox)
+  if (ctx.wa && ctx.ai) {
+    await processAiJobs(ctx.db, ctx.wa, ctx.ai, now)
+  }
+
+  // 2. Process pending outbox messages
+  if (ctx.wa) {
+    await processOutbox(ctx.db, ctx.wa, now)
+  }
+
+  // 3. Process search jobs
   const searchId = claimNextSearch(ctx.db)
-  if (searchId !== null) await runSearchJob(ctx.db, searchId, ctx)
+  if (searchId !== null) {
+    await runSearchJob(ctx.db, searchId, ctx)
+  }
 }
