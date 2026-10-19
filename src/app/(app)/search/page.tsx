@@ -21,7 +21,7 @@ const MAX_OPTIONS = [20, 60, 100, 250, 500]
 const RADIUS_OPTIONS = [5, 10, 25, 50]
 
 const inputClass =
-  'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200'
+  'w-full rounded-lg border border-slate-200 bg-paper px-3 py-2 text-sm focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200'
 
 export default function SearchPage() {
   const [countries, setCountries] = useState<Country[]>([])
@@ -119,12 +119,12 @@ export default function SearchPage() {
   const running = search?.status === 'queued' || search?.status === 'running'
 
   return (
-    <div className="space-y-6 rounded-2xl bg-[#fffdf7] p-6">
+    <div className="space-y-6 rounded-2xl bg-paper p-6">
       <p className="text-sm text-slate-600">
         Masukkan kata kunci bisnis dan lokasi untuk menarik data bisnis terbaru.
       </p>
 
-      <form onSubmit={submit} className="space-y-4 rounded-xl border border-slate-200 bg-white/60 p-5">
+      <form onSubmit={submit} className="space-y-4 rounded-xl border border-slate-200 bg-paper/60 p-5">
         <div className="grid gap-4 md:grid-cols-3">
           <label className="space-y-1 text-sm">
             <span>Kata kunci</span>
@@ -179,7 +179,7 @@ export default function SearchPage() {
         {message && <p className="text-sm text-slate-700">{message}</p>}
       </form>
 
-      <section className="rounded-xl border border-slate-200 bg-white">
+      <section className="rounded-xl border border-slate-200 bg-paper">
         {!search ? (
           <p className="p-10 text-center text-sm text-slate-500">Belum ada hasil. Jalankan pencarian di atas dulu.</p>
         ) : (

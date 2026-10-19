@@ -1,0 +1,29 @@
+import { NextResponse, type NextRequest } from 'next/server'
+import { getAuthConfig, SESSION_COOKIE, verifySessionToken } from '@/lib/auth/session'
+
+// The WhatsApp webhook must stay reachable by Meta; it verifies its own signature.
+const PUBLIC_PATHS = ['/login', '/api/auth/login', '/api/webhook/whatsapp']
+
+export async function proxy(request: NextRequest) {
+  const { pathname, search } = request.nextUrl
+  if (PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+    return NextResponse.next()
+  }
+
+  const config = getAuthConfig()
+  const user = config
+    ? await verifySessionToken(request.cookies.get(SESSION_COOKIE)?.value, config.secret)
+    : null
+  if (user) return NextResponse.next()
+
+  if (pathname.startsWith('/api/')) {
+    return NextResponse.json({ error: 'Belum login' }, { status: 401 })
+  }
+  const loginUrl = new URL('/login', request.url)
+  if (pathname !== '/') loginUrl.searchParams.set('next', `${pathname}${search}`)
+  return NextResponse.redirect(loginUrl)
+}
+
+export const config = {
+  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
+}

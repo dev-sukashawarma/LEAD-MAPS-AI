@@ -1,34 +1,23 @@
 import type { Metadata } from 'next'
-import Link from 'next/link'
-import { PauseBanner } from './pause-banner'
+import { Plus_Jakarta_Sans } from 'next/font/google'
+import Script from 'next/script'
 import './globals.css'
 
 export const metadata: Metadata = { title: 'LeadMap-AI' }
 
-const NAV = [
-  { href: '/search', label: 'Cari Lead' },
-  { href: '/leads', label: 'Lead Tersimpan' },
-  { href: '/campaigns', label: 'Kampanye' },
-  { href: '/inbox', label: 'Inbox' },
-  { href: '/settings', label: 'Pengaturan' },
-]
+const jakarta = Plus_Jakarta_Sans({ subsets: ['latin'], variable: '--font-jakarta' })
+
+// Runs before paint so a saved dark theme does not flash light first.
+const THEME_SCRIPT = `try{var t=localStorage.getItem('leadmap-theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}`
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="id">
-      <body className="min-h-screen text-slate-800">
-        <header className="mx-auto flex max-w-6xl items-center gap-6 px-4 py-4 text-slate-100">
-          <span className="font-semibold text-lg tracking-tight">LeadMap-AI</span>
-          <nav className="flex gap-5 text-sm font-medium">
-            {NAV.map((item) => (
-              <Link key={item.href} href={item.href} className="hover:text-amber-400 transition-colors">
-                {item.label}
-              </Link>
-            ))}
-          </nav>
-        </header>
-        <PauseBanner />
-        <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
+    <html lang="id" data-theme="light" className={jakarta.variable} suppressHydrationWarning>
+      <body className="min-h-screen font-sans antialiased">
+        <Script id="theme" strategy="beforeInteractive">
+          {THEME_SCRIPT}
+        </Script>
+        {children}
       </body>
     </html>
   )

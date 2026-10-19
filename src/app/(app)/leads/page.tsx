@@ -15,12 +15,12 @@ const WA_LABELS: Record<string, string> = {
 export default function LeadsPage() {
   const leads = listLeads(getDb())
   return (
-    <div className="rounded-2xl bg-[#fffdf7] p-6">
+    <div className="rounded-2xl bg-paper p-6">
       <h1 className="mb-4 text-lg font-semibold">Lead tersimpan ({leads.length})</h1>
       {leads.length === 0 ? (
         <p className="text-sm text-slate-500">Belum ada lead. Simpan dari halaman Cari Lead.</p>
       ) : (
-        <table className="w-full rounded-xl bg-white text-left text-sm">
+        <table className="w-full rounded-xl bg-paper text-left text-sm">
           <thead className="text-slate-500">
             <tr>
               <th className="px-4 py-2">Bisnis</th>

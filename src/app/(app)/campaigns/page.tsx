@@ -22,7 +22,7 @@ type EligibleLead = {
 }
 
 const inputClass =
-  'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200'
+  'w-full rounded-lg border border-slate-200 bg-paper px-3 py-2 text-sm focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200'
 
 export default function CampaignsPage() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([])
@@ -104,16 +104,16 @@ export default function CampaignsPage() {
   }
 
   return (
-    <div className="space-y-8 rounded-2xl bg-[#fffdf7] p-6 shadow-sm">
+    <div className="space-y-8 rounded-2xl bg-paper p-6 shadow-sm">
       {/* Existing Campaigns Section */}
       <section className="space-y-4">
         <h1 className="text-xl font-bold tracking-tight text-slate-800">Daftar Kampanye Outreach</h1>
         {campaigns.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-slate-200 bg-white p-6 text-center text-sm text-slate-500">
+          <p className="rounded-xl border border-dashed border-slate-200 bg-paper p-6 text-center text-sm text-slate-500">
             Belum ada kampanye. Buat kampanye pertama di bawah.
           </p>
         ) : (
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-paper shadow-sm">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50 text-slate-500 border-b border-slate-100">
                 <tr>
@@ -168,7 +168,7 @@ export default function CampaignsPage() {
       </section>
 
       {/* New Campaign Form */}
-      <section className="space-y-4 rounded-xl border border-slate-200 bg-white/70 p-6">
+      <section className="space-y-4 rounded-xl border border-slate-200 bg-paper/70 p-6">
         <h2 className="text-lg font-semibold text-slate-800">Buat Kampanye Baru</h2>
         <form onSubmit={submit} className="space-y-5">
           <div className="grid gap-4 md:grid-cols-3">
@@ -251,11 +251,11 @@ export default function CampaignsPage() {
             </div>
 
             {eligibleLeads.length === 0 ? (
-              <p className="rounded-lg border border-slate-100 bg-white p-4 text-center text-xs text-slate-500">
+              <p className="rounded-lg border border-slate-100 bg-paper p-4 text-center text-xs text-slate-500">
                 Tidak ada lead baru yang siap dikontak. Cari dan simpan lead terlebih dahulu di menu Cari Lead.
               </p>
             ) : (
-              <div className="max-h-60 overflow-y-auto rounded-lg border border-slate-200 bg-white">
+              <div className="max-h-60 overflow-y-auto rounded-lg border border-slate-200 bg-paper">
                 <table className="w-full text-left text-sm">
                   <tbody className="divide-y divide-slate-100">
                     {eligibleLeads.map((l) => (

@@ -1,5 +1,78 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/*
+ * Brand theme. Existing pages use Tailwind's slate/amber/white classes, so the
+ * gold look and dark mode are done by re-pointing those palette variables
+ * instead of rewriting every page.
+ */
+@theme {
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+
+  --color-surface: #f4f1ec;
+  --color-paper: #ffffff;
+  --color-cream: #f8f2e7;
+  --color-sidebar: #161513;
+
+  --color-amber-50: #fbf6ec;
+  --color-amber-100: #f5ead3;
+  --color-amber-200: #ead6ad;
+  --color-amber-300: #ddbf84;
+  --color-amber-400: #d3b06c;
+  --color-amber-500: #c49a52;
+  --color-amber-600: #ad853f;
+  --color-amber-700: #8c6a30;
+  --color-amber-800: #6e5226;
+  --color-amber-900: #533d1d;
+
+  /* Lead-status donut: categorical slots 1-4, validated for adjacent pairs. */
+  --color-series-1: #2a78d6;
+  --color-series-2: #eb6834;
+  --color-series-3: #1baf7a;
+  --color-series-4: #eda100;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-surface: #121110;
+  --color-paper: #1c1b19;
+  --color-cream: #201e1a;
+
+  --color-slate-50: #24221f;
+  --color-slate-100: #2b2925;
+  --color-slate-200: #3a3732;
+  --color-slate-300: #57534b;
+  --color-slate-400: #8c877d;
+  --color-slate-500: #a8a397;
+  --color-slate-600: #c2bdb1;
+  --color-slate-700: #d9d4c9;
+  --color-slate-800: #ece8e0;
+  --color-slate-900: #f5f2ec;
+
+  --color-amber-50: #2a241a;
+  --color-amber-100: #3a3020;
+  --color-amber-200: #5a4a2c;
+  --color-amber-700: #d8b878;
+  --color-amber-800: #e3c890;
+  --color-amber-900: #efdcb4;
+
+  --color-red-50: #2e1a19;
+  --color-red-200: #5c2b28;
+  --color-red-800: #f2b8b4;
+  --color-emerald-100: #173126;
+  --color-emerald-800: #a7e3c5;
+  --color-blue-100: #172a40;
+  --color-blue-700: #9cc4f2;
+
+  --color-series-1: #3987e5;
+  --color-series-2: #d95926;
+  --color-series-3: #199e70;
+  --color-series-4: #c98500;
+}
+
 body {
-  background: #0f172a;
+  background: var(--color-surface);
+  color: var(--color-slate-800);
 }

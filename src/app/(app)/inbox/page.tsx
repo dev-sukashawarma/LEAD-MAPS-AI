@@ -124,9 +124,9 @@ export default function InboxPage() {
   }
 
   return (
-    <div className="flex h-[750px] overflow-hidden rounded-2xl bg-[#fffdf7] border border-slate-200 shadow-sm">
+    <div className="flex h-[750px] overflow-hidden rounded-2xl bg-paper border border-slate-200 shadow-sm">
       {/* Left Pane: Conversation List */}
-      <div className="w-80 flex flex-col border-r border-slate-200 bg-white/70">
+      <div className="w-80 flex flex-col border-r border-slate-200 bg-paper/70">
         <div className="p-4 border-b border-slate-100 space-y-3">
           <h1 className="font-bold text-slate-800">Inbox Percakapan</h1>
           <div className="flex gap-1 text-xs">
@@ -182,7 +182,7 @@ export default function InboxPage() {
       </div>
 
       {/* Right Pane: Chat Detail */}
-      <div className="flex-1 flex flex-col bg-white">
+      <div className="flex-1 flex flex-col bg-paper">
         {!detail ? (
           <div className="flex-1 flex items-center justify-center text-sm text-slate-400">
             Pilih percakapan untuk melihat riwayat pesan.
@@ -209,7 +209,7 @@ export default function InboxPage() {
                 </span>
                 <button
                   onClick={toggleMode}
-                  className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-sm"
+                  className="rounded-lg border border-slate-200 bg-paper px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-sm"
                 >
                   {detail.conversation.mode === 'ai' ? 'Ambil Alih' : 'Serahkan ke AI'}
                 </button>
@@ -217,7 +217,7 @@ export default function InboxPage() {
             </div>
 
             {/* Message Area */}
-            <div className="flex-1 p-4 overflow-y-auto space-y-3 bg-[#faf9f5]">
+            <div className="flex-1 p-4 overflow-y-auto space-y-3 bg-surface">
               {detail.messages.map((m) => {
                 const isOut = m.direction === 'out'
                 return (
@@ -226,7 +226,7 @@ export default function InboxPage() {
                     className={`flex flex-col max-w-[75%] rounded-2xl p-3 text-sm shadow-sm ${
                       isOut
                         ? 'ml-auto bg-emerald-600 text-white rounded-br-sm'
-                        : 'mr-auto bg-white text-slate-800 border border-slate-200/80 rounded-bl-sm'
+                        : 'mr-auto bg-paper text-slate-800 border border-slate-200/80 rounded-bl-sm'
                     }`}
                   >
                     <span
@@ -256,7 +256,7 @@ export default function InboxPage() {
             </div>
 
             {/* Reply Input Form */}
-            <div className="p-4 border-t border-slate-100 bg-white">
+            <div className="p-4 border-t border-slate-100 bg-paper">
               {!detail.canReply ? (
                 <p className="text-center text-xs text-slate-400 italic">
                   Di luar jendela 24 jam atau lead tidak aktif. Hanya template WhatsApp yang diizinkan untuk pesan baru.
