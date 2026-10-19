@@ -1,0 +1,43 @@
+export type City = { name: string; lat: number; lng: number; population: number }
+
+export type PlaceResult = {
+  id: string
+  displayName?: { text: string }
+  formattedAddress?: string
+  addressComponents?: { longText: string; shortText: string; types: string[] }[]
+  location?: { latitude: number; longitude: number }
+  primaryTypeDisplayName?: { text: string }
+  nationalPhoneNumber?: string
+  internationalPhoneNumber?: string
+  websiteUri?: string
+  businessStatus?: string
+}
+
+export type TextSearchRequest = {
+  textQuery: string
+  regionCode: string
+  languageCode: string
+  pageSize: number
+  pageToken?: string
+  locationBias?: {
+    circle: { center: { latitude: number; longitude: number }; radius: number }
+  }
+}
+
+export type TextSearchResponse = { places?: PlaceResult[]; nextPageToken?: string }
+
+export interface PlacesClient {
+  textSearch(req: TextSearchRequest): Promise<TextSearchResponse>
+}
+
+export type NormalizedPlace = {
+  placeId: string
+  name: string
+  address: string | null
+  category: string | null
+  city: string | null
+  lat: number | null
+  lng: number | null
+  phoneRaw: string | null
+  website: string | null
+}
