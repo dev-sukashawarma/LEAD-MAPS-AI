@@ -1,0 +1,76 @@
+import { eq } from 'drizzle-orm'
+import { describe, expect, it } from 'vitest'
+import type { AiResponder } from '@/lib/ai/responder'
+import { leads, messages, outbox } from '@/lib/db/schema'
+import { AI_OPENER_TEMPLATE, startAiOutreach } from '@/lib/outreach/start'
+import { getOutreachQueue } from '@/lib/outreach/queue'
+import { processOutbox } from '@/lib/queue/outbox'
+import { updateSettings } from '@/lib/settings/repo'
+import { testDb } from '../helpers/db'
+import { fakeWa } from '../helpers/fakes'
+import { insertLead } from '../helpers/leads'
+
+const NOW = new Date('2026-10-19T06:00:00Z') // 10:00 Dubai
+
+function fakeAi(text = 'Hello Acme, we export coconut charcoal. Interested?') {
+  const calls: unknown[] = []
+  const ai: AiResponder = {
+    respond: async () => ({ reply: 'x', intent: 'question' }),
+    writeOpener: async (ctx) => {
+      calls.push(ctx)
+      return text
+    },
+  }
+  return { ai, calls }
+}
+
+describe('AI outreach', () => {
+  it('queues only eligible leads in an AI opener batch', () => {
+    const db = testDb()
+    const ok = insertLead(db)
+    const noPhone = insertLead(db, { phoneE164: null, waStatus: 'no_phone' })
+    expect(startAiOutreach(db, [ok.id, noPhone.id], NOW)).toMatchObject({ queued: 1, skipped: 1 })
+    expect(db.select().from(outbox).all()).toMatchObject([{ leadId: ok.id, status: 'pending' }])
+  })
+
+  it('sends an AI-written opener as text and records it', async () => {
+    const db = testDb()
+    updateSettings(db, { productInfo: 'We export coconut charcoal.' })
+    const lead = insertLead(db, { name: 'Acme', city: 'Dubai', category: 'Pemasok', timezone: 'Asia/Dubai', kind: 'investor' })
+    startAiOutreach(db, [lead.id], NOW)
+    const wa = fakeWa()
+    const ai = fakeAi()
+
+    expect((await processOutbox(db, wa.client, NOW, ai.ai)).processed).toBe(true)
+
+    expect(ai.calls).toEqual([
+      { leadName: 'Acme', category: 'Pemasok', city: 'Dubai', country: 'AE', kind: 'investor', productInfo: 'We export coconut charcoal.' },
+    ])
+    expect(wa.calls).toEqual([{ kind: 'text', to: lead.phoneE164, body: 'Hello Acme, we export coconut charcoal. Interested?' }])
+    expect(db.select().from(messages).get()).toMatchObject({ author: 'ai', direction: 'out', body: 'Hello Acme, we export coconut charcoal. Interested?' })
+    expect(db.select().from(leads).where(eq(leads.id, lead.id)).get()!.waStatus).toBe('contacted')
+  })
+
+  it('keeps the item pending for retry when the AI is not available', async () => {
+    const db = testDb()
+    const lead = insertLead(db, { timezone: 'Asia/Dubai' })
+    startAiOutreach(db, [lead.id], NOW)
+    const wa = fakeWa()
+    await processOutbox(db, wa.client, NOW)
+    expect(wa.calls).toEqual([])
+    expect(db.select().from(outbox).get()).toMatchObject({ status: 'pending', attempts: 1 })
+    expect(AI_OPENER_TEMPLATE).toBe('ai_opener')
+  })
+})
+
+describe('getOutreachQueue', () => {
+  it('counts pending, recently sent and failed first messages', () => {
+    const db = testDb()
+    const [a, b, c, d] = [insertLead(db), insertLead(db), insertLead(db), insertLead(db)]
+    startAiOutreach(db, [a.id, b.id, c.id, d.id], NOW)
+    db.update(outbox).set({ status: 'sent', sentAt: NOW }).where(eq(outbox.leadId, a.id)).run()
+    db.update(outbox).set({ status: 'sent', sentAt: new Date(NOW.getTime() - 2 * 24 * 60 * 60_000) }).where(eq(outbox.leadId, b.id)).run()
+    db.update(outbox).set({ status: 'failed' }).where(eq(outbox.leadId, c.id)).run()
+    expect(getOutreachQueue(db, NOW)).toEqual({ pending: 1, sentLast24h: 1, failed: 1 })
+  })
+})

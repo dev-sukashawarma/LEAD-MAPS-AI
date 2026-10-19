@@ -1,0 +1,176 @@
+import { existsSync, readFileSync, rmSync } from 'node:fs'
+import path from 'node:path'
+import type { ConnectionState, WASocket } from 'baileys'
+import pino from 'pino'
+import type { Db } from '@/lib/db/client'
+import { handleWaEvents } from '@/lib/inbound/handle-events'
+import { getSettings, updateSettings, type Settings } from '@/lib/settings/repo'
+import { toInboundEvents, type InboundMessage } from '@/lib/wa-linked/messages'
+import { WaApiError, type WhatsAppClient } from '@/lib/whatsapp/client'
+
+// Worker-only: Baileys keeps a live socket, so it must never be imported by the web app.
+
+// Baileys (and its whatsapp-rust-bridge dependency) ship ESM only, so load them with import().
+const loadBaileys = () => import('baileys')
+
+// DisconnectReason values from Baileys.
+const LOGGED_OUT = 401
+const RESTART_REQUIRED = 515
+
+const QR_TIMEOUT_MS = 3 * 60_000
+const RECONNECT_MS = 5_000
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * A WhatsApp account linked by scanning a QR code (like WhatsApp Web).
+ * Status and QR are published through settings so the Inbox can show them.
+ */
+export class LinkedWhatsApp implements WhatsAppClient {
+  private sock: WASocket | null = null
+  private connected = false
+  private wanted = false
+  private qrSince: number | null = null
+
+  constructor(
+    private readonly db: Db,
+    private readonly authDir: string,
+  ) {}
+
+  /** True only for an account that finished pairing (creds exist before the QR is scanned too). */
+  hasSession(): boolean {
+    const file = path.join(this.authDir, 'creds.json')
+    if (!existsSync(file)) return false
+    try {
+      return Boolean((JSON.parse(readFileSync(file, 'utf8')) as { me?: { id?: string } }).me?.id)
+    } catch {
+      return false
+    }
+  }
+
+  isConnected(): boolean {
+    return this.connected && this.sock !== null
+  }
+
+  private publish(patch: Partial<Settings>): void {
+    updateSettings(this.db, patch)
+  }
+
+  /** Applies connect/logout requests from the Inbox and expires an unscanned QR. */
+  async handleCommands(): Promise<void> {
+    const { waLinkCommand } = getSettings(this.db)
+    if (waLinkCommand) this.publish({ waLinkCommand: null })
+    if (waLinkCommand === 'connect' && !this.sock) await this.start()
+    if (waLinkCommand === 'logout') await this.logout()
+
+    if (this.qrSince !== null && !this.connected && Date.now() - this.qrSince > QR_TIMEOUT_MS) {
+      this.stop()
+      if (!this.hasSession()) rmSync(this.authDir, { recursive: true, force: true })
+      this.publish({ waLinkStatus: 'disconnected', waLinkQr: null, waLinkError: 'QR kedaluwarsa. Klik Hubungkan untuk QR baru.' })
+    }
+  }
+
+  async start(): Promise<void> {
+    this.wanted = true
+    this.publish({ waLinkStatus: 'connecting', waLinkError: null })
+    const baileys = await loadBaileys()
+    const { state, saveCreds } = await baileys.useMultiFileAuthState(this.authDir)
+    const latest = await baileys.fetchLatestBaileysVersion().catch(() => null)
+    const sock = baileys.makeWASocket({
+      auth: state,
+      ...(latest ? { version: latest.version } : {}),
+      browser: baileys.Browsers.ubuntu('LeadMap-AI'),
+      logger: pino({ level: 'silent' }),
+      markOnlineOnConnect: false,
+      syncFullHistory: false,
+    })
+    this.sock = sock
+
+    sock.ev.on('creds.update', saveCreds)
+    sock.ev.on('connection.update', (update) => this.onConnectionUpdate(sock, update))
+    sock.ev.on('messages.upsert', ({ messages, type }) => {
+      if (type !== 'notify') return
+      const events = toInboundEvents(messages as InboundMessage[])
+      if (events.length === 0) return
+      handleWaEvents(this.db, events).catch((err) => console.error('Linked WhatsApp inbound failed:', err))
+    })
+  }
+
+  private onConnectionUpdate(sock: WASocket, { connection, lastDisconnect, qr }: Partial<ConnectionState>): void {
+    if (sock !== this.sock) return
+
+    if (qr) {
+      this.qrSince ??= Date.now()
+      this.publish({ waLinkStatus: 'qr', waLinkQr: qr })
+    }
+
+    if (connection === 'open') {
+      this.connected = true
+      this.qrSince = null
+      const phone = sock.user?.id.split(':')[0].split('@')[0]
+      this.publish({ waLinkStatus: 'connected', waLinkQr: null, waLinkPhone: phone ? `+${phone}` : null, waLinkError: null })
+      console.log(`Linked WhatsApp connected${phone ? ` as +${phone}` : ''}`)
+    }
+
+    if (connection === 'close') {
+      this.connected = false
+      this.sock = null
+      const code = (lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode
+      if (code === LOGGED_OUT) {
+        this.wanted = false
+        this.qrSince = null
+        rmSync(this.authDir, { recursive: true, force: true })
+        this.publish({ waLinkStatus: 'disconnected', waLinkQr: null, waLinkPhone: null, waLinkError: 'Perangkat dikeluarkan dari HP. Scan ulang untuk menghubungkan.' })
+      } else if (this.wanted) {
+        this.publish({ waLinkStatus: 'connecting' })
+        // 515 right after scanning a QR just means "reconnect with the new credentials".
+        const delay = code === RESTART_REQUIRED ? 0 : RECONNECT_MS
+        setTimeout(() => {
+          if (this.wanted && !this.sock) this.start().catch((err) => console.error('Linked WhatsApp reconnect failed:', err))
+        }, delay)
+      } else {
+        this.publish({ waLinkStatus: 'disconnected', waLinkQr: null })
+      }
+    }
+  }
+
+  private stop(): void {
+    this.wanted = false
+    this.connected = false
+    this.qrSince = null
+    this.sock?.end(undefined)
+    this.sock = null
+  }
+
+  async logout(): Promise<void> {
+    const sock = this.sock
+    this.wanted = false
+    try {
+      await sock?.logout()
+    } catch {
+      // Already disconnected; local credentials are removed below either way.
+    }
+    this.stop()
+    rmSync(this.authDir, { recursive: true, force: true })
+    this.publish({ waLinkStatus: 'disconnected', waLinkQr: null, waLinkPhone: null, waLinkError: null })
+  }
+
+  async sendTemplate(): Promise<{ messageId: string }> {
+    throw new Error('Template hanya untuk WhatsApp Cloud API; akun tertaut mengirim teks biasa')
+  }
+
+  async sendText(to: string, body: string): Promise<{ messageId: string }> {
+    const sock = this.sock
+    if (!sock || !this.connected) throw new Error('WhatsApp tertaut belum terhubung')
+    const [found] = (await sock.onWhatsApp(to.replace(/\D/g, ''))) ?? []
+    if (!found?.exists) throw new WaApiError(400, 131026, 'Nomor tidak terdaftar di WhatsApp')
+
+    // Look like a person typing rather than an instant bot reply.
+    await sock.presenceSubscribe(found.jid).catch(() => {})
+    await sock.sendPresenceUpdate('composing', found.jid).catch(() => {})
+    await sleep(1500 + Math.random() * 2500)
+    await sock.sendPresenceUpdate('paused', found.jid).catch(() => {})
+
+    const sent = await sock.sendMessage(found.jid, { text: body })
+    return { messageId: sent?.key.id ?? `linked-${Date.now()}` }
+  }
+}

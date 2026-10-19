@@ -4,6 +4,8 @@ import { addMessage, getOrCreateConversation } from '@/lib/conversations/repo'
 import type { Db } from '@/lib/db/client'
 import { campaigns, leads, outbox, type OutboxItem } from '@/lib/db/schema'
 import { getSettings, updateSettings } from '@/lib/settings/repo'
+import type { AiResponder } from '@/lib/ai/responder'
+import { AI_OPENER_TEMPLATE } from '@/lib/outreach/start'
 import type { WhatsAppClient } from '@/lib/whatsapp/client'
 import { classifyWaError, MAX_SEND_ATTEMPTS, RETRY_BACKOFF_MS } from '@/lib/whatsapp/errors'
 import { isWithinWorkingHours, nextWorkingStart, pickDelayMs } from './schedule'
@@ -14,6 +16,7 @@ export async function processOutbox(
   db: Db,
   wa: WhatsAppClient,
   now: Date = new Date(),
+  ai?: AiResponder,
 ): Promise<{ processed: boolean }> {
   const currentSettings = getSettings(db)
   if (currentSettings.globalPause) return { processed: false }
@@ -71,14 +74,33 @@ export async function processOutbox(
     const attempts = item.attempts + 1
     db.update(outbox).set({ status: 'sending', attempts }).where(eq(outbox.id, item.id)).run()
 
-    const params = buildTemplateParams(campaign.variableMap, lead)
-
     try {
-      const { messageId } = await wa.sendTemplate(lead.phoneE164, {
-        name: campaign.templateName,
-        lang: campaign.templateLang,
-        params,
-      })
+      let messageId: string
+      let body: string
+      let author: 'ai' | 'template'
+      if (campaign.templateName === AI_OPENER_TEMPLATE) {
+        // Linked WhatsApp: the AI writes a personal first message, sent as plain text.
+        if (!ai?.writeOpener) throw new Error('AI is not configured for opening messages')
+        body = await ai.writeOpener({
+          leadName: lead.name,
+          category: lead.category,
+          city: lead.city,
+          country: lead.country,
+          kind: lead.kind,
+          productInfo: currentSettings.productInfo,
+        })
+        ;({ messageId } = await wa.sendText(lead.phoneE164, body))
+        author = 'ai'
+      } else {
+        const params = buildTemplateParams(campaign.variableMap, lead)
+        ;({ messageId } = await wa.sendTemplate(lead.phoneE164, {
+          name: campaign.templateName,
+          lang: campaign.templateLang,
+          params,
+        }))
+        body = `[Template: ${campaign.templateName}] ${params.join(' | ')}`
+        author = 'template'
+      }
 
       // Success
       db.update(outbox)
@@ -89,12 +111,11 @@ export async function processOutbox(
       db.update(leads).set({ waStatus: 'contacted' }).where(eq(leads.id, lead.id)).run()
 
       const conv = getOrCreateConversation(db, lead.id, now)
-      const bodyPreview = `[Template: ${campaign.templateName}] ${params.join(' | ')}`
       addMessage(db, {
         conversationId: conv.id,
         direction: 'out',
-        author: 'template',
-        body: bodyPreview,
+        author,
+        body,
         waMessageId: messageId,
         status: 'sent',
       }, now)

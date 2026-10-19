@@ -4,6 +4,7 @@ import { ChatIcon, MapPinIcon, MegaphoneIcon, SearchIcon, SendIcon, UsersIcon } 
 import { getCurrentUser } from '@/lib/auth/current-user'
 import { getDb } from '@/lib/db/client'
 import { getDashboardData } from '@/lib/dashboard/stats'
+import { getOutreachQueue } from '@/lib/outreach/queue'
 import { LeadStatusChart } from './lead-status-chart'
 
 export const dynamic = 'force-dynamic'
@@ -63,7 +64,9 @@ function ActivitySection({ title, href, empty, children }: { title: string; href
 
 export default async function DashboardPage() {
   const username = (await getCurrentUser()) ?? 'Pengguna'
-  const data = getDashboardData(getDb())
+  const db = getDb()
+  const data = getDashboardData(db)
+  const queue = getOutreachQueue(db)
 
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
@@ -76,14 +79,14 @@ export default async function DashboardPage() {
             <p className="text-sm text-white/85">
               {data.needsHumanCount > 0
                 ? `Ada ${data.needsHumanCount} percakapan yang menunggu balasanmu di Inbox.`
-                : 'Cari lead baru atau lanjutkan kampanye WhatsApp hari ini.'}
+                : 'Cari lead baru, lalu biarkan AI memulai chat WhatsApp dengan mereka.'}
             </p>
             <div className="flex flex-wrap gap-3 pt-3">
               <Link href="/search" className="rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-stone-900 shadow-sm hover:bg-white/90">
                 Cari lead baru
               </Link>
-              <Link href={data.needsHumanCount > 0 ? '/inbox' : '/campaigns'} className="rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-stone-900 shadow-sm hover:bg-white/90">
-                {data.needsHumanCount > 0 ? 'Buka Inbox' : 'Buat kampanye'}
+              <Link href={data.needsHumanCount > 0 ? '/inbox' : '/leads'} className="rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-stone-900 shadow-sm hover:bg-white/90">
+                {data.needsHumanCount > 0 ? 'Buka Inbox' : 'Mulai chat AI'}
               </Link>
             </div>
           </div>
@@ -97,7 +100,7 @@ export default async function DashboardPage() {
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <StatTile icon={UsersIcon} value={data.totals.leads} label="Lead tersimpan" />
           <StatTile icon={SearchIcon} value={data.totals.searches} label="Pencarian" />
-          <StatTile icon={MegaphoneIcon} value={data.totals.activeCampaigns} label="Kampanye berjalan" />
+          <StatTile icon={MegaphoneIcon} value={queue.pending} label="Antrian chat AI" />
           <StatTile icon={SendIcon} value={data.totals.messagesSent} label="Pesan terkirim" />
         </div>
 
@@ -137,7 +140,7 @@ export default async function DashboardPage() {
           ))}
         </ActivitySection>
 
-        <ActivitySection title="Kampanye berjalan" href="/campaigns" empty="Belum ada kampanye aktif.">
+        <ActivitySection title="Chat AI berjalan" href="/leads" empty="Belum ada chat AI yang dimulai.">
           {data.activeCampaigns.map((c) => (
             <li key={c.id} className="flex items-center gap-3 rounded-xl bg-paper p-3 shadow-sm">
               <DateBadge date={c.createdAt} />

@@ -1,8 +1,11 @@
+import path from 'node:path'
 import { getDb } from '@/lib/db/client'
 import { defaultEnrichDeps } from '@/lib/enrich/website'
 import { loadCities } from '@/lib/places/cities'
 import { createPlacesClient } from '@/lib/places/client'
 import { getAiResponder, getWhatsAppClient } from '@/lib/services'
+import { updateSettings } from '@/lib/settings/repo'
+import { LinkedWhatsApp } from '@/worker/linked-whatsapp'
 import { tick, type WorkerContext } from '@/worker/tick'
 
 const INTERVAL_MS = 5000
@@ -10,15 +13,25 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 async function main() {
   const placesKey = process.env.GOOGLE_PLACES_API_KEY || ''
-  const hasWa = Boolean(process.env.WA_PHONE_NUMBER_ID && process.env.WA_ACCESS_TOKEN)
+  const hasCloudWa = Boolean(process.env.WA_PHONE_NUMBER_ID && process.env.WA_ACCESS_TOKEN)
+  const cloudWa = hasCloudWa ? getWhatsAppClient() : undefined
+  const db = getDb()
 
   const ctx: WorkerContext = {
-    db: getDb(),
+    db,
     places: createPlacesClient({ apiKey: placesKey }),
     loadCities: (country) => loadCities(country),
-    wa: hasWa ? getWhatsAppClient() : undefined,
+    wa: cloudWa,
     ai: getAiResponder(),
     enrich: defaultEnrichDeps,
+  }
+
+  // WhatsApp account linked by QR from the Inbox; preferred over the Cloud API when connected.
+  const linked = new LinkedWhatsApp(db, path.join(process.cwd(), 'data', 'wa-session'))
+  if (linked.hasSession()) {
+    await linked.start().catch((err) => console.error('Linked WhatsApp start failed:', err))
+  } else {
+    updateSettings(db, { waLinkStatus: 'disconnected', waLinkQr: null, waLinkPhone: null })
   }
 
   let stopping = false
@@ -28,11 +41,11 @@ async function main() {
   })
 
   console.log('LeadMap-AI worker started')
-  if (hasWa) {
-    console.log('WhatsApp outreach active')
-  }
+  if (hasCloudWa) console.log('WhatsApp Cloud API configured')
   while (!stopping) {
     try {
+      await linked.handleCommands()
+      ctx.wa = linked.isConnected() ? linked : cloudWa
       await tick(ctx)
     } catch (err) {
       console.error('Worker tick failed:', err)

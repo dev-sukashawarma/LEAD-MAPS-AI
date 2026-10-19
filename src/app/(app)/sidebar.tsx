@@ -9,7 +9,6 @@ import {
   DashboardIcon,
   LogoutIcon,
   MapPinIcon,
-  MegaphoneIcon,
   MenuIcon,
   MoonIcon,
   SearchIcon,
@@ -24,7 +23,6 @@ const NAV: NavItem[] = [
   { href: '/', label: 'Dashboard', icon: DashboardIcon },
   { href: '/search', label: 'Cari Lead', icon: SearchIcon },
   { href: '/leads', label: 'Lead Tersimpan', icon: UsersIcon },
-  { href: '/campaigns', label: 'Kampanye', icon: MegaphoneIcon },
   { href: '/inbox', label: 'Inbox', icon: ChatIcon },
   { href: '/settings', label: 'Pengaturan', icon: SettingsIcon },
 ]

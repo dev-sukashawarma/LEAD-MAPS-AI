@@ -29,7 +29,7 @@ export async function tick(ctx: WorkerContext): Promise<void> {
 
   // 2. Process pending outbox messages
   if (ctx.wa) {
-    await processOutbox(ctx.db, ctx.wa, now)
+    await processOutbox(ctx.db, ctx.wa, now, ctx.ai)
   }
 
   // 3. Look up emails/LinkedIn for a few saved leads

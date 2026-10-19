@@ -12,11 +12,21 @@ export type Settings = {
   globalPause: boolean
   pauseReason: string | null
   nextAllowedAt: number | null
+  /** Linked WhatsApp device, written by the worker and read by the Inbox. */
+  waLinkStatus: WaLinkStatus
+  waLinkQr: string | null
+  waLinkPhone: string | null
+  waLinkError: string | null
+  /** Request from the web app for the worker: connect or log out the linked device. */
+  waLinkCommand: 'connect' | 'logout' | null
 }
+
+export type WaLinkStatus = 'disconnected' | 'connecting' | 'qr' | 'connected'
 
 export const DEFAULT_SETTINGS: Settings = {
   productInfo: '',
-  dailyCap: 50,
+  // Linked (unofficial) WhatsApp accounts get banned for volume; start low.
+  dailyCap: 20,
   minDelaySec: 30,
   maxDelaySec: 90,
   startHour: 9,
@@ -24,6 +34,11 @@ export const DEFAULT_SETTINGS: Settings = {
   globalPause: false,
   pauseReason: null,
   nextAllowedAt: null,
+  waLinkStatus: 'disconnected',
+  waLinkQr: null,
+  waLinkPhone: null,
+  waLinkError: null,
+  waLinkCommand: null,
 }
 
 export const settingsPatchSchema = z

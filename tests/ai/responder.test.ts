@@ -111,3 +111,48 @@ describe('createRouterResponder with 9Router streaming', () => {
     ).resolves.toEqual({ reply: 'Our MOQ is one container.', intent: 'question' })
   })
 })
+
+describe('writeOpener', () => {
+  function capture(content: string) {
+    const bodies: Array<Record<string, unknown>> = []
+    const fakeFetch = (async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string))
+      return new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200 })
+    }) as unknown as typeof fetch
+    return { bodies, ai: createRouterResponder({ baseUrl: 'http://router/v1', model: 'combo', fetch: fakeFetch }) }
+  }
+
+  it('asks for a personal first message and appends an English opt-out line', async () => {
+    const { bodies, ai } = capture('"Hello Al-Sultan Charcoal, we export coconut charcoal from Indonesia. Would you like our price list?"')
+    const text = await ai.writeOpener!({
+      leadName: 'Al-Sultan Charcoal',
+      category: 'Pemasok',
+      city: 'Dubai',
+      country: 'AE',
+      kind: 'business',
+      productInfo: 'We export coconut charcoal from Indonesia.',
+    })
+    expect(text).toBe(
+      "Hello Al-Sultan Charcoal, we export coconut charcoal from Indonesia. Would you like our price list?\n\nReply STOP if you'd rather not hear from us.",
+    )
+    const messages = bodies[0].messages as Array<{ role: string; content: string }>
+    expect(bodies[0]).toMatchObject({ model: 'combo', stream: false })
+    expect(messages[0].content).toContain('We export coconut charcoal from Indonesia.')
+    expect(messages[1].content).toContain('Al-Sultan Charcoal')
+    expect(messages[1].content).toContain('English')
+  })
+
+  it('writes in Indonesian for Indonesian leads and frames investors as an investment intro', async () => {
+    const { bodies, ai } = capture('Halo KINA, kami dari PT Contoh.')
+    const text = await ai.writeOpener!({ leadName: 'KINA', category: null, city: 'Jakarta', country: 'ID', kind: 'investor', productInfo: 'x' })
+    expect(text).toBe('Halo KINA, kami dari PT Contoh.\n\nBalas STOP jika tidak ingin dihubungi lagi.')
+    const user = (bodies[0].messages as Array<{ content: string }>)[1].content
+    expect(user).toContain('Bahasa Indonesia')
+    expect(user).toContain('investor')
+  })
+
+  it('rejects an empty answer', async () => {
+    const { ai } = capture('   ')
+    await expect(ai.writeOpener!({ leadName: 'A', category: null, city: null, country: 'AE', kind: 'business', productInfo: 'x' })).rejects.toThrow()
+  })
+})

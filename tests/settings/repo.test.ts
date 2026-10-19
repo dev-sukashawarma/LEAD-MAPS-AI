@@ -11,7 +11,7 @@ describe('settings', () => {
   it('returns defaults on an empty database', () => {
     expect(getSettings(testDb())).toEqual(DEFAULT_SETTINGS)
     expect(DEFAULT_SETTINGS).toMatchObject({
-      dailyCap: 50,
+      dailyCap: 20,
       minDelaySec: 30,
       maxDelaySec: 90,
       startHour: 9,

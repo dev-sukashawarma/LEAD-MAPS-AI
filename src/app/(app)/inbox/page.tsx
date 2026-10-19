@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, type FormEvent } from 'react'
+import { WaLinkCard } from './wa-link-card'
 
 type ConversationListItem = {
   id: number
@@ -124,6 +125,8 @@ export default function InboxPage() {
   }
 
   return (
+    <div className="space-y-6">
+      <WaLinkCard />
     <div className="flex h-[750px] overflow-hidden rounded-2xl bg-paper border border-slate-200 shadow-sm">
       {/* Left Pane: Conversation List */}
       <div className="w-80 flex flex-col border-r border-slate-200 bg-paper/70">
@@ -286,6 +289,7 @@ export default function InboxPage() {
           </>
         )}
       </div>
+    </div>
     </div>
   )
 }

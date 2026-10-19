@@ -26,6 +26,53 @@ export interface AiResponder {
     productInfo: string
     messages: Array<{ role: 'user' | 'assistant'; content: string }>
   }): Promise<AiDecision>
+  /** First message to a lead that has never been contacted (linked WhatsApp, no template). */
+  writeOpener?(context: OpenerContext): Promise<string>
+}
+
+export type OpenerContext = {
+  leadName: string
+  category: string | null
+  city: string | null
+  country: string
+  kind: 'business' | 'investor'
+  productInfo: string
+}
+
+const OPT_OUT_FOOTER = {
+  id: 'Balas STOP jika tidak ingin dihubungi lagi.',
+  en: "Reply STOP if you'd rather not hear from us.",
+}
+
+function openerPrompts(ctx: OpenerContext): { system: string; user: string } {
+  const indonesian = ctx.country === 'ID'
+  const system = `You write the first WhatsApp message from the company described in <company_info> to a business that has never been contacted before.
+
+Rules:
+- 2 to 4 short sentences, plain text, no markdown, at most one emoji.
+- Greet the business by its name and make clear why you are reaching out to them specifically.
+- Use only facts from <company_info>. Never invent prices, discounts, certifications or delivery terms.
+- End with one simple question that is easy to answer.
+- Do not add an unsubscribe line; it is appended automatically.
+- Output only the message text.
+
+<company_info>
+${ctx.productInfo || 'A company looking for new business partners.'}
+</company_info>`
+  const target =
+    ctx.kind === 'investor'
+      ? 'This is an investor. Introduce the company briefly and ask whether they would be open to hearing about the investment opportunity.'
+      : 'This is a potential customer or partner. Introduce what the company offers that is relevant to them.'
+  const user = [
+    `Business name: ${ctx.leadName}`,
+    ctx.category ? `Category: ${ctx.category}` : null,
+    ctx.city ? `City: ${ctx.city}` : null,
+    target,
+    `Write the message in ${indonesian ? 'Bahasa Indonesia' : 'English'}.`,
+  ]
+    .filter(Boolean)
+    .join('\n')
+  return { system, user }
 }
 
 export function parseDecision(text: string): AiDecision {
@@ -76,7 +123,37 @@ export function createRouterResponder({
 }: RouterOptions): AiResponder {
   const endpoint = `${baseUrl.replace(/\/+$/, '')}/chat/completions`
 
+  async function complete(messages: Array<{ role: string; content: string }>): Promise<string> {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-9Router-Token-Saver': 'off',
+    }
+    if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`
+    const res = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ model, stream: false, messages }),
+    })
+    if (!res.ok) {
+      throw new Error(`9Router error ${res.status}: ${await res.text()}`)
+    }
+    return readCompletionText(res)
+  }
+
   return {
+    async writeOpener(ctx) {
+      const { system, user } = openerPrompts(ctx)
+      const text = (await complete([
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ]))
+        .trim()
+        .replace(/^["“]|["”]$/g, '')
+        .trim()
+      if (!text) throw new Error('AI returned an empty opener')
+      return `${text}\n\n${ctx.country === 'ID' ? OPT_OUT_FOOTER.id : OPT_OUT_FOOTER.en}`
+    },
+
     async respond({ leadName, productInfo, messages }): Promise<AiDecision> {
       const systemPrompt = `You are an AI sales assistant responding to a prospect on WhatsApp.
 Prospect Business Name: ${leadName}
@@ -95,34 +172,7 @@ Instructions:
 3. You MUST respond with ONLY a valid JSON object in this exact schema, without additional commentary:
 {"reply": "<your response message>", "intent": "<interested | not_interested | question | opt_out | needs_human>"}`
 
-      const payload = {
-        model,
-        stream: false,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          ...messages,
-        ],
-      }
-
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-        'X-9Router-Token-Saver': 'off',
-      }
-      if (apiKey) {
-        headers['Authorization'] = `Bearer ${apiKey}`
-      }
-
-      const res = await fetchImpl(endpoint, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload),
-      })
-
-      if (!res.ok) {
-        throw new Error(`9Router error ${res.status}: ${await res.text()}`)
-      }
-
-      return parseDecision(await readCompletionText(res))
+      return parseDecision(await complete([{ role: 'system', content: systemPrompt }, ...messages]))
     },
   }
 }
