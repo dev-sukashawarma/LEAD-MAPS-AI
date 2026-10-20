@@ -4,6 +4,8 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   autoRadius,
+  countryCoverageKm,
+  haversineKm,
   buildCityIndex,
   listCountries,
   loadCities,
@@ -77,5 +79,31 @@ describe('loadCities / listCountries', () => {
       { code: 'AE', name: 'United Arab Emirates' },
       { code: 'US', name: 'United States' },
     ])
+  })
+})
+describe('haversineKm / countryCoverageKm', () => {
+  it('measures great-circle distance', () => {
+    // Jakarta to Surabaya is about 663 km in a straight line.
+    expect(Math.round(haversineKm(-6.2088, 106.8456, -7.2575, 112.7521))).toBeGreaterThan(655)
+    expect(Math.round(haversineKm(-6.2088, 106.8456, -7.2575, 112.7521))).toBeLessThan(670)
+    expect(haversineKm(10, 20, 10, 20)).toBe(0)
+  })
+
+  it('returns the distance from the centre to the farthest city, rounded to 10 km', () => {
+    const cities = [
+      { name: 'A', lat: 0, lng: 0, population: 1 },
+      { name: 'B', lat: 0, lng: 90, population: 1 },
+    ]
+    // Centre is (0, 45); both cities are a quarter of the equator / 2 away (~5,004 km).
+    expect(countryCoverageKm(cities)).toBe(5000)
+    expect(countryCoverageKm([{ name: 'Solo', lat: 1, lng: 1, population: 1 }])).toBe(0)
+    expect(countryCoverageKm([])).toBe(0)
+  })
+
+  it('covers Indonesia from Sumatra to Papua with the real city index', () => {
+    const km = countryCoverageKm(loadCities('ID'))
+    // Sabang to Merauke is ~5,100 km, so the enclosing circle is ~2,500-2,700 km.
+    expect(km).toBeGreaterThan(2400)
+    expect(km).toBeLessThan(2800)
   })
 })

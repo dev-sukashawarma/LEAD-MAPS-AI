@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { Select } from '@/components/select'
 
 type LeadOption = { id: number; name: string; city: string | null; kind: 'business' | 'investor' }
 
@@ -153,20 +154,19 @@ export function AiBriefCard() {
               {saving ? 'Menyimpan...' : 'Simpan arahan'}
             </button>
             <span className="text-sm text-slate-400">|</span>
-            <select
-              className="max-w-64 rounded-xl border border-slate-200 bg-paper px-3 py-2 text-sm"
-              value={leadId ?? ''}
-              onChange={(e) => setLeadId(Number(e.target.value))}
-              aria-label="Lead contoh"
-            >
-              {leads.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.name}
-                  {l.city ? ` (${l.city})` : ''}
-                  {l.kind === 'investor' ? ' · Investor' : ''}
-                </option>
-              ))}
-            </select>
+            <Select
+              ariaLabel="Lead contoh"
+              className="w-72 max-w-full"
+              searchable
+              value={leadId ? String(leadId) : ''}
+              onChange={(value) => setLeadId(Number(value))}
+              placeholder="Pilih lead contoh"
+              options={leads.map((l) => ({
+                value: String(l.id),
+                label: `${l.name}${l.city ? ` (${l.city})` : ''}`,
+                hint: l.kind === 'investor' ? 'Investor' : undefined,
+              }))}
+            />
             <button
               onClick={tryOpener}
               disabled={previewing || !leadId}

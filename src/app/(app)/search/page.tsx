@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, type FormEvent } from 'react'
+import { Select } from '@/components/select'
 import { INVESTOR_TYPES, type InvestorTypeId } from '@/lib/searches/investor'
 
 type Country = { code: string; name: string }
@@ -19,6 +20,9 @@ type SearchState = {
   error: string | null
 }
 type Mode = 'business' | 'investor'
+type CityOption = { name: string; radiusKm: number }
+
+const kmFormat = new Intl.NumberFormat('id-ID')
 
 const MAX_OPTIONS = [20, 60, 100, 250, 500]
 const RADIUS_OPTIONS = [5, 10, 25, 50]
@@ -37,11 +41,12 @@ function hostOf(url: string): string {
 
 export default function SearchPage() {
   const [countries, setCountries] = useState<Country[]>([])
-  const [cities, setCities] = useState<string[]>([])
+  const [cities, setCities] = useState<CityOption[]>([])
+  const [coverageKm, setCoverageKm] = useState(0)
   const [mode, setMode] = useState<Mode>('business')
   const [keyword, setKeyword] = useState('')
   const [investorTypes, setInvestorTypes] = useState<Set<InvestorTypeId>>(new Set(DEFAULT_INVESTORS))
-  const [country, setCountry] = useState('US')
+  const [country, setCountry] = useState('ID')
   const [city, setCity] = useState('')
   const [radiusKm, setRadiusKm] = useState('')
   const [maxResults, setMaxResults] = useState(100)
@@ -62,7 +67,10 @@ export default function SearchPage() {
     setRadiusKm('')
     fetch(`/api/cities?country=${country}`)
       .then((r) => r.json())
-      .then(setCities)
+      .then((data: { cities: CityOption[]; coverageKm: number }) => {
+        setCities(data.cities)
+        setCoverageKm(data.coverageKm)
+      })
   }, [country])
 
   useEffect(() => {
@@ -179,7 +187,7 @@ export default function SearchPage() {
         {mode === 'business' ? (
           <label className="block space-y-1.5 text-sm">
             <span className="font-medium">Kata kunci</span>
-            <input className={inputClass} value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="mis. charcoal" required />
+            <input className={inputClass} value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="Contoh: kafe, dokter gigi, bengkel" required />
           </label>
         ) : (
           <fieldset className="space-y-2 text-sm">
@@ -211,55 +219,62 @@ export default function SearchPage() {
         )}
 
         <div className="grid gap-4 md:grid-cols-4">
-          <label className="space-y-1.5 text-sm">
+          <div className="space-y-1.5 text-sm">
             <span className="font-medium">Negara</span>
-            <select className={inputClass} value={country} onChange={(e) => setCountry(e.target.value)}>
-              {countries.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1.5 text-sm">
+            <Select
+              ariaLabel="Negara"
+              value={country}
+              onChange={setCountry}
+              options={countries.map((c) => ({ value: c.code, label: c.name }))}
+            />
+          </div>
+          <div className="space-y-1.5 text-sm">
             <span className="font-medium">Kota</span>
-            <select
-              className={inputClass}
+            <Select
+              ariaLabel="Kota"
               value={city}
-              onChange={(e) => {
-                setCity(e.target.value)
-                if (!e.target.value) setRadiusKm('')
+              onChange={(value) => {
+                setCity(value)
+                setRadiusKm('')
               }}
-            >
-              <option value="">Semua kota</option>
-              {cities.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1.5 text-sm">
+              searchable
+              options={[{ value: '', label: 'Semua kota' }, ...cities.map((c) => ({ value: c.name, label: c.name }))]}
+            />
+          </div>
+          <div className="space-y-1.5 text-sm">
             <span className="font-medium">Radius</span>
-            <select className={inputClass} value={radiusKm} onChange={(e) => setRadiusKm(e.target.value)} disabled={!city}>
-              <option value="">Otomatis</option>
-              {RADIUS_OPTIONS.map((km) => (
-                <option key={km} value={km}>
-                  {km} km
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1.5 text-sm">
+            <Select
+              ariaLabel="Radius"
+              value={radiusKm}
+              onChange={setRadiusKm}
+              disabled={!city}
+              options={[
+                {
+                  value: '',
+                  label: city
+                    ? `Otomatis · ${cities.find((c) => c.name === city)?.radiusKm ?? '-'} km`
+                    : coverageKm > 0
+                      ? `Otomatis · ±${kmFormat.format(coverageKm)} km`
+                      : 'Otomatis',
+                },
+                ...(city ? RADIUS_OPTIONS.map((km) => ({ value: String(km), label: `${km} km` })) : []),
+              ]}
+            />
+            <p className="text-xs text-slate-500">
+              {city
+                ? 'Jarak dari pusat kota yang dipilih.'
+                : `Mencakup seluruh ${countries.find((c) => c.code === country)?.name ?? 'negara'}; kota terbesar dicari lebih dulu.`}
+            </p>
+          </div>
+          <div className="space-y-1.5 text-sm">
             <span className="font-medium">Maksimal hasil</span>
-            <select className={inputClass} value={maxResults} onChange={(e) => setMaxResults(Number(e.target.value))}>
-              {MAX_OPTIONS.map((n) => (
-                <option key={n} value={n}>
-                  {n} hasil
-                </option>
-              ))}
-            </select>
-          </label>
+            <Select
+              ariaLabel="Maksimal hasil"
+              value={String(maxResults)}
+              onChange={(value) => setMaxResults(Number(value))}
+              options={MAX_OPTIONS.map((n) => ({ value: String(n), label: `${n} hasil` }))}
+            />
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-4">
