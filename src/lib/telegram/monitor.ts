@@ -23,7 +23,7 @@ function chatName(chat: NonNullable<TelegramUpdate['message']>['chat']): string 
  * Reads messages sent to the bot: pairs the owner's chat when it sends the code from
  * Settings (as "/start CODE" or the bare code), unpairs on /stop, and turns everyone else away.
  */
-export async function processTelegramUpdates(db: Db, tg: TelegramClient): Promise<void> {
+export async function processTelegramUpdates(db: Db, tg: TelegramClient, appUrl?: string): Promise<void> {
   const settings = getSettings(db)
   if (!settings.telegramBotUsername) {
     const me = await tg.getMe()
@@ -57,7 +57,18 @@ export async function processTelegramUpdates(db: Db, tg: TelegramClient): Promis
     } else if (msg.chat.id === telegramChatId) {
       await tg.sendMessage(msg.chat.id, 'Bot ini hanya untuk memantau. Balas chat lead lewat Inbox LeadMap-AI. Kirim /stop untuk berhenti.')
     } else {
-      await tg.sendMessage(msg.chat.id, 'Bot ini privat. Hubungkan lewat halaman Pengaturan LeadMap-AI.')
+      const settingsPage = appUrl ? `<a href="${escapeHtml(appUrl)}/settings">Pengaturan</a>` : 'Pengaturan'
+      await tg.sendMessage(
+        msg.chat.id,
+        [
+          '🔒 Bot ini privat, chat ini belum terhubung.',
+          '',
+          'Cara menghubungkan:',
+          `1. Buka LeadMap-AI → ${settingsPage} → Pemantauan Telegram.`,
+          '2. Klik <b>Hubungkan Telegram</b>, muncul kode 6 angka.',
+          '3. Klik <b>Buka di Telegram</b>, atau kirim kode itu ke sini.',
+        ].join('\n'),
+      )
     }
   }
 }

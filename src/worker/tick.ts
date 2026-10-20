@@ -44,7 +44,7 @@ export async function tick(ctx: WorkerContext): Promise<void> {
   // Telegram monitoring is best effort: a Telegram outage must not stop sending or replies.
   if (ctx.telegram) {
     try {
-      await processTelegramUpdates(ctx.db, ctx.telegram)
+      await processTelegramUpdates(ctx.db, ctx.telegram, ctx.appUrl)
       await forwardToTelegram(ctx.db, ctx.telegram, ctx.appUrl)
     } catch (err) {
       console.error('Telegram monitoring failed:', err)

@@ -37,6 +37,7 @@ describe('Telegram pairing', () => {
     const s = getSettings(db)
     expect(s).toMatchObject({ telegramChatId: 222, telegramChatName: 'Maulana', telegramLinkCode: null, telegramUpdateOffset: 12, telegramBotUsername: 'lead_maps_ai_bot' })
     expect(tg.sent.find((m) => m.chatId === 111)?.html).toContain('privat')
+    expect(tg.sent.find((m) => m.chatId === 111)?.html).toContain('Hubungkan Telegram')
     expect(tg.sent.find((m) => m.chatId === 222)?.html).toContain('Terhubung')
   })
 
