@@ -25,6 +25,27 @@ describe('messageText', () => {
     expect(messageText({ audioMessage: {} })).toBe('[audioMessage]')
     expect(messageText(undefined)).toBeNull()
   })
+
+  it('reads the text and options of WhatsApp Business menus', () => {
+    expect(
+      messageText({
+        buttonsMessage: {
+          contentText: 'Welcome to Markette!\nPlease choose one of the options below:',
+          buttons: [{ buttonText: { displayText: 'Reservation' } }, { buttonText: { displayText: 'Customer Service' } }],
+        },
+      }),
+    ).toBe('Welcome to Markette!\nPlease choose one of the options below:\n\n[Reservation] [Customer Service]')
+    expect(
+      messageText({
+        interactiveMessage: {
+          body: { text: 'Halo, pilih menu:' },
+          nativeFlowMessage: { buttons: [{ buttonParamsJson: '{"display_text":"Pesan"}' }, { buttonParamsJson: 'oops' }] },
+        },
+      }),
+    ).toBe('Halo, pilih menu:\n\n[Pesan]')
+    expect(messageText({ templateMessage: { hydratedTemplate: { hydratedContentText: 'Terima kasih' } } })).toBe('Terima kasih')
+    expect(messageText({ ephemeralMessage: { message: { conversation: 'hilang' } } })).toBe('hilang')
+  })
 })
 
 describe('toInboundEvents', () => {

@@ -26,6 +26,55 @@ export function phoneFromKey(key: InboundMessage['key']): string | null {
 
 type AnyMessage = Record<string, { text?: string; caption?: string; selectedDisplayText?: string; title?: string } | string | undefined>
 
+const WRAPPERS = ['ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2', 'documentWithCaptionMessage', 'editedMessage']
+
+type ButtonsMessage = {
+  contentText?: string
+  text?: string
+  footerText?: string
+  buttons?: { buttonText?: { displayText?: string } }[]
+}
+type InteractiveMessage = {
+  header?: { title?: string }
+  body?: { text?: string }
+  footer?: { text?: string }
+  nativeFlowMessage?: { buttons?: { buttonParamsJson?: string }[] }
+}
+type TemplateMessage = { hydratedTemplate?: { hydratedTitleText?: string; hydratedContentText?: string; hydratedFooterText?: string } }
+type ListMessage = { title?: string; description?: string; buttonText?: string }
+
+/** Text of the menus and button messages WhatsApp Business accounts send, with their options. */
+function businessMessageText(message: Record<string, unknown>): string | undefined {
+  const join = (parts: (string | undefined)[], options: string[] = []) => {
+    const lines = parts.filter((p): p is string => Boolean(p?.trim()))
+    if (options.length) lines.push(options.map((o) => `[${o}]`).join(' '))
+    return lines.length ? lines.join('\n\n') : undefined
+  }
+  const buttons = message.buttonsMessage as ButtonsMessage | undefined
+  if (buttons) {
+    const options = (buttons.buttons ?? []).map((b) => b.buttonText?.displayText).filter((t): t is string => Boolean(t))
+    return join([buttons.contentText ?? buttons.text, buttons.footerText], options)
+  }
+  const interactive = message.interactiveMessage as InteractiveMessage | undefined
+  if (interactive) {
+    const options = (interactive.nativeFlowMessage?.buttons ?? [])
+      .map((b) => {
+        try {
+          return (JSON.parse(b.buttonParamsJson ?? '{}') as { display_text?: string }).display_text
+        } catch {
+          return undefined
+        }
+      })
+      .filter((t): t is string => Boolean(t))
+    return join([interactive.header?.title, interactive.body?.text, interactive.footer?.text], options)
+  }
+  const template = (message.templateMessage as TemplateMessage | undefined)?.hydratedTemplate
+  if (template) return join([template.hydratedTitleText, template.hydratedContentText, template.hydratedFooterText])
+  const list = message.listMessage as ListMessage | undefined
+  if (list) return join([list.title, list.description], list.buttonText ? [list.buttonText] : [])
+  return undefined
+}
+
 export function messageText(message: Record<string, unknown> | null | undefined): string | null {
   if (!message) return null
   const m = message as AnyMessage
@@ -37,8 +86,14 @@ export function messageText(message: Record<string, unknown> | null | undefined)
     (m.documentMessage as { caption?: string } | undefined)?.caption ??
     (m.buttonsResponseMessage as { selectedDisplayText?: string } | undefined)?.selectedDisplayText ??
     (m.templateButtonReplyMessage as { selectedDisplayText?: string } | undefined)?.selectedDisplayText ??
-    (m.listResponseMessage as { title?: string } | undefined)?.title
+    (m.listResponseMessage as { title?: string } | undefined)?.title ??
+    businessMessageText(message)
   if (text) return text
+  // Wrappers such as ephemeral or view-once messages hold the real message inside.
+  for (const wrapper of WRAPPERS) {
+    const inner = (message[wrapper] as { message?: Record<string, unknown> } | undefined)?.message
+    if (inner) return messageText(inner)
+  }
   const type = Object.keys(message).find((k) => k !== 'messageContextInfo')
   return type ? `[${type}]` : null
 }

@@ -93,11 +93,6 @@ function ownerBrief(productInfo: string | undefined, instructions: string | unde
   return `<owner_brief>\n${text || 'No brief was given. Do not claim anything about the sender.'}\n</owner_brief>`
 }
 
-const OPT_OUT_FOOTER = {
-  id: 'Balas STOP jika tidak ingin dihubungi lagi.',
-  en: "Reply STOP if you'd rather not hear from us.",
-}
-
 function openerPrompts(ctx: OpenerContext): { system: string; user: string } {
   const indonesian = ctx.country === 'ID'
   const system = `You write the first WhatsApp message from a business owner to a business they have never contacted.
@@ -109,7 +104,7 @@ Rules:
 - Use only facts from <owner_brief>. Never invent a company name, prices, discounts, certifications or delivery terms; if the brief does not name the sender, do not name one.
 - Follow the goal and tone given in <owner_brief>.
 - End with one simple question that is easy to answer.
-- Do not add an unsubscribe line; it is appended automatically.
+- Do not add an unsubscribe or "reply STOP" line.
 - Output only the message text.
 
 ${ownerBrief(ctx.productInfo, ctx.instructions)}`
@@ -217,7 +212,7 @@ export function createRouterResponder({
         .replace(/^["“]|["”]$/g, '')
         .trim()
       if (!text) throw new Error('AI returned an empty opener')
-      return `${text}\n\n${ctx.country === 'ID' ? OPT_OUT_FOOTER.id : OPT_OUT_FOOTER.en}`
+      return text
     },
 
     async respond({ leadName, productInfo, instructions, messages }): Promise<AiDecision> {

@@ -122,7 +122,7 @@ describe('writeOpener', () => {
     return { bodies, ai: createRouterResponder({ baseUrl: 'http://router/v1', model: 'combo', fetch: fakeFetch }) }
   }
 
-  it('asks for a personal first message and appends an English opt-out line', async () => {
+  it('asks for a personal first message without an opt-out line', async () => {
     const { bodies, ai } = capture('"Hello Al-Sultan Charcoal, we export coconut charcoal from Indonesia. Would you like our price list?"')
     const text = await ai.writeOpener!({
       leadName: 'Al-Sultan Charcoal',
@@ -133,7 +133,7 @@ describe('writeOpener', () => {
       productInfo: 'We export coconut charcoal from Indonesia.',
     })
     expect(text).toBe(
-      "Hello Al-Sultan Charcoal, we export coconut charcoal from Indonesia. Would you like our price list?\n\nReply STOP if you'd rather not hear from us.",
+      'Hello Al-Sultan Charcoal, we export coconut charcoal from Indonesia. Would you like our price list?',
     )
     const messages = bodies[0].messages as Array<{ role: string; content: string }>
     expect(bodies[0]).toMatchObject({ model: 'combo', stream: false })
@@ -145,7 +145,7 @@ describe('writeOpener', () => {
   it('writes in Indonesian for Indonesian leads and frames investors as an investment intro', async () => {
     const { bodies, ai } = capture('Halo KINA, kami dari PT Contoh.')
     const text = await ai.writeOpener!({ leadName: 'KINA', category: null, city: 'Jakarta', country: 'ID', kind: 'investor', productInfo: 'x' })
-    expect(text).toBe('Halo KINA, kami dari PT Contoh.\n\nBalas STOP jika tidak ingin dihubungi lagi.')
+    expect(text).toBe('Halo KINA, kami dari PT Contoh.')
     const user = (bodies[0].messages as Array<{ content: string }>)[1].content
     expect(user).toContain('Bahasa Indonesia')
     expect(user).toContain('investor')
