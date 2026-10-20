@@ -170,16 +170,19 @@ describe('owner instructions', () => {
   it('adds the instructions to the opener and reply prompts', async () => {
     const opener = capture('Hello!')
     await opener.ai.writeOpener!({ leadName: 'A', category: null, city: null, country: 'AE', kind: 'business', productInfo: 'x', instructions: 'Goal: book a call. Never mention prices.' })
-    expect(opener.bodies[0].messages[0].content).toContain('<owner_instructions>\nGoal: book a call. Never mention prices.\n</owner_instructions>')
+    expect(opener.bodies[0].messages[0].content).toContain('<owner_brief>\nx\n\nGoal: book a call. Never mention prices.\n</owner_brief>')
 
     const reply = capture('{"reply":"Sure","intent":"question"}')
     await reply.ai.respond({ leadName: 'A', productInfo: 'x', instructions: 'Answer in one sentence.', messages: [{ role: 'user', content: 'hi' }] })
     expect(reply.bodies[0].messages[0].content).toContain('Answer in one sentence.')
   })
 
-  it('leaves the prompt unchanged without instructions', async () => {
+  it('uses whatever the brief has, and says so when it is empty', async () => {
     const opener = capture('Hello!')
     await opener.ai.writeOpener!({ leadName: 'A', category: null, city: null, country: 'AE', kind: 'business', productInfo: 'x', instructions: '  ' })
-    expect(opener.bodies[0].messages[0].content).not.toContain('owner_instructions')
+    expect(opener.bodies[0].messages[0].content).toContain('<owner_brief>\nx\n</owner_brief>')
+    const empty = capture('Hello!')
+    await empty.ai.writeOpener!({ leadName: 'A', category: null, city: null, country: 'AE', kind: 'business', instructions: '' })
+    expect(empty.bodies[0].messages[0].content).toContain('No brief was given')
   })
 })

@@ -88,7 +88,7 @@ export async function processOutbox(
           country: lead.country,
           kind: lead.kind,
           productInfo: currentSettings.productInfo,
-          instructions: currentSettings.aiInstructions,
+          instructions: campaign.instructions?.trim() ? campaign.instructions : currentSettings.aiInstructions,
         })
         ;({ messageId } = await wa.sendText(lead.phoneE164, body))
         author = 'ai'

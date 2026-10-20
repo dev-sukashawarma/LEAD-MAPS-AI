@@ -3,7 +3,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 
 type Settings = {
-  productInfo: string
   dailyCap: number
   minDelaySec: number
   maxDelaySec: number
@@ -17,7 +16,6 @@ const inputClass =
   'w-full rounded-lg border border-slate-200 bg-paper px-3.5 py-2 text-sm focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200'
 
 export default function SettingsPage() {
-  const [productInfo, setProductInfo] = useState('')
   const [dailyCap, setDailyCap] = useState(50)
   const [minDelaySec, setMinDelaySec] = useState(30)
   const [maxDelaySec, setMaxDelaySec] = useState(90)
@@ -32,7 +30,6 @@ export default function SettingsPage() {
     fetch('/api/settings')
       .then((r) => r.json())
       .then((data: Settings) => {
-        setProductInfo(data.productInfo ?? '')
         setDailyCap(data.dailyCap ?? 50)
         setMinDelaySec(data.minDelaySec ?? 30)
         setMaxDelaySec(data.maxDelaySec ?? 90)
@@ -56,7 +53,6 @@ export default function SettingsPage() {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        productInfo,
         dailyCap: Number(dailyCap),
         minDelaySec: Number(minDelaySec),
         maxDelaySec: Number(maxDelaySec),
@@ -103,24 +99,8 @@ export default function SettingsPage() {
       )}
 
       <form onSubmit={save} className="space-y-6">
-        {/* Product Info */}
-        <div className="space-y-2">
-          <label className="block text-sm font-semibold text-slate-800">
-            Informasi Produk & Penawaran (Knowledge Base AI)
-          </label>
-          <p className="text-xs text-slate-500">
-            Penjelasan produk, spesifikasi, harga acuan, keunggulan, atau FAQ. AI responder akan mengacu pada informasi ini saat menjawab prospek.
-          </p>
-          <textarea
-            className={`${inputClass} min-h-[140px] font-sans`}
-            value={productInfo}
-            onChange={(e) => setProductInfo(e.target.value)}
-            placeholder="Contoh: Kami adalah supplier briket arang kelapa premium langsung dari Indonesia. Spesifikasi: kadar abu < 2.5%, kalori 7500 kcal, bentuk kubus 25mm. MOQ 1 container 20ft (18 MT). Pelabuhan muat Tanjung Priok Jakarta..."
-          />
-        </div>
-
         {/* Sending Rules */}
-        <div className="grid gap-5 md:grid-cols-2 pt-2 border-t border-slate-100">
+        <div className="grid gap-5 md:grid-cols-2">
           <label className="space-y-1 text-sm">
             <span className="font-semibold text-slate-800">Batas Harian (Pesan Baru / Hari)</span>
             <input

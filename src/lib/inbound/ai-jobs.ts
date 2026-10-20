@@ -10,6 +10,7 @@ import {
   messages,
   optOuts,
 } from '@/lib/db/schema'
+import { instructionsForLead } from '@/lib/outreach/start'
 import { getSettings } from '@/lib/settings/repo'
 import type { WhatsAppClient } from '@/lib/whatsapp/client'
 
@@ -115,7 +116,7 @@ export async function processAiJobs(
       const decision = await ai.respond({
         leadName: lead.name,
         productInfo,
-        instructions: aiInstructions,
+        instructions: instructionsForLead(db, lead.id, aiInstructions),
         messages: history,
       })
 

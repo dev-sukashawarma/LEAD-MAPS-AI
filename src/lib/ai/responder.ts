@@ -23,7 +23,7 @@ export const decisionSchema = z.object({
 export interface AiResponder {
   respond(context: {
     leadName: string
-    productInfo: string
+    productInfo?: string
     instructions?: string
     messages: Array<{ role: 'user' | 'assistant'; content: string }>
   }): Promise<AiDecision>
@@ -37,20 +37,18 @@ export type OpenerContext = {
   city: string | null
   country: string
   kind: 'business' | 'investor'
-  productInfo: string
+  productInfo?: string
   instructions?: string
 }
 
-/** Owner's direction, appended to every prompt; facts still come only from the company info. */
-function instructionsBlock(instructions: string | undefined): string {
-  const text = instructions?.trim()
-  if (!text) return ''
-  return `
-
-The business owner gave these instructions. Follow them for the goal of the conversation, tone and what to say or avoid, but never invent facts that are not in the company information:
-<owner_instructions>
-${text}
-</owner_instructions>`
+/**
+ * The owner's brief is the AI's only source of facts about the sender: who they are,
+ * what they offer, the goal of the chat and the tone. (productInfo is the older
+ * separate field, still honoured when present.)
+ */
+function ownerBrief(productInfo: string | undefined, instructions: string | undefined): string {
+  const text = [productInfo?.trim(), instructions?.trim()].filter(Boolean).join('\n\n')
+  return `<owner_brief>\n${text || 'No brief was given. Do not claim anything about the sender.'}\n</owner_brief>`
 }
 
 const OPT_OUT_FOOTER = {
@@ -60,19 +58,19 @@ const OPT_OUT_FOOTER = {
 
 function openerPrompts(ctx: OpenerContext): { system: string; user: string } {
   const indonesian = ctx.country === 'ID'
-  const system = `You write the first WhatsApp message from the company described in <company_info> to a business that has never been contacted before.
+  const system = `You write the first WhatsApp message from a business owner to a business they have never contacted.
+Everything you know about the sender (who they are, what they offer, what they want from this chat and the tone to use) is in <owner_brief>.
 
 Rules:
 - 2 to 4 short sentences, plain text, no markdown, at most one emoji.
 - Greet the business by its name and make clear why you are reaching out to them specifically.
-- Use only facts from <company_info>. Never invent prices, discounts, certifications or delivery terms.
+- Use only facts from <owner_brief>. Never invent a company name, prices, discounts, certifications or delivery terms; if the brief does not name the sender, do not name one.
+- Follow the goal and tone given in <owner_brief>.
 - End with one simple question that is easy to answer.
 - Do not add an unsubscribe line; it is appended automatically.
 - Output only the message text.
 
-<company_info>
-${ctx.productInfo || 'A company looking for new business partners.'}
-</company_info>${instructionsBlock(ctx.instructions)}`
+${ownerBrief(ctx.productInfo, ctx.instructions)}`
   const target =
     ctx.kind === 'investor'
       ? 'This is an investor. Introduce the company briefly and ask whether they would be open to hearing about the investment opportunity.'
@@ -172,11 +170,11 @@ export function createRouterResponder({
       const systemPrompt = `You are an AI sales assistant responding to a prospect on WhatsApp.
 Prospect Business Name: ${leadName}
 
-Our Product / Offer Info:
-${productInfo || 'We offer high quality products and direct B2B supply.'}
+What you know about us, the sender (who we are, what we offer, the goal and tone to follow):
+${ownerBrief(productInfo, instructions)}
 
 Instructions:
-1. Reply naturally and concisely in the same language the prospect uses (usually English or Indonesian). Keep answers brief and suitable for WhatsApp.
+1. Reply naturally and concisely in the same language the prospect uses (usually English or Indonesian). Keep answers brief and suitable for WhatsApp. Use only facts from <owner_brief>; never invent prices, stock or terms. If the answer is not in the brief, use intent "needs_human".
 2. Determine the prospect's intent:
    - "interested": Prospect shows interest, requests quote, asks for catalog or next steps.
    - "not_interested": Prospect politely declines or says they do not need the service/product.
@@ -184,7 +182,7 @@ Instructions:
    - "opt_out": Prospect asks to be unsubscribed or to stop messaging.
    - "needs_human": Complex negotiation, angry customer, request to speak with a human manager, or edge case.
 3. You MUST respond with ONLY a valid JSON object in this exact schema, without additional commentary:
-{"reply": "<your response message>", "intent": "<interested | not_interested | question | opt_out | needs_human>"}${instructionsBlock(instructions)}`
+{"reply": "<your response message>", "intent": "<interested | not_interested | question | opt_out | needs_human>"}`
 
       return parseDecision(await complete([{ role: 'system', content: systemPrompt }, ...messages]))
     },

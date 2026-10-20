@@ -95,6 +95,8 @@ export const campaigns = sqliteTable('campaigns', {
   templateName: text('template_name').notNull(),
   templateLang: text('template_lang').notNull(),
   variableMap: text('variable_map', { mode: 'json' }).$type<VariableSource[]>().notNull(),
+  /** Owner's brief for an AI chat batch; used for the opener and every reply in it. */
+  instructions: text('instructions'),
   status: text('status', { enum: ['running', 'paused', 'done'] }).notNull().default('running'),
   createdAt: createdAt(),
 })

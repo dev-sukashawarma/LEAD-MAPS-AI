@@ -16,6 +16,7 @@ export type CreateCampaignInput = {
   templateLang: string
   variables: VariableSource[]
   leadIds: number[]
+  instructions?: string | null
 }
 
 export type CampaignSummary = Campaign & { pending: number; sent: number; failed: number }
@@ -43,6 +44,7 @@ export function createCampaign(
         templateName: input.templateName,
         templateLang: input.templateLang,
         variableMap: input.variables,
+        instructions: input.instructions ?? null,
       })
       .returning({ id: campaigns.id })
       .get().id

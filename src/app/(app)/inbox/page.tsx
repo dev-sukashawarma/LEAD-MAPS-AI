@@ -1,8 +1,7 @@
 'use client'
 
 import { useEffect, useState, type FormEvent } from 'react'
-import Link from 'next/link'
-import { AiBriefCard } from './ai-brief-card'
+import { StartChatCard } from './start-chat-card'
 import { WaLinkCard } from './wa-link-card'
 
 type ConversationListItem = {
@@ -129,7 +128,7 @@ export default function InboxPage() {
   return (
     <div className="space-y-6">
       <WaLinkCard />
-      <AiBriefCard />
+      <StartChatCard />
     <div className="flex h-[750px] overflow-hidden rounded-2xl bg-paper border border-slate-200 shadow-sm">
       {/* Left Pane: Conversation List */}
       <div className="w-80 flex flex-col border-r border-slate-200 bg-paper/70">
@@ -157,7 +156,7 @@ export default function InboxPage() {
             <div className="space-y-2 p-6 text-center text-xs text-slate-500">
               <p className="font-medium text-slate-600">Belum ada percakapan.</p>
               <p>
-                Inbox hanya berisi chat dengan lead. Buka <Link href="/leads" className="font-semibold text-amber-600">Lead Tersimpan</Link>, centang lead, lalu klik <b>Mulai chat AI</b>.
+                Pilih lead dan tulis arahan di panel <b>Mulai chat AI</b> di atas. Percakapan muncul di sini begitu pesan pembuka terkirim.
               </p>
               <p>Chat pribadi di WhatsApp-mu tidak ditampilkan dan tidak dibalas AI.</p>
             </div>

@@ -1,0 +1,381 @@
+'use client'
+
+import { useCallback, useEffect, useMemo, useState } from 'react'
+
+type Candidate = {
+  id: number
+  name: string
+  kind: 'business' | 'investor'
+  category: string | null
+  address: string | null
+  city: string | null
+  country: string
+  phone: string | null
+  website: string | null
+  email: string | null
+  linkedin: string | null
+}
+
+type Status = {
+  pending: number
+  sentLast24h: number
+  failed: number
+  dailyCap: number
+  paused: boolean
+  pauseReason: string | null
+  nextSendAt: string | null
+  startHour: number
+  endHour: number
+}
+
+type KindFilter = 'all' | 'business' | 'investor'
+
+const BRIEF_PLACEHOLDER = `Contoh:
+Saya Budi dari PT Arang Nusantara, eksportir briket arang batok kelapa dari Indonesia
+(kubus 25mm untuk shisha & BBQ, MOQ 1 kontainer 20ft, sampel gratis).
+Tujuan: tanyakan kebutuhan per bulan, lalu tawarkan kirim sampel.
+Gaya: sopan, singkat, seperti sales manusia. Jangan sebut harga.`
+
+const timeFormat = new Intl.DateTimeFormat('id-ID', { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+const countryNames = new Intl.DisplayNames(['id'], { type: 'region' })
+
+async function readJson<T>(res: Response): Promise<T & { error?: string }> {
+  try {
+    return await res.json()
+  } catch {
+    return { error: `Server membalas ${res.status}` } as T & { error?: string }
+  }
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return url
+  }
+}
+
+function ProfileRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-[88px_minmax(0,1fr)] gap-2 text-xs">
+      <dt className="text-slate-500">{label}</dt>
+      <dd className="break-words text-slate-800">{children ?? <span className="text-slate-400">-</span>}</dd>
+    </div>
+  )
+}
+
+export function StartChatCard() {
+  const [candidates, setCandidates] = useState<Candidate[]>([])
+  const [status, setStatus] = useState<Status | null>(null)
+  const [waConnected, setWaConnected] = useState<boolean | null>(null)
+  const [kind, setKind] = useState<KindFilter>('all')
+  const [query, setQuery] = useState('')
+  const [selected, setSelected] = useState<number[]>([])
+  const [brief, setBrief] = useState('')
+  const [preview, setPreview] = useState<{ lead: string; text: string } | null>(null)
+  const [busy, setBusy] = useState<'preview' | 'start' | 'pause' | null>(null)
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+
+  const loadCandidates = useCallback(async () => {
+    const res = await fetch('/api/outreach/candidates')
+    if (res.ok) setCandidates(await res.json())
+  }, [])
+
+  const loadStatus = useCallback(async () => {
+    const [s, wa] = await Promise.all([fetch('/api/outreach/status'), fetch('/api/wa-link')])
+    if (s.ok) setStatus(await s.json())
+    if (wa.ok) setWaConnected((await wa.json()).status === 'connected')
+  }, [])
+
+  useEffect(() => {
+    loadCandidates()
+    fetch('/api/settings')
+      .then((r) => r.json())
+      .then((s: { aiInstructions?: string }) => setBrief((b) => b || s.aiInstructions || ''))
+  }, [loadCandidates])
+
+  useEffect(() => {
+    loadStatus()
+    const timer = setInterval(loadStatus, 10_000)
+    return () => clearInterval(timer)
+  }, [loadStatus])
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return candidates.filter(
+      (c) =>
+        (kind === 'all' || c.kind === kind) &&
+        (!q || [c.name, c.city, c.category].some((v) => v?.toLowerCase().includes(q))),
+    )
+  }, [candidates, kind, query])
+
+  const selectedLeads = useMemo(
+    () => selected.map((id) => candidates.find((c) => c.id === id)).filter((c): c is Candidate => Boolean(c)),
+    [selected, candidates],
+  )
+  const allVisibleSelected = visible.length > 0 && visible.every((c) => selected.includes(c.id))
+  const briefReady = brief.trim().length >= 20
+
+  function toggle(id: number) {
+    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+
+  function toggleVisible() {
+    setSelected((prev) =>
+      allVisibleSelected ? prev.filter((id) => !visible.some((c) => c.id === id)) : [...new Set([...prev, ...visible.map((c) => c.id)])],
+    )
+  }
+
+  async function tryOpener() {
+    const lead = selectedLeads[0]
+    if (!lead) return
+    setBusy('preview')
+    setMessage(null)
+    setPreview(null)
+    try {
+      const res = await fetch('/api/ai/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ leadId: lead.id, aiInstructions: brief }),
+      })
+      const data = await readJson<{ message?: string }>(res)
+      if (!res.ok || !data.message) setMessage({ ok: false, text: data.error ?? 'Gagal membuat contoh' })
+      else setPreview({ lead: lead.name, text: data.message })
+    } catch {
+      setMessage({ ok: false, text: 'Koneksi terputus, coba lagi.' })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function start() {
+    setBusy('start')
+    setMessage(null)
+    try {
+      const res = await fetch('/api/outreach/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ leadIds: selected, instructions: brief }),
+      })
+      const data = await readJson<{ queued?: number; skipped?: number }>(res)
+      if (!res.ok) {
+        setMessage({ ok: false, text: data.error ?? 'Gagal memulai chat' })
+        return
+      }
+      setMessage({
+        ok: true,
+        text: `${data.queued} lead masuk antrian. AI mengirim pesan pembuka satu per satu; percakapan muncul di bawah begitu terkirim.`,
+      })
+      setSelected([])
+      setPreview(null)
+      await Promise.all([loadCandidates(), loadStatus()])
+    } catch {
+      setMessage({ ok: false, text: 'Koneksi terputus, coba lagi.' })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function togglePause() {
+    if (!status) return
+    setBusy('pause')
+    const res = await fetch('/api/outreach/pause', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paused: !status.paused }),
+    })
+    if (res.ok) setStatus(await res.json())
+    setBusy(null)
+  }
+
+  const startBlocker = !waConnected
+    ? 'Hubungkan WhatsApp dulu.'
+    : !briefReady
+      ? 'Tulis arahan untuk AI dulu.'
+      : selected.length === 0
+        ? 'Pilih minimal satu lead.'
+        : null
+
+  return (
+    <section className="space-y-5 rounded-2xl bg-paper p-5 shadow-sm">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="font-semibold">Mulai chat AI</h2>
+          {status && (
+            <p className="text-sm text-slate-500">
+              <b className="text-slate-800">{status.pending}</b> menunggu · <b className="text-slate-800">{status.sentLast24h}</b>/
+              {status.dailyCap} terkirim 24 jam
+              {status.failed > 0 && <> · {status.failed} gagal</>}
+              {status.paused ? (
+                <span className="font-semibold text-red-600"> · Dijeda</span>
+              ) : (
+                status.nextSendAt && <> · berikutnya ±{timeFormat.format(new Date(status.nextSendAt))}</>
+              )}
+              <span className="block text-xs">
+                Dikirim pukul {String(status.startHour).padStart(2, '0')}.00–{String(status.endHour).padStart(2, '0')}.00 waktu lokal
+                lead, jeda acak antar pesan.
+              </span>
+            </p>
+          )}
+        </div>
+        {status && (
+          <button
+            onClick={togglePause}
+            disabled={busy === 'pause'}
+            className={`rounded-xl px-4 py-2 text-sm font-medium disabled:opacity-50 ${
+              status.paused ? 'bg-amber-500 text-white hover:bg-amber-600' : 'border border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            {status.paused ? 'Lanjutkan pengiriman' : 'Jeda pengiriman'}
+          </button>
+        )}
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <div className="space-y-3">
+          <h3 className="text-sm font-semibold">1. Pilih lead</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            {(['all', 'business', 'investor'] as const).map((k) => (
+              <button
+                key={k}
+                onClick={() => setKind(k)}
+                aria-pressed={kind === k}
+                className={`rounded-full px-3 py-1 text-xs font-medium ${kind === k ? 'bg-amber-500 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+              >
+                {k === 'all' ? 'Semua' : k === 'business' ? 'Bisnis' : 'Investor'}
+              </button>
+            ))}
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Cari nama, kota, kategori..."
+              aria-label="Cari lead"
+              className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-paper px-3 py-1.5 text-sm outline-none focus:border-amber-400 focus:ring-4 focus:ring-amber-100"
+            />
+          </div>
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>
+              <b className="text-slate-800">{selected.length}</b> dipilih · {visible.length} siap dihubungi
+            </span>
+            {visible.length > 0 && (
+              <button onClick={toggleVisible} className="font-semibold text-amber-600 hover:text-amber-700">
+                {allVisibleSelected ? 'Batalkan pilihan' : 'Pilih semua'}
+              </button>
+            )}
+          </div>
+          <ul className="max-h-96 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
+            {visible.map((c) => (
+              <li key={c.id}>
+                <label className="flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-slate-50">
+                  <input type="checkbox" className="mt-1 accent-amber-500" checked={selected.includes(c.id)} onChange={() => toggle(c.id)} />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2">
+                      <span className="truncate text-sm font-medium">{c.name}</span>
+                      {c.kind === 'investor' && (
+                        <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">Investor</span>
+                      )}
+                    </span>
+                    <span className="block truncate text-xs text-slate-500">
+                      {[c.category, c.city].filter(Boolean).join(' · ') || '-'}
+                    </span>
+                  </span>
+                </label>
+              </li>
+            ))}
+            {visible.length === 0 && (
+              <li className="px-4 py-8 text-center text-xs text-slate-500">
+                {candidates.length === 0 ? 'Belum ada lead baru. Cari dan simpan lead di menu Cari Lead.' : 'Tidak ada lead yang cocok.'}
+              </li>
+            )}
+          </ul>
+        </div>
+
+        <div className="space-y-3">
+          <h3 className="text-sm font-semibold">2. Profil lead terpilih ({selectedLeads.length})</h3>
+          <div className="max-h-[27.5rem] space-y-3 overflow-y-auto">
+            {selectedLeads.map((c) => (
+              <article key={c.id} className="rounded-xl border border-slate-200 p-3">
+                <div className="mb-2 flex items-start justify-between gap-2">
+                  <h4 className="text-sm font-semibold">{c.name}</h4>
+                  <button onClick={() => toggle(c.id)} className="text-xs text-slate-400 hover:text-red-600" aria-label={`Hapus ${c.name} dari pilihan`}>
+                    Hapus
+                  </button>
+                </div>
+                <dl className="space-y-1">
+                  <ProfileRow label="Jenis">{c.kind === 'investor' ? 'Investor' : 'Bisnis'}</ProfileRow>
+                  <ProfileRow label="Kategori">{c.category}</ProfileRow>
+                  <ProfileRow label="Lokasi">{[c.city, countryNames.of(c.country)].filter(Boolean).join(', ')}</ProfileRow>
+                  <ProfileRow label="Alamat">{c.address}</ProfileRow>
+                  <ProfileRow label="WhatsApp">{c.phone}</ProfileRow>
+                  <ProfileRow label="Website">
+                    {c.website && (
+                      <a href={c.website} target="_blank" rel="noreferrer" className="text-amber-600 hover:underline">
+                        {hostOf(c.website)}
+                      </a>
+                    )}
+                  </ProfileRow>
+                  <ProfileRow label="Email">{c.email}</ProfileRow>
+                  <ProfileRow label="LinkedIn">
+                    {c.linkedin && (
+                      <a href={c.linkedin} target="_blank" rel="noreferrer" className="text-amber-600 hover:underline">
+                        Lihat profil
+                      </a>
+                    )}
+                  </ProfileRow>
+                </dl>
+              </article>
+            ))}
+            {selectedLeads.length === 0 && (
+              <p className="rounded-xl border border-dashed border-slate-200 px-4 py-10 text-center text-xs text-slate-500">
+                Pilih lead di kiri untuk melihat profilnya sebelum menulis arahan.
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <label className="block space-y-1.5">
+          <span className="text-sm font-semibold">3. Arahan untuk AI</span>
+          <span className="block text-xs text-slate-500">
+            Tulis siapa kamu, apa yang ditawarkan, tujuan chat, dan gaya bahasanya. AI hanya memakai fakta dari sini, untuk pesan
+            pembuka maupun balasan ke lead dalam batch ini.
+          </span>
+          <textarea
+            value={brief}
+            onChange={(e) => setBrief(e.target.value)}
+            placeholder={BRIEF_PLACEHOLDER}
+            className="h-40 w-full rounded-xl border border-slate-200 bg-paper p-3 text-sm outline-none transition focus:border-amber-400 focus:ring-4 focus:ring-amber-100"
+          />
+        </label>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            onClick={tryOpener}
+            disabled={busy !== null || selectedLeads.length === 0 || !briefReady}
+            className="rounded-xl border border-amber-500 px-4 py-2.5 text-sm font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50"
+          >
+            {busy === 'preview' ? 'AI menulis...' : 'Coba pesan pembuka'}
+          </button>
+          <button
+            onClick={start}
+            disabled={busy !== null || startBlocker !== null}
+            className="rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-amber-600 disabled:opacity-50"
+          >
+            {busy === 'start' ? 'Memproses...' : `Mulai chat AI (${selected.length})`}
+          </button>
+          {startBlocker && <span className="text-xs text-slate-500">{startBlocker}</span>}
+        </div>
+
+        {message && <p className={`text-sm ${message.ok ? 'text-emerald-600' : 'text-red-600'}`}>{message.text}</p>}
+
+        {preview && (
+          <div className="max-w-xl space-y-1 pt-1">
+            <div className="text-xs font-semibold text-slate-500">Contoh pesan pembuka untuk {preview.lead} (tidak dikirim)</div>
+            <div className="rounded-2xl rounded-tl-sm bg-amber-100 px-4 py-3 text-sm whitespace-pre-wrap text-slate-800">{preview.text}</div>
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}

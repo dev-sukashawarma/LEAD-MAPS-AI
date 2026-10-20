@@ -7,7 +7,6 @@ import { getAiResponder } from '@/lib/services'
 
 const schema = z.object({
   leadId: z.number().int().positive(),
-  productInfo: z.string().max(10_000),
   aiInstructions: z.string().max(5_000),
 })
 
@@ -27,7 +26,6 @@ export async function POST(req: Request) {
       city: lead.city,
       country: lead.country,
       kind: lead.kind,
-      productInfo: parsed.data.productInfo,
       instructions: parsed.data.aiInstructions,
     })
     return NextResponse.json({ message })
