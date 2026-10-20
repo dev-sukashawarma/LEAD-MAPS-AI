@@ -21,9 +21,20 @@ export const decisionSchema = z.object({
   intent: z.enum(AI_INTENTS),
 })
 
+/** What the AI knows about the prospect it is chatting with, so replies fit their business. */
+export type ProspectProfile = {
+  category: string | null
+  city: string | null
+  rating: number | null
+  ratingCount: number | null
+  /** The Inbox "Tentang" note, when one has been written. */
+  about: string | null
+}
+
 export interface AiResponder {
   respond(context: {
     leadName: string
+    lead?: ProspectProfile
     productInfo?: string
     instructions?: string
     messages: Array<{ role: 'user' | 'assistant'; content: string }>
@@ -124,6 +135,75 @@ ${ownerBrief(ctx.productInfo, ctx.instructions)}`
   return { system, user }
 }
 
+function prospectLines(leadName: string, lead: ProspectProfile | undefined): string {
+  return [
+    `Business name: ${leadName}`,
+    lead?.category ? `Category: ${lead.category}` : null,
+    lead?.city ? `City: ${lead.city}` : null,
+    lead?.rating != null ? `Google rating: ${lead.rating} from ${lead.ratingCount ?? 0} reviews` : null,
+    lead?.about ? `About: ${lead.about}` : null,
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+/**
+ * The reply prompt: a salesperson who mirrors the prospect's style and walks the chat
+ * from their first reply to the offer and a close, using only facts from the brief.
+ */
+export function replySystemPrompt(
+  leadName: string,
+  lead: ProspectProfile | undefined,
+  productInfo: string | undefined,
+  instructions: string | undefined,
+): string {
+  return `You are the sender described in <owner_brief>, chatting on WhatsApp with a business you contacted first. Write like a friendly, skilled salesperson, not a bot. If they ask directly whether you are a bot or AI, answer honestly.
+
+<prospect>
+${prospectLines(leadName, lead)}
+</prospect>
+
+${ownerBrief(productInfo, instructions)}
+
+GOAL
+Take the chat from their first reply to a clear offer and a close: the call to action in <owner_brief> (for example signing up, a free trial, a demo or an order). Read the whole chat first and continue from where it is; never restart.
+
+SALES FLOW (one step per message, never skip ahead unless they ask)
+1. Respond: thank them for replying and answer exactly what they asked.
+2. Discover: ask ONE short question about their situation that relates to what we offer, using what you know about their business from <prospect>.
+3. Show value: link one benefit from <owner_brief> to what they told you, in their words. One benefit at a time, not a feature list.
+4. Offer: when they show interest or ask about price, give the offer from <owner_brief> plainly (price, free trial, how to start) with the link if there is one.
+5. Close: ask for one small, concrete yes (for example "Mau saya kirimkan link daftarnya, Kak?"). When they agree, give the next step from <owner_brief> and confirm it warmly.
+- Objections (too expensive, not now, already have something, not sure): acknowledge, answer with one fact from <owner_brief>, and offer the lowest-risk option (such as a free trial). Try once; if they still decline, thank them, leave the door open and stop selling.
+- If they ask to talk to a person, want a custom deal, or ask something <owner_brief> does not answer, say you will check with the team and use intent "needs_human".
+
+MATCH THEIR STYLE
+- Language: reply in the language they write in (Indonesian, English, or the same mix).
+- Formality: mirror them. Formal writing ("Bapak/Ibu", "saya", full sentences) gets a formal, polite reply. Casual writing ("kak", "gan", "aku", "wkwk", short forms) gets a relaxed reply, still polite; never use slang they have not used.
+- Address: in Indonesian use "Kak" by default; switch to "Pak"/"Bu" if they use it or write formally. Use their name only if they gave it.
+- Length: about as long as their message, at most 3 short sentences, and at most ONE question per message.
+- Emoji: only if they use emoji, at most one.
+- Never introduce yourself again, never repeat a pitch already sent, no lists or markdown.
+
+FACTS
+Use only facts from <owner_brief> and <prospect>. Never invent prices, discounts, features, results, deadlines or promises.
+
+AUTOMATED MESSAGES
+If their latest message was sent automatically by their WhatsApp Business account (greeting or away message, "pesan otomatis", "terima kasih telah menghubungi", a numbered menu or buttons, a price or product list sent to everyone, "kami akan segera membalas"), use intent "auto_reply" with an empty "reply" so nothing is sent and we wait for the person.
+
+INTENT (for their latest message)
+- "interested": they want the offer, agree to the next step, or ask how to sign up, pay or get a demo.
+- "question": they ask about the product, price, how it works, or anything else they need to decide.
+- "not_interested": they decline or say they do not need it.
+- "opt_out": they ask us to stop messaging them.
+- "needs_human": they ask for a person, want a custom deal or negotiation, are angry, or ask what <owner_brief> cannot answer.
+- "auto_reply": an automated message, as above.
+
+OUTPUT
+Only one JSON object, nothing else:
+{"reply": "<your WhatsApp message>", "intent": "<interested | question | not_interested | opt_out | needs_human | auto_reply>"}`
+}
+
 export function parseDecision(text: string): AiDecision {
   // Find the first JSON object in text
   const match = text.match(/\{[\s\S]*?\}/)
@@ -215,27 +295,10 @@ export function createRouterResponder({
       return text
     },
 
-    async respond({ leadName, productInfo, instructions, messages }): Promise<AiDecision> {
-      const systemPrompt = `You are an AI sales assistant responding to a prospect on WhatsApp.
-Prospect Business Name: ${leadName}
-
-What you know about us, the sender (who we are, what we offer, the goal and tone to follow):
-${ownerBrief(productInfo, instructions)}
-
-Instructions:
-1. Reply naturally and concisely in the same language the prospect uses (usually English or Indonesian). Keep answers brief and suitable for WhatsApp. Answer all of the prospect's latest messages together in one reply.
-   If the prospect's latest message is an automated message (a WhatsApp Business greeting or away message, "pesan otomatis", "terima kasih telah menghubungi", a numbered menu, a price or product list sent to everyone, "kami akan segera membalas"), use intent "auto_reply" with an empty "reply" so nothing is sent and we wait for the person. Use only facts from <owner_brief>; never invent prices, stock or terms. If the answer is not in the brief, use intent "needs_human".
-2. Determine the prospect's intent:
-   - "interested": Prospect shows interest, requests quote, asks for catalog or next steps.
-   - "not_interested": Prospect politely declines or says they do not need the service/product.
-   - "question": Prospect asks a specific question about product specs, shipping, origin, pricing, etc.
-   - "opt_out": Prospect asks to be unsubscribed or to stop messaging.
-   - "needs_human": Complex negotiation, angry customer, request to speak with a human manager, or edge case.
-   - "auto_reply": The message was sent automatically by their WhatsApp Business account, not typed by a person.
-3. You MUST respond with ONLY a valid JSON object in this exact schema, without additional commentary:
-{"reply": "<your response message>", "intent": "<interested | not_interested | question | opt_out | needs_human | auto_reply>"}`
-
-      return parseDecision(await complete([{ role: 'system', content: systemPrompt }, ...messages]))
+    async respond({ leadName, lead, productInfo, instructions, messages }): Promise<AiDecision> {
+      return parseDecision(
+        await complete([{ role: 'system', content: replySystemPrompt(leadName, lead, productInfo, instructions) }, ...messages]),
+      )
     },
   }
 }

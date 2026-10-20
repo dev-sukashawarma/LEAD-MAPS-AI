@@ -34,11 +34,12 @@ export type ConversationListItem = Conversation & {
 }
 
 /**
- * True when the lead's latest message is unanswered and no AI reply is on its way: the AI
- * handed off, saw an automated message or menu, failed, or a person took the chat over.
+ * True when a person has to step in: the AI handed the chat over (until someone replies by
+ * hand), or the lead's latest message is unanswered and no AI reply is on its way (an
+ * automated message or menu, AI replies switched off, or a person took the chat over).
  */
-export function waitingForHuman(lastDirection: 'in' | 'out' | undefined, aiReplyPending: boolean): boolean {
-  return lastDirection === 'in' && !aiReplyPending
+export function waitingForHuman(needsHuman: boolean, lastDirection: 'in' | 'out' | undefined, aiReplyPending: boolean): boolean {
+  return needsHuman || (lastDirection === 'in' && !aiReplyPending)
 }
 
 function hasPendingAiReply(db: Db, conversationId: number): boolean {
@@ -113,7 +114,7 @@ export function listConversations(db: Db): ConversationListItem[] {
       intent: lead.intent,
       optedOut: lead.status === 'opted_out',
       lastMessage: last?.body ?? null,
-      needsReply: waitingForHuman(last?.direction, hasPendingAiReply(db, conversation.id)),
+      needsReply: waitingForHuman(conversation.needsHuman, last?.direction, hasPendingAiReply(db, conversation.id)),
     }
   })
 }
@@ -140,7 +141,7 @@ export function getConversationDetail(
     ...row,
     messages: list,
     canReply: row.lead.status === 'active' && (usesLinkedWhatsApp(db) || isWithinReplyWindow(row.conversation, now)),
-    needsReply: waitingForHuman(list.at(-1)?.direction, hasPendingAiReply(db, id)),
+    needsReply: waitingForHuman(row.conversation.needsHuman, list.at(-1)?.direction, hasPendingAiReply(db, id)),
   }
 }
 
@@ -165,6 +166,8 @@ export async function sendManualReply(
     addMessage(db, { conversationId: id, direction: 'out', author: 'human', body, waMessageId: messageId, status: 'sent' }, now)
   }
   setConversationMode(db, id, 'human')
+  // Someone answered by hand, so the handoff is dealt with.
+  db.update(conversations).set({ needsHuman: false }).where(eq(conversations.id, id)).run()
   return { ok: true }
 }
 

@@ -112,10 +112,12 @@ describe('manual replies with the QR-linked WhatsApp', () => {
 
 describe('needs a human reply', () => {
   it('is true while the lead waits and no AI reply is on its way', () => {
-    expect(waitingForHuman('in', false)).toBe(true)
-    expect(waitingForHuman('in', true)).toBe(false)
-    expect(waitingForHuman('out', false)).toBe(false)
-    expect(waitingForHuman(undefined, false)).toBe(false)
+    expect(waitingForHuman(false, 'in', false)).toBe(true)
+    expect(waitingForHuman(false, 'in', true)).toBe(false)
+    expect(waitingForHuman(false, 'out', false)).toBe(false)
+    expect(waitingForHuman(false, undefined, false)).toBe(false)
+    // A handoff stays flagged even after the AI's holding reply.
+    expect(waitingForHuman(true, 'out', false)).toBe(true)
   })
 
   it('shows once the AI has passed on the message, until someone replies', () => {

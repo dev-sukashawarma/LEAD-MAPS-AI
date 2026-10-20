@@ -147,6 +147,7 @@ export async function processAiJobs(
 
       const decision = await ai.respond({
         leadName: lead.name,
+        lead: { category: lead.category, city: lead.city, rating: lead.rating, ratingCount: lead.ratingCount, about: lead.about },
         productInfo,
         instructions: instructionsForLead(db, lead.id, aiInstructions),
         messages: history,
@@ -174,6 +175,11 @@ export async function processAiJobs(
       } else if (decision.intent === 'auto_reply') {
         // An automated greeting, away notice or menu: stay quiet and wait for the person.
       } else if (decision.intent === 'needs_human') {
+        // Send the holding reply ("saya cek dulu ke tim ya") so the lead is not left hanging.
+        if (decision.reply.trim()) {
+          const { messageId } = await wa.sendText(lead.phoneE164, decision.reply)
+          addMessage(db, { conversationId: conv.id, direction: 'out', author: 'ai', body: decision.reply, waMessageId: messageId, status: 'sent' }, now)
+        }
         flagNeedsHuman(db, conv.id)
         db.update(leads).set({ intent: 'needs_human' }).where(eq(leads.id, lead.id)).run()
       } else if (!decision.reply.trim()) {

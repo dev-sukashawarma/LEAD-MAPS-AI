@@ -233,3 +233,26 @@ describe('processAiJobs settings', () => {
     expect(db.select().from(conversations).where(eq(conversations.id, conv.id)).get()!.needsHuman).toBe(true)
   })
 })
+
+describe('processAiJobs handoff and prospect profile', () => {
+  it('sends the holding reply, flags the chat and passes the lead profile to the AI', async () => {
+    const db = testDb()
+    const lead = insertLead(db, { name: 'Kumo Shabu', category: 'Restoran Jepang', city: 'Jakarta', rating: 4.6, ratingCount: 330, about: 'Restoran shabu-shabu.', phoneE164: '+6281111111111' })
+    const conv = getOrCreateConversation(db, lead.id, NOW)
+    db.update(conversations).set({ lastInboundAt: NOW }).where(eq(conversations.id, conv.id)).run()
+    const msg = addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body: 'Bisa diskon untuk 12 cabang?' }, NOW)
+    db.insert(jobs).values({ type: 'ai_reply', payload: { conversationId: conv.id, messageId: msg.id }, status: 'pending' }).run()
+    let seen: unknown
+    const ai = {
+      async respond(ctx: { lead?: unknown }) {
+        seen = ctx.lead
+        return { reply: 'Untuk 12 cabang saya cek dulu ke tim ya Kak.', intent: 'needs_human' as const }
+      },
+    }
+    const wa = fakeWa()
+    await processAiJobs(db, wa.client, ai, LATER)
+    expect(seen).toEqual({ category: 'Restoran Jepang', city: 'Jakarta', rating: 4.6, ratingCount: 330, about: 'Restoran shabu-shabu.' })
+    expect(wa.calls).toEqual([{ kind: 'text', to: '+6281111111111', body: 'Untuk 12 cabang saya cek dulu ke tim ya Kak.' }])
+    expect(db.select().from(conversations).where(eq(conversations.id, conv.id)).get()!.needsHuman).toBe(true)
+  })
+})

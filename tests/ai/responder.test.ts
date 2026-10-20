@@ -209,3 +209,27 @@ describe('describeLead', () => {
     expect(bodies[0].messages[0].content).toContain('never mention a street')
   })
 })
+
+describe('reply prompt', () => {
+  it('mirrors the prospect, follows the sales flow to a close and knows the prospect', async () => {
+    const bodies: Array<{ messages: Array<{ role: string; content: string }> }> = []
+    const fakeFetch = (async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string))
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{"reply":"Siap Kak","intent":"question"}' } }] }), { status: 200 })
+    }) as unknown as typeof fetch
+    const ai = createRouterResponder({ baseUrl: 'http://router/v1', model: 'combo', fetch: fakeFetch })
+    await ai.respond({
+      leadName: 'Kumo Shabu',
+      lead: { category: 'Restoran Jepang', city: 'Jakarta', rating: 4.6, ratingCount: 330, about: 'Restoran shabu-shabu.' },
+      instructions: 'Saya Maulana dari PantauReview.',
+      messages: [{ role: 'user', content: 'boleh kak, gmn caranya?' }],
+    })
+    const system = bodies[0].messages[0].content
+    expect(system).toContain('Category: Restoran Jepang')
+    expect(system).toContain('Google rating: 4.6 from 330 reviews')
+    expect(system).toContain('About: Restoran shabu-shabu.')
+    expect(system).toContain('MATCH THEIR STYLE')
+    expect(system).toContain('Close: ask for one small, concrete yes')
+    expect(system).toContain('Saya Maulana dari PantauReview.')
+  })
+})
