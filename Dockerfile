@@ -20,8 +20,13 @@ ENV NODE_ENV=production
 # The worker runs the TypeScript sources through tsx, so sources and dev tools stay in the image.
 COPY --from=build --chown=node:node /app /app
 # Database and WhatsApp session live here; mount a volume on it.
+ENV DATABASE_PATH=/app/storage/leadmap.db \
+    WA_SESSION_DIR=/app/storage/wa-session
 RUN mkdir -p /app/storage && chown node:node /app/storage
 USER node
 VOLUME /app/storage
 EXPOSE 3000
-CMD ["node", "node_modules/next/dist/bin/next", "start", "-H", "0.0.0.0", "-p", "3000"]
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+# Web app and worker together (docker-compose.yaml runs them as two services instead).
+CMD ["node", "scripts/start.mjs"]
