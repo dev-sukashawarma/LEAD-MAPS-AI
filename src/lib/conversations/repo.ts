@@ -1,7 +1,8 @@
-import { and, asc, desc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq, sql } from 'drizzle-orm'
 import type { Db } from '@/lib/db/client'
 import {
   conversations,
+  jobs,
   leads,
   messages,
   type Conversation,
@@ -28,13 +29,26 @@ export type ConversationListItem = Conversation & {
   intent: string | null
   optedOut: boolean
   lastMessage: string | null
-  /** The lead is waiting and only a person can answer: AI handed off or the chat was taken over. */
+  /** The lead's latest message is unanswered and the AI is not going to answer it. */
   needsReply: boolean
 }
 
-/** True when the lead's latest message is unanswered and the AI will not answer it. */
-export function waitingForHuman(conv: Pick<Conversation, 'needsHuman' | 'mode'>, lastDirection: 'in' | 'out' | undefined): boolean {
-  return (conv.needsHuman || conv.mode === 'human') && lastDirection === 'in'
+/**
+ * True when the lead's latest message is unanswered and no AI reply is on its way: the AI
+ * handed off, saw an automated message or menu, failed, or a person took the chat over.
+ */
+export function waitingForHuman(lastDirection: 'in' | 'out' | undefined, aiReplyPending: boolean): boolean {
+  return lastDirection === 'in' && !aiReplyPending
+}
+
+function hasPendingAiReply(db: Db, conversationId: number): boolean {
+  return Boolean(
+    db
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(and(eq(jobs.status, 'pending'), sql`json_extract(${jobs.payload}, '$.conversationId') = ${conversationId}`))
+      .get(),
+  )
 }
 
 export function getOrCreateConversation(db: Db, leadId: number, now: Date = new Date()): Conversation {
@@ -99,7 +113,7 @@ export function listConversations(db: Db): ConversationListItem[] {
       intent: lead.intent,
       optedOut: lead.status === 'opted_out',
       lastMessage: last?.body ?? null,
-      needsReply: waitingForHuman(conversation, last?.direction),
+      needsReply: waitingForHuman(last?.direction, hasPendingAiReply(db, conversation.id)),
     }
   })
 }
@@ -108,7 +122,7 @@ export function getConversationDetail(
   db: Db,
   id: number,
   now: Date = new Date(),
-): { conversation: Conversation; lead: Lead; messages: Message[]; canReply: boolean } | null {
+): { conversation: Conversation; lead: Lead; messages: Message[]; canReply: boolean; needsReply: boolean } | null {
   const row = db
     .select({ conversation: conversations, lead: leads })
     .from(conversations)
@@ -126,6 +140,7 @@ export function getConversationDetail(
     ...row,
     messages: list,
     canReply: row.lead.status === 'active' && (usesLinkedWhatsApp(db) || isWithinReplyWindow(row.conversation, now)),
+    needsReply: waitingForHuman(list.at(-1)?.direction, hasPendingAiReply(db, id)),
   }
 }
 

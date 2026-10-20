@@ -12,7 +12,7 @@ import {
   sendManualReply,
   setConversationMode,
 } from '@/lib/conversations/repo'
-import { conversations } from '@/lib/db/schema'
+import { conversations, jobs } from '@/lib/db/schema'
 import { updateSettings } from '@/lib/settings/repo'
 import { testDb } from '../helpers/db'
 import { fakeWa } from '../helpers/fakes'
@@ -111,22 +111,26 @@ describe('manual replies with the QR-linked WhatsApp', () => {
 })
 
 describe('needs a human reply', () => {
-  it('is true only while the lead waits and the AI will not answer', () => {
-    expect(waitingForHuman({ needsHuman: true, mode: 'ai' }, 'in')).toBe(true)
-    expect(waitingForHuman({ needsHuman: false, mode: 'human' }, 'in')).toBe(true)
-    expect(waitingForHuman({ needsHuman: true, mode: 'human' }, 'out')).toBe(false)
-    expect(waitingForHuman({ needsHuman: false, mode: 'ai' }, 'in')).toBe(false)
+  it('is true while the lead waits and no AI reply is on its way', () => {
+    expect(waitingForHuman('in', false)).toBe(true)
+    expect(waitingForHuman('in', true)).toBe(false)
+    expect(waitingForHuman('out', false)).toBe(false)
+    expect(waitingForHuman(undefined, false)).toBe(false)
   })
 
-  it('shows on the conversation list until someone replies', () => {
+  it('shows once the AI has passed on the message, until someone replies', () => {
     const db = testDb()
     const lead = insertLead(db)
     const conv = getOrCreateConversation(db, lead.id, NOW)
-    addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body: 'Berapa harganya?' }, NOW)
+    const msg = addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body: 'Welcome! Please choose: [Reservation] [Customer Service]' }, NOW)
+    const job = db.insert(jobs).values({ type: 'ai_reply', payload: { conversationId: conv.id, messageId: msg.id }, status: 'pending' }).returning().get()
     expect(listConversations(db)[0].needsReply).toBe(false)
-    flagNeedsHuman(db, conv.id)
+
+    db.update(jobs).set({ status: 'done' }).where(eq(jobs.id, job.id)).run()
     expect(listConversations(db)[0].needsReply).toBe(true)
-    addMessage(db, { conversationId: conv.id, direction: 'out', author: 'human', body: 'Rp119.000/bulan' }, NOW)
+    expect(getConversationDetail(db, conv.id, NOW)!.needsReply).toBe(true)
+
+    addMessage(db, { conversationId: conv.id, direction: 'out', author: 'human', body: 'Customer Service' }, NOW)
     expect(listConversations(db)[0].needsReply).toBe(false)
   })
 })

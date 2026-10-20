@@ -25,10 +25,13 @@ const INTENT_LABELS: Record<string, string> = {
   opt_out: 'Minta berhenti',
 }
 
-/** The lead is waiting and the AI will not answer: someone has to reply by hand. */
-function detailNeedsReply(d: ConversationDetail): boolean {
-  const last = d.messages.at(-1)
-  return (d.conversation.needsHuman || d.conversation.mode === 'human') && last?.direction === 'in'
+/** Why the lead's last message is waiting for a person, shown in the chat banner. */
+function waitingReason(d: ConversationDetail): string {
+  if (d.conversation.mode === 'human') return 'Kamu sedang mengambil alih chat ini dan lead menunggu balasanmu.'
+  if (d.conversation.needsHuman) {
+    return 'AI berhenti membalas chat ini. Balas lewat kotak di bawah, lalu klik Serahkan ke AI bila ingin AI melanjutkan.'
+  }
+  return 'AI tidak membalas pesan terakhir karena terlihat seperti pesan otomatis atau menu. Balas sendiri bila perlu (misalnya pilih Customer Service); AI tetap membalas pesan berikutnya yang diketik orangnya.'
 }
 
 type Message = {
@@ -58,6 +61,7 @@ type ConversationDetail = {
   }
   messages: Message[]
   canReply: boolean
+  needsReply: boolean
 }
 
 export default function InboxPage() {
@@ -250,16 +254,12 @@ export default function InboxPage() {
               </div>
             </div>
 
-            {detailNeedsReply(detail) && (
+            {detail.needsReply && (
               <div role="status" className="flex items-start gap-3 border-b border-red-200 bg-red-50 px-4 py-3 text-sm">
                 <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-red-500" aria-hidden />
                 <div>
                   <p className="font-semibold text-red-800">Perlu dibalas manusia</p>
-                  <p className="text-xs text-red-800">
-                    {detail.conversation.mode === 'human'
-                      ? 'Kamu sedang mengambil alih chat ini dan lead menunggu balasanmu.'
-                      : 'AI berhenti membalas chat ini. Balas lewat kotak di bawah, lalu klik Serahkan ke AI bila ingin AI melanjutkan.'}
-                  </p>
+                  <p className="text-xs text-red-800">{waitingReason(detail)}</p>
                 </div>
               </div>
             )}
