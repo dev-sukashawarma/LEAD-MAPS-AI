@@ -31,7 +31,7 @@ export function LeadStatusChart({ groups }: { groups: LeadStatusGroup[] }) {
     <div className="flex flex-col items-center gap-8 sm:flex-row">
       <svg viewBox="0 0 180 180" className="h-44 w-44 shrink-0 -rotate-90" role="img" aria-label={`Status ${total} lead`}>
         <circle cx="90" cy="90" r={RADIUS} fill="none" stroke="var(--color-slate-100)" strokeWidth={STROKE} />
-        {segments.map(({ group, dash, offset: start }) => (
+        {segments.map(({ group, dash, offset: start }, i) => (
           <circle
             key={group.key}
             cx="90"
@@ -40,9 +40,9 @@ export function LeadStatusChart({ groups }: { groups: LeadStatusGroup[] }) {
             fill="none"
             stroke={SERIES[group.key]}
             strokeWidth={STROKE}
-            strokeDasharray={`${dash} ${CIRCUMFERENCE - dash}`}
             strokeDashoffset={-start}
-            className="transition-opacity hover:opacity-80"
+            style={{ strokeDasharray: `${dash} ${CIRCUMFERENCE - dash}`, animationDelay: `${i * 120}ms` }}
+            className="anim-donut transition-opacity hover:opacity-80"
           >
             <title>{`${group.label}: ${group.count} (${pct(group.count)}%)`}</title>
           </circle>
@@ -65,7 +65,10 @@ export function LeadStatusChart({ groups }: { groups: LeadStatusGroup[] }) {
               </span>
             </div>
             <div className="h-1.5 rounded-full bg-slate-100">
-              <div className="h-1.5 rounded-full" style={{ width: `${pct(g.count)}%`, background: SERIES[g.key] }} />
+              <div
+                className="anim-grow-right h-1.5 rounded-full"
+                style={{ width: `${pct(g.count)}%`, background: SERIES[g.key], animationDelay: `${300 + groups.indexOf(g) * 100}ms` }}
+              />
             </div>
           </li>
         ))}

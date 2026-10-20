@@ -1,5 +1,5 @@
-import { count, desc, eq } from 'drizzle-orm'
-import { listCampaigns, type CampaignSummary } from '@/lib/campaigns/repo'
+import { count, desc, eq, gte } from 'drizzle-orm'
+import { listConversations } from '@/lib/conversations/repo'
 import type { Db } from '@/lib/db/client'
 import { conversations, leads, messages, searches, type Search } from '@/lib/db/schema'
 
@@ -7,13 +7,17 @@ export type LeadStatusKey = 'new' | 'contacted' | 'unreachable' | 'no_phone'
 
 export type LeadStatusGroup = { key: LeadStatusKey; label: string; count: number }
 
+/** One day of activity, in the dashboard's time zone. */
+export type DailyActivity = { day: string; leads: number; sent: number; replies: number }
+
 export type DashboardData = {
-  totals: { leads: number; searches: number; activeCampaigns: number; messagesSent: number }
+  totals: { leads: number; searches: number; messagesSent: number; repliesReceived: number; chats: number; waiting: number }
   leadStatus: LeadStatusGroup[]
+  daily: DailyActivity[]
   recentSearches: Pick<Search, 'id' | 'keyword' | 'country' | 'city' | 'status' | 'resultCount' | 'createdAt'>[]
-  activeCampaigns: CampaignSummary[]
+  /** Chats whose last lead message waits for a person. */
+  waitingChats: { conversationId: number; leadName: string; lastMessage: string | null; updatedAt: Date }[]
   latestReplies: { conversationId: number; leadName: string; body: string; createdAt: Date }[]
-  needsHumanCount: number
 }
 
 const STATUS_GROUPS: { key: LeadStatusKey; label: string; statuses: string[] }[] = [
@@ -24,8 +28,42 @@ const STATUS_GROUPS: { key: LeadStatusKey; label: string; statuses: string[] }[]
 ]
 
 const LIST_LIMIT = 4
+const DAY_MS = 24 * 60 * 60_000
+export const ACTIVITY_DAYS = 14
+export const DASHBOARD_TIME_ZONE = 'Asia/Jakarta'
 
-export function getDashboardData(db: Db): DashboardData {
+/** Leads saved, messages sent and replies received per day for the last `days` days. */
+export function dailyActivity(db: Db, now: Date, days = ACTIVITY_DAYS, timeZone = DASHBOARD_TIME_ZONE): DailyActivity[] {
+  const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+  const series = Array.from({ length: days }, (_, i) => ({
+    day: dayKey.format(new Date(now.getTime() - (days - 1 - i) * DAY_MS)),
+    leads: 0,
+    sent: 0,
+    replies: 0,
+  }))
+  const byDay = new Map(series.map((d) => [d.day, d]))
+  // One extra day covers the time-zone offset; rows outside the window are ignored.
+  const since = new Date(now.getTime() - (days + 1) * DAY_MS)
+
+  for (const row of db.select({ at: leads.createdAt }).from(leads).where(gte(leads.createdAt, since)).all()) {
+    const d = byDay.get(dayKey.format(row.at))
+    if (d) d.leads++
+  }
+  const sentMessages = db
+    .select({ at: messages.createdAt, direction: messages.direction })
+    .from(messages)
+    .where(gte(messages.createdAt, since))
+    .all()
+  for (const row of sentMessages) {
+    const d = byDay.get(dayKey.format(row.at))
+    if (!d) continue
+    if (row.direction === 'out') d.sent++
+    else d.replies++
+  }
+  return series
+}
+
+export function getDashboardData(db: Db, now: Date = new Date()): DashboardData {
   const byStatus = db.select({ status: leads.waStatus, n: count() }).from(leads).groupBy(leads.waStatus).all()
   const leadStatus = STATUS_GROUPS.map(({ key, label, statuses }) => ({
     key,
@@ -33,7 +71,8 @@ export function getDashboardData(db: Db): DashboardData {
     count: byStatus.filter((r) => statuses.includes(r.status)).reduce((sum, r) => sum + r.n, 0),
   }))
 
-  const campaigns = listCampaigns(db).filter((c) => c.status !== 'done')
+  const chats = listConversations(db)
+  const waiting = chats.filter((c) => c.needsReply)
 
   const latestReplies = db
     .select({
@@ -50,14 +89,20 @@ export function getDashboardData(db: Db): DashboardData {
     .limit(LIST_LIMIT)
     .all()
 
+  const messageCount = (direction: 'in' | 'out') =>
+    db.select({ n: count() }).from(messages).where(eq(messages.direction, direction)).get()?.n ?? 0
+
   return {
     totals: {
       leads: leadStatus.reduce((sum, g) => sum + g.count, 0),
       searches: db.select({ n: count() }).from(searches).get()?.n ?? 0,
-      activeCampaigns: campaigns.filter((c) => c.status === 'running').length,
-      messagesSent: db.select({ n: count() }).from(messages).where(eq(messages.direction, 'out')).get()?.n ?? 0,
+      messagesSent: messageCount('out'),
+      repliesReceived: messageCount('in'),
+      chats: chats.length,
+      waiting: waiting.length,
     },
     leadStatus,
+    daily: dailyActivity(db, now),
     recentSearches: db
       .select({
         id: searches.id,
@@ -72,9 +117,12 @@ export function getDashboardData(db: Db): DashboardData {
       .orderBy(desc(searches.id))
       .limit(LIST_LIMIT)
       .all(),
-    activeCampaigns: campaigns.slice(0, LIST_LIMIT),
+    waitingChats: waiting.slice(0, LIST_LIMIT).map((c) => ({
+      conversationId: c.id,
+      leadName: c.leadName,
+      lastMessage: c.lastMessage,
+      updatedAt: c.updatedAt,
+    })),
     latestReplies,
-    needsHumanCount:
-      db.select({ n: count() }).from(conversations).where(eq(conversations.needsHuman, true)).get()?.n ?? 0,
   }
 }
