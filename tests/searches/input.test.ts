@@ -90,3 +90,21 @@ describe('parseSearchInput custom investor types', () => {
     expect(parseSearchInput({ kind: 'investor', customTypes: ['x'.repeat(61)], country: 'ID', maxResults: 20 }, cities).ok).toBe(false)
   })
 })
+
+describe('F&B investor sector', () => {
+  it('searches F&B investor presets with their queries', () => {
+    const res = parseSearchInput({ kind: 'investor', investorTypes: ['fnb_vc', 'franchise'], country: 'ID', city: null, maxResults: 20 }, cities)
+    expect(res.ok && res.value).toMatchObject({
+      keyword: 'Investor: VC F&B, Investor Waralaba',
+      keywords: ['food and beverage venture capital', 'franchise investment company'],
+    })
+  })
+
+  it('every sector has defaults from its own presets and excludes F&B outlets', async () => {
+    const { DEFAULT_INVESTOR_TYPES, INVESTOR_TYPES, INVESTOR_EXCLUDED_TYPES } = await import('@/lib/searches/investor')
+    for (const [sector, ids] of Object.entries(DEFAULT_INVESTOR_TYPES)) {
+      for (const id of ids) expect(INVESTOR_TYPES.find((t) => t.id === id)?.sector).toBe(sector)
+    }
+    expect(INVESTOR_EXCLUDED_TYPES).toEqual(expect.arrayContaining(['restaurant', 'cafe', 'bakery', 'bar']))
+  })
+})

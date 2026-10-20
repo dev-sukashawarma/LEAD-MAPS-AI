@@ -2,7 +2,13 @@
 
 import { useEffect, useState, type FormEvent } from 'react'
 import { Select } from '@/components/select'
-import { INVESTOR_TYPES, type InvestorTypeId } from '@/lib/searches/investor'
+import {
+  DEFAULT_INVESTOR_TYPES,
+  INVESTOR_SECTORS,
+  INVESTOR_TYPES,
+  type InvestorSectorId,
+  type InvestorTypeId,
+} from '@/lib/searches/investor'
 
 type Country = { code: string; name: string }
 type Result = {
@@ -26,7 +32,6 @@ const kmFormat = new Intl.NumberFormat('id-ID')
 
 const MAX_OPTIONS = [20, 60, 100, 250, 500]
 const RADIUS_OPTIONS = [5, 10, 25, 50]
-const DEFAULT_INVESTORS: InvestorTypeId[] = ['venture_capital', 'private_equity', 'angel', 'family_office']
 
 const inputClass =
   'w-full rounded-xl border border-slate-200 bg-paper px-3.5 py-2.5 text-sm outline-none transition focus:border-amber-400 focus:ring-4 focus:ring-amber-100'
@@ -56,7 +61,8 @@ export default function SearchPage() {
   const [coverageKm, setCoverageKm] = useState(0)
   const [mode, setMode] = useState<Mode>('business')
   const [keyword, setKeyword] = useState('')
-  const [investorTypes, setInvestorTypes] = useState<Set<InvestorTypeId>>(new Set(DEFAULT_INVESTORS))
+  const [investorSector, setInvestorSector] = useState<InvestorSectorId>('fnb')
+  const [investorTypes, setInvestorTypes] = useState<Set<InvestorTypeId>>(new Set(DEFAULT_INVESTOR_TYPES.fnb))
   const [customTypes, setCustomTypes] = useState<string[]>([])
   const [customDraft, setCustomDraft] = useState('')
   const [country, setCountry] = useState('ID')
@@ -185,7 +191,9 @@ export default function SearchPage() {
             <p className="text-sm text-slate-500">
               {mode === 'business'
                 ? 'Masukkan kata kunci bisnis dan lokasi untuk menarik data bisnis terbaru.'
-                : 'Cari kantor investor (VC, private equity, angel, family office) dari Google Maps.'}
+                : investorSector === 'fnb'
+                  ? 'Cari investor yang berkaitan dengan F&B: VC, private equity, waralaba, dan holding restoran dari Google Maps.'
+                  : 'Cari kantor investor (VC, private equity, angel, family office) dari Google Maps.'}
             </p>
           </div>
           <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-sm" role="group" aria-label="Jenis pencarian">
@@ -212,9 +220,23 @@ export default function SearchPage() {
           </label>
         ) : (
           <fieldset className="space-y-2 text-sm">
-            <legend className="mb-1.5 font-medium">Jenis investor</legend>
+            <legend className="sr-only">Investor</legend>
+            <div className="max-w-xs space-y-1.5">
+              <span className="font-medium">Sektor</span>
+              <Select
+                ariaLabel="Sektor investor"
+                value={investorSector}
+                onChange={(value) => {
+                  const sector = value as InvestorSectorId
+                  setInvestorSector(sector)
+                  setInvestorTypes(new Set(DEFAULT_INVESTOR_TYPES[sector]))
+                }}
+                options={INVESTOR_SECTORS.map((sec) => ({ value: sec.id, label: sec.label }))}
+              />
+            </div>
+            <span className="block pt-2 font-medium">Jenis investor</span>
             <div className="flex flex-wrap gap-2">
-              {INVESTOR_TYPES.map((t) => {
+              {INVESTOR_TYPES.filter((t) => t.sector === investorSector).map((t) => {
                 const on = investorTypes.has(t.id)
                 return (
                   <button
@@ -273,7 +295,7 @@ export default function SearchPage() {
               </button>
             </div>
             <p className="text-xs text-slate-500">
-              Tiap jenis dicari di setiap kota, jadi lebih banyak jenis = lebih banyak request ke Google. Bank, ATM, dan asuransi
+              Tiap jenis dicari di setiap kota, jadi lebih banyak jenis = lebih banyak request ke Google. Bank, ATM, asuransi, serta restoran dan kafe
               otomatis disaring.
             </p>
           </fieldset>
