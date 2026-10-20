@@ -28,6 +28,13 @@ export type ConversationListItem = Conversation & {
   intent: string | null
   optedOut: boolean
   lastMessage: string | null
+  /** The lead is waiting and only a person can answer: AI handed off or the chat was taken over. */
+  needsReply: boolean
+}
+
+/** True when the lead's latest message is unanswered and the AI will not answer it. */
+export function waitingForHuman(conv: Pick<Conversation, 'needsHuman' | 'mode'>, lastDirection: 'in' | 'out' | undefined): boolean {
+  return (conv.needsHuman || conv.mode === 'human') && lastDirection === 'in'
 }
 
 export function getOrCreateConversation(db: Db, leadId: number, now: Date = new Date()): Conversation {
@@ -80,7 +87,7 @@ export function listConversations(db: Db): ConversationListItem[] {
     .all()
   return rows.map(({ conversation, lead }) => {
     const last = db
-      .select({ body: messages.body })
+      .select({ body: messages.body, direction: messages.direction })
       .from(messages)
       .where(eq(messages.conversationId, conversation.id))
       .orderBy(desc(messages.id))
@@ -92,6 +99,7 @@ export function listConversations(db: Db): ConversationListItem[] {
       intent: lead.intent,
       optedOut: lead.status === 'opted_out',
       lastMessage: last?.body ?? null,
+      needsReply: waitingForHuman(conversation, last?.direction),
     }
   })
 }

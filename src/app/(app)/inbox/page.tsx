@@ -14,7 +14,21 @@ type ConversationListItem = {
   intent: string | null
   optedOut: boolean
   lastMessage: string | null
+  needsReply: boolean
   updatedAt: string
+}
+
+const INTENT_LABELS: Record<string, string> = {
+  interested: 'Tertarik',
+  not_interested: 'Tidak tertarik',
+  question: 'Bertanya',
+  opt_out: 'Minta berhenti',
+}
+
+/** The lead is waiting and the AI will not answer: someone has to reply by hand. */
+function detailNeedsReply(d: ConversationDetail): boolean {
+  const last = d.messages.at(-1)
+  return (d.conversation.needsHuman || d.conversation.mode === 'human') && last?.direction === 'in'
 }
 
 type Message = {
@@ -88,9 +102,10 @@ export default function InboxPage() {
 
   const filtered = conversations.filter((c) => {
     if (filter === 'interested') return c.intent === 'interested'
-    if (filter === 'needs_human') return c.needsHuman || c.mode === 'human'
+    if (filter === 'needs_human') return c.needsReply
     return true
   })
+  const waitingCount = conversations.filter((c) => c.needsReply).length
 
   const toggleMode = async () => {
     if (!detail) return
@@ -146,6 +161,11 @@ export default function InboxPage() {
                 }`}
               >
                 {t === 'all' ? 'Semua' : t === 'interested' ? 'Tertarik' : 'Butuh Manusia'}
+                {t === 'needs_human' && waitingCount > 0 && (
+                  <span className="ml-1.5 inline-flex min-w-4 justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-4 text-white">
+                    {waitingCount}
+                  </span>
+                )}
               </button>
             ))}
           </div>
@@ -165,15 +185,18 @@ export default function InboxPage() {
               <button
                 key={c.id}
                 onClick={() => setSelectedId(c.id)}
-                className={`w-full text-left p-3.5 transition-colors ${
-                  selectedId === c.id ? 'bg-amber-50/70 border-l-4 border-amber-500' : 'hover:bg-slate-50'
-                }`}
+                className={`w-full text-left p-3.5 transition-colors border-l-4 ${
+                  c.needsReply ? 'border-red-500' : selectedId === c.id ? 'border-amber-500' : 'border-transparent'
+                } ${selectedId === c.id ? 'bg-amber-50/70' : 'hover:bg-slate-50'}`}
               >
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-sm text-slate-800 truncate">{c.leadName}</span>
-                  {c.intent && (
-                    <span className="text-[10px] font-bold uppercase rounded px-1.5 py-0.5 bg-slate-100 text-slate-700">
-                      {c.intent}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    {c.needsReply && <span className="h-2 w-2 shrink-0 rounded-full bg-red-500" aria-hidden />}
+                    <span className="font-semibold text-sm text-slate-800 truncate">{c.leadName}</span>
+                  </span>
+                  {c.intent && INTENT_LABELS[c.intent] && (
+                    <span className="shrink-0 text-[10px] font-semibold rounded px-1.5 py-0.5 bg-slate-100 text-slate-700">
+                      {INTENT_LABELS[c.intent]}
                     </span>
                   )}
                 </div>
@@ -181,9 +204,9 @@ export default function InboxPage() {
                 <div className="text-xs text-slate-600 truncate mt-1.5">
                   {c.lastMessage || 'Belum ada pesan'}
                 </div>
-                {c.needsHuman && (
-                  <span className="inline-block mt-1 text-[10px] font-bold text-red-600 bg-red-50 px-1 rounded">
-                    Butuh Tanggapan Manusia
+                {c.needsReply && (
+                  <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-800 ring-1 ring-red-200">
+                    Perlu dibalas manusia
                   </span>
                 )}
               </button>
@@ -226,6 +249,20 @@ export default function InboxPage() {
                 </button>
               </div>
             </div>
+
+            {detailNeedsReply(detail) && (
+              <div role="status" className="flex items-start gap-3 border-b border-red-200 bg-red-50 px-4 py-3 text-sm">
+                <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-red-500" aria-hidden />
+                <div>
+                  <p className="font-semibold text-red-800">Perlu dibalas manusia</p>
+                  <p className="text-xs text-red-800">
+                    {detail.conversation.mode === 'human'
+                      ? 'Kamu sedang mengambil alih chat ini dan lead menunggu balasanmu.'
+                      : 'AI berhenti membalas chat ini. Balas lewat kotak di bawah, lalu klik Serahkan ke AI bila ingin AI melanjutkan.'}
+                  </p>
+                </div>
+              </div>
+            )}
 
             {/* Message Area */}
             <div className="flex-1 p-4 overflow-y-auto space-y-3 bg-surface">

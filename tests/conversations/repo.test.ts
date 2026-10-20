@@ -7,6 +7,7 @@ import {
   getOrCreateConversation,
   isWithinReplyWindow,
   listConversations,
+  waitingForHuman,
   processManualReplies,
   sendManualReply,
   setConversationMode,
@@ -106,5 +107,26 @@ describe('manual replies with the QR-linked WhatsApp', () => {
     expect(worker.calls).toEqual([{ kind: 'text', to: lead.phoneE164, body: 'Halo Kak' }])
     expect(getConversationDetail(db, conv.id, NOW)!.messages.at(-1)).toMatchObject({ status: 'sent', waMessageId: 'wamid.out1' })
     expect(await processManualReplies(db, worker.client)).toBe(0)
+  })
+})
+
+describe('needs a human reply', () => {
+  it('is true only while the lead waits and the AI will not answer', () => {
+    expect(waitingForHuman({ needsHuman: true, mode: 'ai' }, 'in')).toBe(true)
+    expect(waitingForHuman({ needsHuman: false, mode: 'human' }, 'in')).toBe(true)
+    expect(waitingForHuman({ needsHuman: true, mode: 'human' }, 'out')).toBe(false)
+    expect(waitingForHuman({ needsHuman: false, mode: 'ai' }, 'in')).toBe(false)
+  })
+
+  it('shows on the conversation list until someone replies', () => {
+    const db = testDb()
+    const lead = insertLead(db)
+    const conv = getOrCreateConversation(db, lead.id, NOW)
+    addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body: 'Berapa harganya?' }, NOW)
+    expect(listConversations(db)[0].needsReply).toBe(false)
+    flagNeedsHuman(db, conv.id)
+    expect(listConversations(db)[0].needsReply).toBe(true)
+    addMessage(db, { conversationId: conv.id, direction: 'out', author: 'human', body: 'Rp119.000/bulan' }, NOW)
+    expect(listConversations(db)[0].needsReply).toBe(false)
   })
 })
