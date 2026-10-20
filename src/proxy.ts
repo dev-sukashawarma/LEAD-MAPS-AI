@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { getAuthConfig, SESSION_COOKIE, verifySessionToken } from '@/lib/auth/session'
 
 // The WhatsApp webhook must stay reachable by Meta; it verifies its own signature.
-const PUBLIC_PATHS = ['/login', '/api/auth/login', '/api/webhook/whatsapp']
+// The health check is for the container platform and reveals nothing.
+const PUBLIC_PATHS = ['/login', '/api/auth/login', '/api/webhook/whatsapp', '/api/health']
 
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl

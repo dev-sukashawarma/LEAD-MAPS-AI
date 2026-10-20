@@ -1,0 +1,12 @@
+node_modules
+.next
+.git
+.claude
+.env
+.env*.local
+data/*.db
+data/*.db-*
+data/raw
+data/wa-session
+coverage
+*.log

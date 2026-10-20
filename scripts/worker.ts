@@ -30,7 +30,9 @@ async function main() {
   }
 
   // WhatsApp account linked by QR from the Inbox; preferred over the Cloud API when connected.
-  const linked = new LinkedWhatsApp(db, path.join(process.cwd(), 'data', 'wa-session'))
+  // In Docker this points into the persistent volume, next to the database.
+  const sessionDir = process.env.WA_SESSION_DIR || path.join(process.cwd(), 'data', 'wa-session')
+  const linked = new LinkedWhatsApp(db, sessionDir)
   if (linked.hasSession()) {
     await linked.start().catch((err) => console.error('Linked WhatsApp start failed:', err))
   } else {
