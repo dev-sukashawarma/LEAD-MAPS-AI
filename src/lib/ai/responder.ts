@@ -54,7 +54,8 @@ Rules:
 - Say what they are or do: their offering, specialty, style or focus. Add what is notable (for example a high rating with many reviews).
 - The salesperson already sees the address, city, phone, website and email elsewhere, so never mention a street, mall, floor, district, city, website or contact details.
 - Use only the facts given. Never invent products, history, size, owners, investments or opinions.
-- If the facts are thin, write one sentence.
+- Do not guess (no "kemungkinan", "dilihat dari namanya") and do not remark on missing information.
+- If the facts are thin, write one plain sentence, e.g. "Markette adalah restoran masakan Barat."
 - Output only the note.`
 
 function describeLeadPrompt(f: LeadFacts): string {
