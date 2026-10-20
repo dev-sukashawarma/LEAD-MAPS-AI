@@ -99,7 +99,7 @@ describe('Full Outreach Integration Flow', () => {
     ], replyTime)
 
     // 6. Worker Tick: Process AI Reply
-    const processTime = new Date(replyTime.getTime() + 2000)
+    const processTime = new Date(replyTime.getTime() + 30_000)
     await tick({
       db,
       places: { textSearch: async () => ({}) },

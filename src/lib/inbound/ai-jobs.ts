@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm'
+import { and, asc, eq, gt, lt, sql } from 'drizzle-orm'
 import { isOptOut, OPT_OUT_CONFIRMATION } from '@/lib/ai/optout'
 import type { AiResponder } from '@/lib/ai/responder'
 import { addMessage, flagNeedsHuman, isWithinReplyWindow } from '@/lib/conversations/repo'
@@ -15,6 +15,8 @@ import { getSettings } from '@/lib/settings/repo'
 import type { WhatsAppClient } from '@/lib/whatsapp/client'
 
 const MAX_AI_REPLIES = 10
+/** Wait this long after the lead's last message so a burst of messages gets one reply. */
+export const REPLY_QUIET_MS = 20_000
 
 export async function processAiJobs(
   db: Db,
@@ -75,6 +77,38 @@ export async function processAiJobs(
 
       db.update(jobs).set({ status: 'done' }).where(eq(jobs.id, job.id)).run()
       count++
+      continue
+    }
+
+    // One reply per incoming chat: a burst of messages gets a single answer, sent once
+    // the lead has gone quiet, and nothing is answered twice.
+    const later = db
+      .select({ id: messages.id, direction: messages.direction })
+      .from(messages)
+      .where(and(eq(messages.conversationId, conv.id), gt(messages.id, msg.id)))
+      .all()
+    if (later.length > 0) {
+      // A newer lead message has its own job, or the chat was already answered.
+      db.update(jobs).set({ status: 'done' }).where(eq(jobs.id, job.id)).run()
+      continue
+    }
+    if (now.getTime() - msg.createdAt.getTime() < REPLY_QUIET_MS) continue
+
+    // No loops with auto-replies: a message the lead already sent before is not answered again.
+    const repeated = db
+      .select({ id: messages.id })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.conversationId, conv.id),
+          eq(messages.direction, 'in'),
+          lt(messages.id, msg.id),
+          sql`lower(trim(${messages.body})) = ${msg.body.trim().toLowerCase()}`,
+        ),
+      )
+      .get()
+    if (repeated) {
+      db.update(jobs).set({ status: 'done' }).where(eq(jobs.id, job.id)).run()
       continue
     }
 
@@ -142,6 +176,8 @@ export async function processAiJobs(
       } else if (decision.intent === 'needs_human') {
         flagNeedsHuman(db, conv.id)
         db.update(leads).set({ intent: 'needs_human' }).where(eq(leads.id, lead.id)).run()
+      } else if (!decision.reply.trim()) {
+        // The AI saw an automated message (greeting, away notice, menu): stay quiet.
       } else {
         const { messageId } = await wa.sendText(lead.phoneE164, decision.reply)
         addMessage(db, {

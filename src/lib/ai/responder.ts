@@ -227,7 +227,8 @@ What you know about us, the sender (who we are, what we offer, the goal and tone
 ${ownerBrief(productInfo, instructions)}
 
 Instructions:
-1. Reply naturally and concisely in the same language the prospect uses (usually English or Indonesian). Keep answers brief and suitable for WhatsApp. Use only facts from <owner_brief>; never invent prices, stock or terms. If the answer is not in the brief, use intent "needs_human".
+1. Reply naturally and concisely in the same language the prospect uses (usually English or Indonesian). Keep answers brief and suitable for WhatsApp. Answer all of the prospect's latest messages together in one reply.
+   If the prospect's latest message is an automated message (a WhatsApp Business greeting or away message, "pesan otomatis", a numbered menu, "kami akan segera membalas"), set "reply" to an empty string so nothing is sent. Use only facts from <owner_brief>; never invent prices, stock or terms. If the answer is not in the brief, use intent "needs_human".
 2. Determine the prospect's intent:
    - "interested": Prospect shows interest, requests quote, asks for catalog or next steps.
    - "not_interested": Prospect politely declines or says they do not need the service/product.

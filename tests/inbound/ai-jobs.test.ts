@@ -8,6 +8,7 @@ import { fakeWa } from '../helpers/fakes'
 import { insertLead } from '../helpers/leads'
 
 const NOW = new Date('2026-10-19T10:00:00Z')
+const LATER = new Date(NOW.getTime() + 30_000)
 
 describe('processAiJobs', () => {
   it('handles keyword opt-out without calling AI', async () => {
@@ -35,7 +36,7 @@ describe('processAiJobs', () => {
       },
     }
 
-    const res = await processAiJobs(db, wa.client, fakeAi, NOW)
+    const res = await processAiJobs(db, wa.client, fakeAi, LATER)
     expect(res.processed).toBe(1)
     expect(wa.calls).toHaveLength(1)
     expect(wa.calls[0].to).toBe('+971501234567')
@@ -69,7 +70,7 @@ describe('processAiJobs', () => {
       },
     }
 
-    const res = await processAiJobs(db, wa.client, fakeAi, NOW)
+    const res = await processAiJobs(db, wa.client, fakeAi, LATER)
     expect(res.processed).toBe(1)
     expect(wa.calls).toHaveLength(1)
     expect(wa.calls[0].body).toBe('Our MOQ is 1 container (18 MT).')
@@ -104,8 +105,79 @@ describe('processAiJobs', () => {
       },
     }
 
-    await processAiJobs(db, wa.client, failingAi, NOW)
+    await processAiJobs(db, wa.client, failingAi, LATER)
     expect(wa.calls).toHaveLength(0)
     expect(db.select().from(conversations).where(eq(conversations.id, conv.id)).get()!.needsHuman).toBe(true)
+  })
+})
+describe('processAiJobs one reply per chat', () => {
+  function setup() {
+    const db = testDb()
+    const lead = insertLead(db, { phoneE164: '+971501234567' })
+    const conv = getOrCreateConversation(db, lead.id, NOW)
+    db.update(conversations).set({ lastInboundAt: NOW }).where(eq(conversations.id, conv.id)).run()
+    const say = (body: string, at: Date, direction: 'in' | 'out' = 'in') => {
+      const msg = addMessage(db, { conversationId: conv.id, direction, author: direction === 'in' ? 'lead' : 'ai', body }, at)
+      if (direction === 'in') {
+        db.insert(jobs).values({ type: 'ai_reply', payload: { conversationId: conv.id, messageId: msg.id }, status: 'pending' }).run()
+      }
+      return msg
+    }
+    const asked: number[] = []
+    const ai = (reply = 'Baik, kami bantu.') => ({
+      async respond({ messages: history }: { messages: unknown[] }) {
+        asked.push(history.length)
+        return { reply, intent: 'question' as const }
+      },
+    })
+    const pendingJobs = () => db.select().from(jobs).where(eq(jobs.status, 'pending')).all().length
+    return { db, conv, say, ai, asked, pendingJobs }
+  }
+
+  it('answers a burst of messages once, after the lead goes quiet', async () => {
+    const { db, say, ai, asked, pendingJobs } = setup()
+    say('Halo', NOW)
+    say('Ini apa ya?', new Date(NOW.getTime() + 5_000))
+    const wa = fakeWa()
+
+    await processAiJobs(db, wa.client, ai(), new Date(NOW.getTime() + 10_000))
+    expect(wa.calls).toHaveLength(0)
+    expect(pendingJobs()).toBe(1)
+
+    await processAiJobs(db, wa.client, ai(), new Date(NOW.getTime() + 40_000))
+    expect(wa.calls).toHaveLength(1)
+    expect(asked).toEqual([2])
+    expect(pendingJobs()).toBe(0)
+  })
+
+  it('does not answer a message that was already answered', async () => {
+    const { db, say, ai } = setup()
+    say('Halo', NOW)
+    say('Halo juga, ada yang bisa dibantu?', new Date(NOW.getTime() + 1_000), 'out')
+    const wa = fakeWa()
+    await processAiJobs(db, wa.client, ai(), LATER)
+    expect(wa.calls).toHaveLength(0)
+  })
+
+  it('does not loop on a repeated auto-reply', async () => {
+    const { db, say, ai } = setup()
+    say('Terima kasih telah menghubungi kami.', NOW)
+    const wa = fakeWa()
+    await processAiJobs(db, wa.client, ai(), LATER)
+    expect(wa.calls).toHaveLength(1)
+
+    const again = new Date(LATER.getTime() + 60_000)
+    say('  terima kasih telah menghubungi kami. ', again)
+    await processAiJobs(db, wa.client, ai(), new Date(again.getTime() + 30_000))
+    expect(wa.calls).toHaveLength(1)
+  })
+
+  it('sends nothing when the AI recognises an automated message', async () => {
+    const { db, conv, say, ai } = setup()
+    say('Pesan otomatis: kami akan segera membalas.', NOW)
+    const wa = fakeWa()
+    await processAiJobs(db, wa.client, ai(''), LATER)
+    expect(wa.calls).toHaveLength(0)
+    expect(db.select().from(conversations).where(eq(conversations.id, conv.id)).get()!.aiReplyCount).toBe(0)
   })
 })
