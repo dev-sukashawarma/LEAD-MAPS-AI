@@ -60,9 +60,7 @@ export default function InboxPage() {
       .then((r) => r.json())
       .then((data) => {
         setConversations(data || [])
-        if (!selectedId && data && data.length > 0) {
-          setSelectedId(data[0].id)
-        }
+        if (data && data.length > 0) setSelectedId((current) => current ?? data[0].id)
       })
       .catch(() => {})
   }
@@ -80,10 +78,12 @@ export default function InboxPage() {
     return () => clearInterval(timer)
   }, [])
 
+  // Keep the open chat live: lead replies, AI answers and send status show up on their own.
   useEffect(() => {
-    if (selectedId) {
-      loadDetail(selectedId)
-    }
+    if (!selectedId) return
+    loadDetail(selectedId)
+    const timer = setInterval(() => loadDetail(selectedId), 5000)
+    return () => clearInterval(timer)
   }, [selectedId])
 
   const filtered = conversations.filter((c) => {
@@ -259,6 +259,7 @@ export default function InboxPage() {
                         isOut ? 'text-emerald-200' : 'text-slate-400'
                       }`}
                     >
+                      {m.status === 'pending' ? 'Mengirim... · ' : m.status === 'failed' ? 'Gagal terkirim · ' : ''}
                       {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </span>
                   </div>

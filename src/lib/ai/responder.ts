@@ -6,6 +6,7 @@ export const AI_INTENTS = [
   'question',
   'opt_out',
   'needs_human',
+  'auto_reply',
 ] as const
 
 export type AiIntent = (typeof AI_INTENTS)[number]
@@ -228,15 +229,16 @@ ${ownerBrief(productInfo, instructions)}
 
 Instructions:
 1. Reply naturally and concisely in the same language the prospect uses (usually English or Indonesian). Keep answers brief and suitable for WhatsApp. Answer all of the prospect's latest messages together in one reply.
-   If the prospect's latest message is an automated message (a WhatsApp Business greeting or away message, "pesan otomatis", a numbered menu, "kami akan segera membalas"), set "reply" to an empty string so nothing is sent. Use only facts from <owner_brief>; never invent prices, stock or terms. If the answer is not in the brief, use intent "needs_human".
+   If the prospect's latest message is an automated message (a WhatsApp Business greeting or away message, "pesan otomatis", "terima kasih telah menghubungi", a numbered menu, a price or product list sent to everyone, "kami akan segera membalas"), use intent "auto_reply" with an empty "reply" so nothing is sent and we wait for the person. Use only facts from <owner_brief>; never invent prices, stock or terms. If the answer is not in the brief, use intent "needs_human".
 2. Determine the prospect's intent:
    - "interested": Prospect shows interest, requests quote, asks for catalog or next steps.
    - "not_interested": Prospect politely declines or says they do not need the service/product.
    - "question": Prospect asks a specific question about product specs, shipping, origin, pricing, etc.
    - "opt_out": Prospect asks to be unsubscribed or to stop messaging.
    - "needs_human": Complex negotiation, angry customer, request to speak with a human manager, or edge case.
+   - "auto_reply": The message was sent automatically by their WhatsApp Business account, not typed by a person.
 3. You MUST respond with ONLY a valid JSON object in this exact schema, without additional commentary:
-{"reply": "<your response message>", "intent": "<interested | not_interested | question | opt_out | needs_human>"}`
+{"reply": "<your response message>", "intent": "<interested | not_interested | question | opt_out | needs_human | auto_reply>"}`
 
       return parseDecision(await complete([{ role: 'system', content: systemPrompt }, ...messages]))
     },

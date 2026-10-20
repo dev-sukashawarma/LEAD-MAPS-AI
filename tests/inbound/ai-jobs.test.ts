@@ -181,3 +181,19 @@ describe('processAiJobs one reply per chat', () => {
     expect(db.select().from(conversations).where(eq(conversations.id, conv.id)).get()!.aiReplyCount).toBe(0)
   })
 })
+
+describe('processAiJobs automated messages', () => {
+  it('stays quiet on an auto_reply without asking for a human', async () => {
+    const db = testDb()
+    const lead = insertLead(db, { phoneE164: '+6285711302184' })
+    const conv = getOrCreateConversation(db, lead.id, NOW)
+    db.update(conversations).set({ lastInboundAt: NOW }).where(eq(conversations.id, conv.id)).run()
+    const msg = addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body: 'Terima kasih telah menghubungi rumah kita. Untuk stok dan harga saat ini: ...' }, NOW)
+    db.insert(jobs).values({ type: 'ai_reply', payload: { conversationId: conv.id, messageId: msg.id }, status: 'pending' }).run()
+    const wa = fakeWa()
+    await processAiJobs(db, wa.client, { respond: async () => ({ reply: '', intent: 'auto_reply' as const }) }, LATER)
+    expect(wa.calls).toHaveLength(0)
+    const after = db.select().from(conversations).where(eq(conversations.id, conv.id)).get()!
+    expect(after).toMatchObject({ needsHuman: false, mode: 'ai' })
+  })
+})

@@ -1,4 +1,4 @@
-import { asc, desc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq } from 'drizzle-orm'
 import type { Db } from '@/lib/db/client'
 import {
   conversations,
@@ -8,6 +8,7 @@ import {
   type Lead,
   type Message,
 } from '@/lib/db/schema'
+import { getSettings } from '@/lib/settings/repo'
 import type { WhatsAppClient } from '@/lib/whatsapp/client'
 
 export const REPLY_WINDOW_MS = 24 * 60 * 60_000
@@ -116,7 +117,7 @@ export function getConversationDetail(
   return {
     ...row,
     messages: list,
-    canReply: row.lead.status === 'active' && isWithinReplyWindow(row.conversation, now),
+    canReply: row.lead.status === 'active' && (usesLinkedWhatsApp(db) || isWithinReplyWindow(row.conversation, now)),
   }
 }
 
@@ -133,8 +134,41 @@ export async function sendManualReply(
   if (!detail.canReply) {
     return { ok: false, error: 'Di luar jendela 24 jam: hanya template yang boleh dikirim' }
   }
-  const { messageId } = await wa.sendText(detail.lead.phoneE164, body)
-  addMessage(db, { conversationId: id, direction: 'out', author: 'human', body, waMessageId: messageId, status: 'sent' }, now)
+  if (usesLinkedWhatsApp(db)) {
+    // The QR-linked account lives in the worker, which sends this on its next tick.
+    addMessage(db, { conversationId: id, direction: 'out', author: 'human', body, status: 'pending' }, now)
+  } else {
+    const { messageId } = await wa.sendText(detail.lead.phoneE164, body)
+    addMessage(db, { conversationId: id, direction: 'out', author: 'human', body, waMessageId: messageId, status: 'sent' }, now)
+  }
   setConversationMode(db, id, 'human')
   return { ok: true }
+}
+
+/** Chats go through the WhatsApp account linked by QR: no 24-hour window applies. */
+export function usesLinkedWhatsApp(db: Db): boolean {
+  return getSettings(db).waLinkStatus === 'connected'
+}
+
+/** Sends manual replies queued from the Inbox through the worker's WhatsApp account. */
+export async function processManualReplies(db: Db, wa: WhatsAppClient): Promise<number> {
+  const pending = db
+    .select({ id: messages.id, body: messages.body, phone: leads.phoneE164 })
+    .from(messages)
+    .innerJoin(conversations, eq(messages.conversationId, conversations.id))
+    .innerJoin(leads, eq(conversations.leadId, leads.id))
+    .where(and(eq(messages.author, 'human'), eq(messages.status, 'pending')))
+    .orderBy(asc(messages.id))
+    .all()
+  for (const m of pending) {
+    try {
+      if (!m.phone) throw new Error('Lead has no phone number')
+      const { messageId } = await wa.sendText(m.phone, m.body)
+      db.update(messages).set({ status: 'sent', waMessageId: messageId }).where(eq(messages.id, m.id)).run()
+    } catch (err) {
+      console.error(`Manual reply ${m.id} failed:`, err)
+      db.update(messages).set({ status: 'failed' }).where(eq(messages.id, m.id)).run()
+    }
+  }
+  return pending.length
 }

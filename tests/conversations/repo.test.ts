@@ -7,10 +7,12 @@ import {
   getOrCreateConversation,
   isWithinReplyWindow,
   listConversations,
+  processManualReplies,
   sendManualReply,
   setConversationMode,
 } from '@/lib/conversations/repo'
 import { conversations } from '@/lib/db/schema'
+import { updateSettings } from '@/lib/settings/repo'
 import { testDb } from '../helpers/db'
 import { fakeWa } from '../helpers/fakes'
 import { insertLead } from '../helpers/leads'
@@ -84,5 +86,25 @@ describe('conversations', () => {
     expect(detail.conversation.mode).toBe('human')
     expect(detail.canReply).toBe(true)
     expect(detail.messages.at(-1)).toMatchObject({ author: 'human', body: 'Hi there', waMessageId: 'wamid.out1' })
+  })
+})
+describe('manual replies with the QR-linked WhatsApp', () => {
+  it('queues the reply for the worker, with no 24h window, and the worker sends it', async () => {
+    const db = testDb()
+    updateSettings(db, { waLinkStatus: 'connected' })
+    const lead = insertLead(db)
+    const conv = getOrCreateConversation(db, lead.id, NOW)
+    const web = fakeWa()
+
+    expect(getConversationDetail(db, conv.id, NOW)!.canReply).toBe(true)
+    expect(await sendManualReply(db, web.client, conv.id, 'Halo Kak', NOW)).toEqual({ ok: true })
+    expect(web.calls).toEqual([])
+    expect(getConversationDetail(db, conv.id, NOW)!.messages.at(-1)).toMatchObject({ author: 'human', status: 'pending' })
+
+    const worker = fakeWa()
+    expect(await processManualReplies(db, worker.client)).toBe(1)
+    expect(worker.calls).toEqual([{ kind: 'text', to: lead.phoneE164, body: 'Halo Kak' }])
+    expect(getConversationDetail(db, conv.id, NOW)!.messages.at(-1)).toMatchObject({ status: 'sent', waMessageId: 'wamid.out1' })
+    expect(await processManualReplies(db, worker.client)).toBe(0)
   })
 })

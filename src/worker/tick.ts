@@ -1,4 +1,5 @@
 import type { AiResponder } from '@/lib/ai/responder'
+import { processManualReplies } from '@/lib/conversations/repo'
 import { processEnrichment } from '@/lib/enrich/run'
 import type { EnrichDeps } from '@/lib/enrich/website'
 import type { Db } from '@/lib/db/client'
@@ -28,8 +29,9 @@ export async function tick(ctx: WorkerContext): Promise<void> {
     await processAiJobs(ctx.db, ctx.wa, ctx.ai, now)
   }
 
-  // 2. Process pending outbox messages
+  // 2. Send manual replies typed in the Inbox, then pending outbox messages
   if (ctx.wa) {
+    await processManualReplies(ctx.db, ctx.wa)
     await processOutbox(ctx.db, ctx.wa, now, ctx.ai)
   }
 

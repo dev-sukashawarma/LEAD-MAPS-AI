@@ -1,7 +1,7 @@
 import { and, asc, eq, gt, lt, sql } from 'drizzle-orm'
 import { isOptOut, OPT_OUT_CONFIRMATION } from '@/lib/ai/optout'
 import type { AiResponder } from '@/lib/ai/responder'
-import { addMessage, flagNeedsHuman, isWithinReplyWindow } from '@/lib/conversations/repo'
+import { addMessage, flagNeedsHuman, isWithinReplyWindow, usesLinkedWhatsApp } from '@/lib/conversations/repo'
 import type { Db } from '@/lib/db/client'
 import {
   conversations,
@@ -119,7 +119,7 @@ export async function processAiJobs(
     }
 
     // Step 3: Check 24-hour window
-    if (!isWithinReplyWindow(conv, now)) {
+    if (!usesLinkedWhatsApp(db) && !isWithinReplyWindow(conv, now)) {
       flagNeedsHuman(db, conv.id)
       db.update(jobs).set({ status: 'done' }).where(eq(jobs.id, job.id)).run()
       continue
@@ -173,6 +173,8 @@ export async function processAiJobs(
           body: OPT_OUT_CONFIRMATION,
           status: 'sent',
         }, now)
+      } else if (decision.intent === 'auto_reply') {
+        // An automated greeting, away notice or menu: stay quiet and wait for the person.
       } else if (decision.intent === 'needs_human') {
         flagNeedsHuman(db, conv.id)
         db.update(leads).set({ intent: 'needs_human' }).where(eq(leads.id, lead.id)).run()
