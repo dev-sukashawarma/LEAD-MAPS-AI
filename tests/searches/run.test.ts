@@ -82,7 +82,7 @@ describe('search jobs', () => {
     await runSearchJob(db, id, { places: failing, loadCities })
     const s = getSearchWithResults(db, id)!.search
     expect(s.status).toBe('failed')
-    expect(s.error).toBe('quota exceeded')
+    expect(JSON.parse(s.error!)).toEqual({ title: 'Pencarian gagal', detail: 'quota exceeded' })
   })
 })
 describe('investor search jobs', () => {

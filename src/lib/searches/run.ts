@@ -1,6 +1,7 @@
 import { asc, eq, inArray } from 'drizzle-orm'
 import type { Db } from '@/lib/db/client'
 import { searchResults, searches, type Search, type SearchResult } from '@/lib/db/schema'
+import { describeSearchError } from '@/lib/places/errors'
 import { sweepSearch } from '@/lib/places/sweep'
 import type { City, PlacesClient } from '@/lib/places/types'
 import type { CreateSearchInput } from './input'
@@ -90,8 +91,10 @@ export async function runSearchJob(
       .where(eq(searches.id, id))
       .run()
   } catch (err) {
+    console.error(`Search ${id} failed:`, err)
+    // Store a user-facing message (JSON {title, detail}); the raw API error is only logged.
     db.update(searches)
-      .set({ status: 'failed', error: err instanceof Error ? err.message : String(err) })
+      .set({ status: 'failed', error: JSON.stringify(describeSearchError(err)) })
       .where(eq(searches.id, id))
       .run()
   }

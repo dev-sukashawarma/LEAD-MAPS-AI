@@ -31,6 +31,17 @@ const DEFAULT_INVESTORS: InvestorTypeId[] = ['venture_capital', 'private_equity'
 const inputClass =
   'w-full rounded-xl border border-slate-200 bg-paper px-3.5 py-2.5 text-sm outline-none transition focus:border-amber-400 focus:ring-4 focus:ring-amber-100'
 
+/** Search failures are stored as JSON {title, detail}; anything else gets a generic message (never raw API text). */
+function searchErrorInfo(raw: string | null): { title: string; detail: string } {
+  try {
+    const parsed = JSON.parse(raw ?? '')
+    if (parsed && typeof parsed.title === 'string') return { title: parsed.title, detail: String(parsed.detail ?? '') }
+  } catch {
+    // Older rows hold the raw API error.
+  }
+  return { title: 'Pencarian gagal', detail: 'Coba jalankan pencarian lagi beberapa saat lagi.' }
+}
+
 function hostOf(url: string): string {
   try {
     return new URL(url).hostname.replace(/^www\./, '')
@@ -289,6 +300,20 @@ export default function SearchPage() {
         </div>
       </form>
 
+      {search?.status === 'failed' && (
+        <div role="alert" className="flex gap-3 rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">
+          <svg viewBox="0 0 20 20" width={20} height={20} aria-hidden="true" className="mt-0.5 shrink-0">
+            <path d="M10 3 18 17H2L10 3Z" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinejoin="round" />
+            <path d="M10 8v4M10 14.5v.01" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" />
+          </svg>
+          <div>
+            <p className="font-semibold">{searchErrorInfo(search.error).title}</p>
+            <p className="mt-1 opacity-90">{searchErrorInfo(search.error).detail}</p>
+          </div>
+        </div>
+      )}
+
+      {search?.status === 'failed' && results.length === 0 ? null : (
       <section className="overflow-hidden rounded-2xl bg-paper shadow-sm">
         {!search ? (
           <p className="p-10 text-center text-sm text-slate-500">Belum ada hasil. Jalankan pencarian di atas dulu.</p>
@@ -297,7 +322,7 @@ export default function SearchPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3 text-sm">
               <span>
                 {search.status === 'failed'
-                  ? `Pencarian gagal: ${search.error}`
+                  ? `${results.length} hasil sempat ditemukan sebelum pencarian berhenti.`
                   : running
                     ? `Mencari... ${results.length} hasil sejauh ini.`
                     : `${results.length} hasil ditemukan. Pilih lead yang ingin disimpan.`}
@@ -355,6 +380,7 @@ export default function SearchPage() {
           </>
         )}
       </section>
+      )}
     </div>
   )
 }
