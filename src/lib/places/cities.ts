@@ -2,6 +2,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import type { City } from './types'
 
+// City files are runtime data; the turbopackIgnore hints below stop Turbopack from tracing
+// (and in dev, watching) the whole project because of these dynamic paths.
 const DEFAULT_DIR = () => path.join(process.cwd(), 'data', 'cities')
 
 export function parseGeonamesLine(line: string): { country: string; city: City } | null {
@@ -47,8 +49,8 @@ export function loadCities(country: string, dir = DEFAULT_DIR()): City[] {
   const file = path.join(dir, `${country.toUpperCase()}.json`)
   const cached = cache.get(file)
   if (cached) return cached
-  if (!existsSync(file)) return []
-  const cities = (JSON.parse(readFileSync(file, 'utf8')) as City[]).sort(
+  if (!existsSync(/*turbopackIgnore: true*/ file)) return []
+  const cities = (JSON.parse(readFileSync(/*turbopackIgnore: true*/ file, 'utf8')) as City[]).sort(
     (a, b) => b.population - a.population,
   )
   cache.set(file, cities)
@@ -56,9 +58,9 @@ export function loadCities(country: string, dir = DEFAULT_DIR()): City[] {
 }
 
 export function listCountries(dir = DEFAULT_DIR()): { code: string; name: string }[] {
-  if (!existsSync(dir)) return []
+  if (!existsSync(/*turbopackIgnore: true*/ dir)) return []
   const names = new Intl.DisplayNames(['en'], { type: 'region' })
-  return readdirSync(dir)
+  return readdirSync(/*turbopackIgnore: true*/ dir)
     .filter((f) => /^[A-Z]{2}\.json$/.test(f))
     .map((f) => {
       const code = f.slice(0, 2)

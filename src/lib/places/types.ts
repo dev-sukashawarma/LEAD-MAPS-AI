@@ -12,6 +12,9 @@ export type PlaceResult = {
   nationalPhoneNumber?: string
   internationalPhoneNumber?: string
   websiteUri?: string
+  rating?: number
+  userRatingCount?: number
+  editorialSummary?: { text: string }
   businessStatus?: string
 }
 
@@ -42,4 +45,7 @@ export type NormalizedPlace = {
   lng: number | null
   phoneRaw: string | null
   website: string | null
+  rating: number | null
+  ratingCount: number | null
+  summary: string | null
 }

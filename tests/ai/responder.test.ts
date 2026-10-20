@@ -186,3 +186,22 @@ describe('owner instructions', () => {
     expect(empty.bodies[0].messages[0].content).toContain('No brief was given')
   })
 })
+
+describe('describeLead', () => {
+  it('asks for a short Indonesian note from the given facts only', async () => {
+    const bodies: Array<{ messages: Array<{ role: string; content: string }> }> = []
+    const fakeFetch = (async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string))
+      return new Response(JSON.stringify({ choices: [{ message: { content: '  "Kumo Shabu adalah restoran Jepang di Jakarta."  ' } }] }), { status: 200 })
+    }) as unknown as typeof fetch
+    const ai = createRouterResponder({ baseUrl: 'http://router/v1', model: 'combo', fetch: fakeFetch })
+    const text = await ai.describeLead!({
+      name: 'Kumo Shabu', kind: 'business', category: 'Restoran Jepang', city: 'Jakarta', country: 'ID',
+      address: 'One Belpark Mall', website: null, rating: 4.6, ratingCount: 1234, googleSummary: null, siteDescription: null,
+    })
+    expect(text).toBe('Kumo Shabu adalah restoran Jepang di Jakarta.')
+    expect(bodies[0].messages[0].content).toContain('Bahasa Indonesia')
+    expect(bodies[0].messages[1].content).toContain('Rating: 4.6 (1234 ulasan)')
+    expect(bodies[0].messages[1].content).not.toContain('Website:')
+  })
+})

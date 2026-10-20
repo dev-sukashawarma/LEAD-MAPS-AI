@@ -22,7 +22,7 @@ export async function processEnrichment(db: Db, deps: EnrichDeps = defaultEnrich
     try {
       const found = await enrichWebsite(lead.website, deps)
       db.update(leads)
-        .set({ email: found.email, linkedin: found.linkedin, enrichStatus: 'done' })
+        .set({ email: found.email, linkedin: found.linkedin, siteDescription: found.description, enrichStatus: 'done' })
         .where(eq(leads.id, lead.id))
         .run()
     } catch {

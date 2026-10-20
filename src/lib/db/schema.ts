@@ -43,6 +43,9 @@ export const searchResults = sqliteTable(
     lng: real('lng'),
     phoneRaw: text('phone_raw'),
     website: text('website'),
+    rating: real('rating'),
+    ratingCount: integer('rating_count'),
+    summary: text('summary'),
   },
   (t) => [uniqueIndex('search_results_search_place').on(t.searchId, t.placeId)],
 )
@@ -73,6 +76,14 @@ export const leads = sqliteTable('leads', {
   kind: text('kind', { enum: LEAD_KINDS }).notNull().default('business'),
   email: text('email'),
   linkedin: text('linkedin'),
+  rating: real('rating'),
+  ratingCount: integer('rating_count'),
+  /** Google's short editorial description of the place, when it has one. */
+  summary: text('summary'),
+  /** The lead website's meta description, read during enrichment. */
+  siteDescription: text('site_description'),
+  /** Short AI-written 'Tentang' text shown in the Inbox, cached once generated. */
+  about: text('about'),
   enrichStatus: text('enrich_status', { enum: ENRICH_STATUSES }).notNull().default('none'),
   waStatus: text('wa_status', { enum: WA_STATUSES }).notNull().default('new'),
   intent: text('intent'),

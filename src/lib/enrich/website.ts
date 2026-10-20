@@ -178,11 +178,40 @@ async function fetchPage(start: string, deps: EnrichDeps): Promise<{ html: strin
   throw new Error(`Too many redirects from ${start}`)
 }
 
+const META_TAG_RE = /<meta\b[^>]*>/gi
+const ENTITIES: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ' }
+const MAX_DESCRIPTION = 300
+
+function decodeEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, code: string) => {
+    if (code[0] === '#') {
+      const n = code[1].toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : Number(code.slice(1))
+      return Number.isFinite(n) ? String.fromCodePoint(n) : whole
+    }
+    return ENTITIES[code.toLowerCase()] ?? whole
+  })
+}
+
+/** The site's own one-line description (meta description, else og:description). */
+export function extractDescription(html: string): string | null {
+  let og: string | null = null
+  for (const tag of html.match(META_TAG_RE) ?? []) {
+    const key = tag.match(/\b(?:name|property)\s*=\s*["']([^"']+)["']/i)?.[1].toLowerCase()
+    const content = tag.match(/\bcontent\s*=\s*"([^"]*)"|\bcontent\s*=\s*'([^']*)'/i)
+    const value = content ? decodeEntities(content[1] ?? content[2] ?? '').replace(/\s+/g, ' ').trim() : ''
+    if (!value) continue
+    if (key === 'description') return value.slice(0, MAX_DESCRIPTION)
+    if (key === 'og:description') og ??= value.slice(0, MAX_DESCRIPTION)
+  }
+  return og
+}
+
 export async function enrichWebsite(
   website: string,
   deps: EnrichDeps = defaultEnrichDeps,
-): Promise<{ email: string | null; linkedin: string | null }> {
+): Promise<{ email: string | null; linkedin: string | null; description: string | null }> {
   const home = await fetchPage(website, deps)
+  const description = extractDescription(home.html)
   const emails = extractEmails(home.html)
   let linkedin = extractLinkedin(home.html)
 
@@ -196,5 +225,5 @@ export async function enrichWebsite(
     }
   }
 
-  return { email: pickEmail(emails, new URL(home.finalUrl).hostname), linkedin }
+  return { email: pickEmail(emails, new URL(home.finalUrl).hostname), linkedin, description }
 }

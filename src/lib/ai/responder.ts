@@ -29,6 +29,47 @@ export interface AiResponder {
   }): Promise<AiDecision>
   /** First message to a lead that has never been contacted (linked WhatsApp, no template). */
   writeOpener?(context: OpenerContext): Promise<string>
+  /** Short "Tentang" note about a lead for the Inbox, from known facts only. */
+  describeLead?(facts: LeadFacts): Promise<string>
+}
+
+export type LeadFacts = {
+  name: string
+  kind: 'business' | 'investor'
+  category: string | null
+  city: string | null
+  country: string
+  address: string | null
+  website: string | null
+  rating: number | null
+  ratingCount: number | null
+  googleSummary: string | null
+  siteDescription: string | null
+}
+
+const DESCRIBE_SYSTEM = `You write a short "About" note in Bahasa Indonesia about a business or investor, for a salesperson deciding how to approach them.
+
+Rules:
+- 2 to 3 short sentences, plain text, no markdown, no lists.
+- Say what they are or do and where; add anything notable from the facts (rating and review count, description).
+- Use only the facts given. Never invent products, history, size, owners, investments or opinions.
+- If the facts are thin, write one sentence.
+- Output only the note.`
+
+function describeLeadPrompt(f: LeadFacts): string {
+  return [
+    `Name: ${f.name}`,
+    `Type: ${f.kind === 'investor' ? 'investor' : 'business'}`,
+    f.category ? `Category: ${f.category}` : null,
+    f.city || f.country ? `Location: ${[f.city, f.country].filter(Boolean).join(', ')}` : null,
+    f.address ? `Address: ${f.address}` : null,
+    f.rating != null ? `Rating: ${f.rating} (${f.ratingCount ?? 0} ulasan)` : null,
+    f.googleSummary ? `Google description: ${f.googleSummary}` : null,
+    f.siteDescription ? `Website description: ${f.siteDescription}` : null,
+    f.website ? `Website: ${f.website}` : null,
+  ]
+    .filter(Boolean)
+    .join('\n')
 }
 
 export type OpenerContext = {
@@ -153,6 +194,18 @@ export function createRouterResponder({
   }
 
   return {
+    async describeLead(facts) {
+      const text = (await complete([
+        { role: 'system', content: DESCRIBE_SYSTEM },
+        { role: 'user', content: describeLeadPrompt(facts) },
+      ]))
+        .trim()
+        .replace(/^["“]|["”]$/g, '')
+        .trim()
+      if (!text) throw new Error('AI returned an empty description')
+      return text
+    },
+
     async writeOpener(ctx) {
       const { system, user } = openerPrompts(ctx)
       const text = (await complete([

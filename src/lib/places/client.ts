@@ -14,6 +14,9 @@ export const PLACES_FIELD_MASK = [
   'places.nationalPhoneNumber',
   'places.internationalPhoneNumber',
   'places.websiteUri',
+  'places.rating',
+  'places.userRatingCount',
+  'places.editorialSummary',
   'places.businessStatus',
   'nextPageToken',
 ].join(',')

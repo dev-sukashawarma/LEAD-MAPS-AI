@@ -36,6 +36,9 @@ export function normalizePlace(p: PlaceResult, target: City): NormalizedPlace {
     lng: p.location?.longitude ?? null,
     phoneRaw: p.internationalPhoneNumber ?? p.nationalPhoneNumber ?? null,
     website: p.websiteUri ?? null,
+    rating: p.rating ?? null,
+    ratingCount: p.userRatingCount ?? null,
+    summary: p.editorialSummary?.text ?? null,
   }
 }
 

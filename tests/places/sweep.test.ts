@@ -132,6 +132,9 @@ describe('normalizePlace', () => {
         primaryTypeDisplayName: { text: 'Pemasok batu bara' },
         location: { latitude: 1, longitude: 2 },
         websiteUri: 'https://a.test',
+        rating: 4.6,
+        userRatingCount: 1234,
+        editorialSummary: { text: 'Family-run charcoal supplier.' },
         addressComponents: [{ longText: 'Brooklyn', shortText: 'Brooklyn', types: ['locality', 'political'] }],
       }),
       NY,
@@ -146,6 +149,9 @@ describe('normalizePlace', () => {
       lng: 2,
       phoneRaw: '+1 650-253-0000',
       website: 'https://a.test',
+      rating: 4.6,
+      ratingCount: 1234,
+      summary: 'Family-run charcoal supplier.',
     })
   })
 

@@ -17,6 +17,9 @@ export function GET() {
       website: l.website,
       email: l.email,
       linkedin: l.linkedin,
+      rating: l.rating,
+      ratingCount: l.ratingCount,
+      about: l.about,
     })),
   )
 }

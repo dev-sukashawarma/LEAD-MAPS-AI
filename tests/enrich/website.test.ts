@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   enrichWebsite,
+  extractDescription,
   extractEmails,
   extractLinkedin,
   findContactLinks,
@@ -83,6 +84,7 @@ describe('enrichWebsite', () => {
     await expect(enrichWebsite('https://gulfvc.example/', { fetch: web.fetchImpl, lookup: publicLookup })).resolves.toEqual({
       email: 'deals@gulfvc.example',
       linkedin: 'https://linkedin.com/company/gulf-vc',
+      description: null,
     })
   })
 
@@ -103,4 +105,21 @@ describe('isSocialProfile', () => {
     (url) => expect(isSocialProfile(url)).toBe(true),
   )
   it.each(['https://gulfvc.example', 'not a url'])('keeps %s', (url) => expect(isSocialProfile(url)).toBe(url === 'not a url'))
+})
+
+describe('extractDescription', () => {
+  it('prefers meta description, decodes entities and trims whitespace', () => {
+    const html = `<head>
+      <meta property="og:description" content="OG text">
+      <meta content="Premium coconut charcoal &amp; briquettes&#8212;since 1998.
+         Export to 30 countries." name="description">
+    </head>`
+    expect(extractDescription(html)).toBe('Premium coconut charcoal & briquettes—since 1998. Export to 30 countries.')
+  })
+
+  it('falls back to og:description and returns null when nothing is there', () => {
+    expect(extractDescription("<meta property='og:description' content='Kopi susu kekinian di Jakarta'>")).toBe('Kopi susu kekinian di Jakarta')
+    expect(extractDescription('<meta name="description" content="  ">')).toBeNull()
+    expect(extractDescription('<p>no meta</p>')).toBeNull()
+  })
 })

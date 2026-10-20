@@ -15,6 +15,9 @@ type Candidate = {
   website: string | null
   email: string | null
   linkedin: string | null
+  rating: number | null
+  ratingCount: number | null
+  about: string | null
 }
 
 type Status = {
@@ -39,6 +42,8 @@ Gaya: sopan, singkat, seperti sales manusia. Jangan sebut harga.`
 
 const timeFormat = new Intl.DateTimeFormat('id-ID', { weekday: 'short', hour: '2-digit', minute: '2-digit' })
 const countryNames = new Intl.DisplayNames(['id'], { type: 'region' })
+const ratingFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 })
+const countFormat = new Intl.NumberFormat('id-ID')
 
 async function readJson<T>(res: Response): Promise<T & { error?: string }> {
   try {
@@ -76,6 +81,8 @@ export function StartChatCard() {
   const [preview, setPreview] = useState<{ lead: string; text: string } | null>(null)
   const [busy, setBusy] = useState<'preview' | 'start' | 'pause' | null>(null)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  // 'Tentang' notes fetched for selected leads; null while the AI is writing one.
+  const [abouts, setAbouts] = useState<Record<number, string | null>>({})
 
   const loadCandidates = useCallback(async () => {
     const res = await fetch('/api/outreach/candidates')
@@ -114,6 +121,24 @@ export function StartChatCard() {
     () => selected.map((id) => candidates.find((c) => c.id === id)).filter((c): c is Candidate => Boolean(c)),
     [selected, candidates],
   )
+  useEffect(() => {
+    const missing = selectedLeads.filter((c) => !c.about && !(c.id in abouts))
+    if (missing.length === 0) return
+    setAbouts((prev) => ({ ...prev, ...Object.fromEntries(missing.map((c) => [c.id, null])) }))
+    ;(async () => {
+      // One at a time keeps the AI gateway calm when many leads are picked at once.
+      for (const c of missing) {
+        try {
+          const res = await fetch(`/api/leads/${c.id}/about`)
+          const data = res.ok ? ((await res.json()) as { about: string }) : null
+          setAbouts((prev) => ({ ...prev, [c.id]: data?.about ?? '' }))
+        } catch {
+          setAbouts((prev) => ({ ...prev, [c.id]: '' }))
+        }
+      }
+    })()
+  }, [selectedLeads, abouts])
+
   const allVisibleSelected = visible.length > 0 && visible.every((c) => selected.includes(c.id))
   const briefReady = brief.trim().length >= 20
 
@@ -315,6 +340,19 @@ export function StartChatCard() {
                   </button>
                 </div>
                 <dl className="space-y-1">
+                  <ProfileRow label="Tentang">
+                    {c.about ||
+                      abouts[c.id] ||
+                      (abouts[c.id] === null ? <span className="text-slate-400 italic">AI merangkum...</span> : null)}
+                  </ProfileRow>
+                  <ProfileRow label="Rating">
+                    {c.rating != null ? (
+                      <>
+                        <span className="text-amber-600">★</span> {ratingFormat.format(c.rating)}{' '}
+                        <span className="text-slate-500">({countFormat.format(c.ratingCount ?? 0)} ulasan)</span>
+                      </>
+                    ) : null}
+                  </ProfileRow>
                   <ProfileRow label="Jenis">{c.kind === 'investor' ? 'Investor' : 'Bisnis'}</ProfileRow>
                   <ProfileRow label="Kategori">{c.category}</ProfileRow>
                   <ProfileRow label="Lokasi">{[c.city, countryNames.of(c.country)].filter(Boolean).join(', ')}</ProfileRow>
