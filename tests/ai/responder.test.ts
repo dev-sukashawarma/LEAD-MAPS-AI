@@ -203,5 +203,9 @@ describe('describeLead', () => {
     expect(bodies[0].messages[0].content).toContain('Bahasa Indonesia')
     expect(bodies[0].messages[1].content).toContain('Rating: 4.6 (1234 ulasan)')
     expect(bodies[0].messages[1].content).not.toContain('Website:')
+    // Address and location are shown in other profile rows, so the AI never sees them.
+    expect(bodies[0].messages[1].content).not.toContain('One Belpark Mall')
+    expect(bodies[0].messages[1].content).not.toContain('Jakarta')
+    expect(bodies[0].messages[0].content).toContain('never mention a street')
   })
 })

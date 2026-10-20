@@ -50,8 +50,9 @@ export type LeadFacts = {
 const DESCRIBE_SYSTEM = `You write a short "About" note in Bahasa Indonesia about a business or investor, for a salesperson deciding how to approach them.
 
 Rules:
-- 2 to 3 short sentences, plain text, no markdown, no lists.
-- Say what they are or do and where; add anything notable from the facts (rating and review count, description).
+- 1 to 3 short sentences, plain text, no markdown, no lists.
+- Say what they are or do: their offering, specialty, style or focus. Add what is notable (for example a high rating with many reviews).
+- The salesperson already sees the address, city, phone, website and email elsewhere, so never mention a street, mall, floor, district, city, website or contact details.
 - Use only the facts given. Never invent products, history, size, owners, investments or opinions.
 - If the facts are thin, write one sentence.
 - Output only the note.`
@@ -61,12 +62,9 @@ function describeLeadPrompt(f: LeadFacts): string {
     `Name: ${f.name}`,
     `Type: ${f.kind === 'investor' ? 'investor' : 'business'}`,
     f.category ? `Category: ${f.category}` : null,
-    f.city || f.country ? `Location: ${[f.city, f.country].filter(Boolean).join(', ')}` : null,
-    f.address ? `Address: ${f.address}` : null,
     f.rating != null ? `Rating: ${f.rating} (${f.ratingCount ?? 0} ulasan)` : null,
     f.googleSummary ? `Google description: ${f.googleSummary}` : null,
     f.siteDescription ? `Website description: ${f.siteDescription}` : null,
-    f.website ? `Website: ${f.website}` : null,
   ]
     .filter(Boolean)
     .join('\n')
