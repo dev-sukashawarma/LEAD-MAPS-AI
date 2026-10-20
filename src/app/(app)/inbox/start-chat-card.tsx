@@ -317,6 +317,16 @@ export function StartChatCard() {
                       {[c.category, c.city].filter(Boolean).join(' · ') || '-'}
                     </span>
                   </span>
+                  {c.rating != null ? (
+                    <span className="mt-0.5 shrink-0 text-right text-xs leading-tight" title={`Rating Google ${ratingFormat.format(c.rating)} dari ${countFormat.format(c.ratingCount ?? 0)} ulasan`}>
+                      <span className="font-semibold text-slate-800">
+                        <span className="text-amber-500">★</span> {ratingFormat.format(c.rating)}
+                      </span>
+                      <span className="block text-[11px] text-slate-500">{countFormat.format(c.ratingCount ?? 0)} ulasan</span>
+                    </span>
+                  ) : (
+                    <span className="mt-0.5 shrink-0 text-xs text-slate-400">Tanpa rating</span>
+                  )}
                 </label>
               </li>
             ))}
