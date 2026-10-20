@@ -11,6 +11,12 @@ export type Settings = {
   maxDelaySec: number
   startHour: number
   endHour: number
+  /** AI answers lead replies on its own; off means every reply waits for a person. */
+  aiAutoReply: boolean
+  /** AI replies per chat before it hands the chat to a person. */
+  maxAiReplies: number
+  /** Seconds to wait after the lead's last message, so a burst of messages gets one reply. */
+  replyDelaySec: number
   globalPause: boolean
   pauseReason: string | null
   nextAllowedAt: number | null
@@ -34,6 +40,9 @@ export const DEFAULT_SETTINGS: Settings = {
   maxDelaySec: 90,
   startHour: 9,
   endHour: 17,
+  aiAutoReply: true,
+  maxAiReplies: 10,
+  replyDelaySec: 20,
   globalPause: false,
   pauseReason: null,
   nextAllowedAt: null,
@@ -53,9 +62,19 @@ export const settingsPatchSchema = z
     maxDelaySec: z.number().int().min(5).max(3600),
     startHour: z.number().int().min(0).max(23),
     endHour: z.number().int().min(1).max(24),
+    aiAutoReply: z.boolean(),
+    maxAiReplies: z.number().int().min(1).max(50),
+    replyDelaySec: z.number().int().min(5).max(600),
   })
   .partial()
   .strict()
+
+/** Cross-field rules for a settings update, checked against the values it leaves unchanged. */
+export function settingsConflict(merged: Settings): string | null {
+  if (merged.minDelaySec > merged.maxDelaySec) return 'Jeda minimum tidak boleh lebih besar dari jeda maksimum.'
+  if (merged.startHour >= merged.endHour) return 'Jam mulai harus lebih awal dari jam selesai.'
+  return null
+}
 
 export function getSettings(db: Db): Settings {
   const stored: Record<string, unknown> = {}

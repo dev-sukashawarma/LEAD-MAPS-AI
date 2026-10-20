@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { Select } from '@/components/select'
 
 type Settings = {
   dailyCap: number
@@ -8,33 +9,78 @@ type Settings = {
   maxDelaySec: number
   startHour: number
   endHour: number
+  aiAutoReply: boolean
+  maxAiReplies: number
+  replyDelaySec: number
   globalPause: boolean
   pauseReason: string | null
+}
+
+type Form = Omit<Settings, 'globalPause' | 'pauseReason'>
+
+const DEFAULTS: Form = {
+  dailyCap: 20,
+  minDelaySec: 30,
+  maxDelaySec: 90,
+  startHour: 9,
+  endHour: 17,
+  aiAutoReply: true,
+  maxAiReplies: 10,
+  replyDelaySec: 20,
 }
 
 const inputClass =
   'w-full rounded-lg border border-slate-200 bg-paper px-3.5 py-2 text-sm focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200'
 
+const hourLabel = (h: number) => `${String(h).padStart(2, '0')}.00`
+const START_HOURS = Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: hourLabel(h) }))
+const END_HOURS = Array.from({ length: 24 }, (_, i) => ({ value: String(i + 1), label: hourLabel(i + 1) }))
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <label className="block space-y-1.5 text-sm">
+      <span className="font-semibold text-slate-800">{label}</span>
+      {children}
+      {hint && <span className="block text-[11px] leading-snug text-slate-500">{hint}</span>}
+    </label>
+  )
+}
+
+function Section({ title, description, children }: { title: string; description: string; children: ReactNode }) {
+  return (
+    <section className="space-y-4 border-t border-slate-100 pt-6 first:border-t-0 first:pt-0">
+      <div>
+        <h2 className="text-base font-bold text-slate-800">{title}</h2>
+        <p className="mt-0.5 text-xs text-slate-500">{description}</p>
+      </div>
+      {children}
+    </section>
+  )
+}
+
 export default function SettingsPage() {
-  const [dailyCap, setDailyCap] = useState(50)
-  const [minDelaySec, setMinDelaySec] = useState(30)
-  const [maxDelaySec, setMaxDelaySec] = useState(90)
-  const [startHour, setStartHour] = useState(9)
-  const [endHour, setEndHour] = useState(17)
+  const [form, setForm] = useState<Form>(DEFAULTS)
   const [globalPause, setGlobalPause] = useState(false)
   const [pauseReason, setPauseReason] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const [savedMessage, setSavedMessage] = useState<string | null>(null)
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
+
+  const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }))
 
   const loadSettings = () => {
     fetch('/api/settings')
       .then((r) => r.json())
       .then((data: Settings) => {
-        setDailyCap(data.dailyCap ?? 50)
-        setMinDelaySec(data.minDelaySec ?? 30)
-        setMaxDelaySec(data.maxDelaySec ?? 90)
-        setStartHour(data.startHour ?? 9)
-        setEndHour(data.endHour ?? 17)
+        setForm({
+          dailyCap: data.dailyCap ?? DEFAULTS.dailyCap,
+          minDelaySec: data.minDelaySec ?? DEFAULTS.minDelaySec,
+          maxDelaySec: data.maxDelaySec ?? DEFAULTS.maxDelaySec,
+          startHour: data.startHour ?? DEFAULTS.startHour,
+          endHour: data.endHour ?? DEFAULTS.endHour,
+          aiAutoReply: data.aiAutoReply ?? DEFAULTS.aiAutoReply,
+          maxAiReplies: data.maxAiReplies ?? DEFAULTS.maxAiReplies,
+          replyDelaySec: data.replyDelaySec ?? DEFAULTS.replyDelaySec,
+        })
         setGlobalPause(Boolean(data.globalPause))
         setPauseReason(data.pauseReason ?? null)
       })
@@ -48,24 +94,19 @@ export default function SettingsPage() {
   const save = async (e: FormEvent) => {
     e.preventDefault()
     setLoading(true)
-    setSavedMessage(null)
-    const res = await fetch('/api/settings', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        dailyCap: Number(dailyCap),
-        minDelaySec: Number(minDelaySec),
-        maxDelaySec: Number(maxDelaySec),
-        startHour: Number(startHour),
-        endHour: Number(endHour),
-      }),
-    })
-    setLoading(false)
-    if (res.ok) {
-      setSavedMessage('Pengaturan berhasil disimpan!')
-      setTimeout(() => setSavedMessage(null), 3000)
-    } else {
-      setSavedMessage('Gagal menyimpan pengaturan.')
+    setNotice(null)
+    try {
+      const res = await fetch('/api/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(form),
+      })
+      const data = (await res.json().catch(() => ({}))) as { error?: string }
+      setNotice(res.ok ? { ok: true, text: 'Pengaturan tersimpan.' } : { ok: false, text: data.error ?? 'Gagal menyimpan pengaturan.' })
+    } catch {
+      setNotice({ ok: false, text: 'Gagal menyimpan pengaturan.' })
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -75,113 +116,160 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="max-w-3xl space-y-6 rounded-2xl bg-paper p-6 border border-slate-200 shadow-sm">
+    <div className="max-w-3xl space-y-6 rounded-2xl border border-slate-200 bg-paper p-6 shadow-sm">
       <div className="border-b border-slate-200 pb-4">
-        <h1 className="text-xl font-bold tracking-tight text-slate-800">Pengaturan Outreach & AI</h1>
-        <p className="text-xs text-slate-500 mt-1">
-          Atur informasi produk untuk AI responder, batas harian pengiriman WhatsApp, dan jam kerja penerima pesan.
+        <h1 className="text-xl font-bold tracking-tight text-slate-800">Pengaturan</h1>
+        <p className="mt-1 text-xs text-slate-500">
+          Atur kecepatan kirim pesan pembuka dan cara AI membalas chat. Nilai bawaan sudah aman untuk nomor WhatsApp biasa.
         </p>
       </div>
 
       {globalPause && (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-4 flex items-center justify-between">
+        <div className="flex items-center justify-between gap-4 rounded-xl border border-red-200 bg-red-50 p-4">
           <div>
-            <h3 className="font-bold text-red-800 text-sm">Status: Pengiriman Sedang Dijeda</h3>
-            <p className="text-xs text-red-600 mt-0.5">{pauseReason || 'Terjadi error rate limit atau token'}</p>
+            <h3 className="text-sm font-bold text-red-800">Pengiriman sedang dijeda</h3>
+            <p className="mt-0.5 text-xs text-red-800">{pauseReason || 'Dijeda karena error dari WhatsApp.'}</p>
           </div>
           <button
             onClick={resume}
-            className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white shadow hover:bg-red-700"
+            className="shrink-0 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white shadow hover:bg-red-700"
           >
-            Lanjutkan Pengiriman
+            Lanjutkan pengiriman
           </button>
         </div>
       )}
 
       <form onSubmit={save} className="space-y-6">
-        {/* Sending Rules */}
-        <div className="grid gap-5 md:grid-cols-2">
-          <label className="space-y-1 text-sm">
-            <span className="font-semibold text-slate-800">Batas Harian (Pesan Baru / Hari)</span>
-            <input
-              type="number"
-              min={1}
-              max={1000}
-              className={inputClass}
-              value={dailyCap}
-              onChange={(e) => setDailyCap(Number(e.target.value))}
-              required
-            />
-            <span className="text-[11px] text-slate-400 block">Rekomendasi: 50 untuk menjaga quality rating nomor Meta.</span>
-          </label>
-
-          <div className="grid grid-cols-2 gap-2">
-            <label className="space-y-1 text-sm">
-              <span className="font-semibold text-slate-800">Jeda Min (Detik)</span>
-              <input
-                type="number"
-                min={5}
-                max={3600}
-                className={inputClass}
-                value={minDelaySec}
-                onChange={(e) => setMinDelaySec(Number(e.target.value))}
-                required
-              />
-            </label>
-            <label className="space-y-1 text-sm">
-              <span className="font-semibold text-slate-800">Jeda Max (Detik)</span>
-              <input
-                type="number"
-                min={5}
-                max={3600}
-                className={inputClass}
-                value={maxDelaySec}
-                onChange={(e) => setMaxDelaySec(Number(e.target.value))}
-                required
-              />
-            </label>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <label className="space-y-1 text-sm">
-              <span className="font-semibold text-slate-800">Jam Mulai Kirim</span>
-              <input
-                type="number"
-                min={0}
-                max={23}
-                className={inputClass}
-                value={startHour}
-                onChange={(e) => setStartHour(Number(e.target.value))}
-                required
-              />
-              <span className="text-[11px] text-slate-400 block">Zona waktu lead (mis. 09)</span>
-            </label>
-            <label className="space-y-1 text-sm">
-              <span className="font-semibold text-slate-800">Jam Selesai Kirim</span>
+        <Section
+          title="Pengiriman pesan pembuka"
+          description="Berlaku untuk pesan pertama ke lead baru. Mengirim terlalu banyak atau terlalu cepat bisa membuat nomor WhatsApp diblokir."
+        >
+          <div className="grid gap-5 md:grid-cols-2">
+            <Field label="Batas harian" hint="Pesan pembuka per 24 jam. Nomor biasa aman di 20–30; naikkan pelan-pelan.">
               <input
                 type="number"
                 min={1}
-                max={24}
+                max={1000}
                 className={inputClass}
-                value={endHour}
-                onChange={(e) => setEndHour(Number(e.target.value))}
+                value={form.dailyCap}
+                onChange={(e) => set('dailyCap', Number(e.target.value))}
                 required
               />
-              <span className="text-[11px] text-slate-400 block">Eksklusif (mis. 17)</span>
-            </label>
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Jeda min (detik)" hint="Jeda acak antar pesan.">
+                <input
+                  type="number"
+                  min={5}
+                  max={3600}
+                  className={inputClass}
+                  value={form.minDelaySec}
+                  onChange={(e) => set('minDelaySec', Number(e.target.value))}
+                  required
+                />
+              </Field>
+              <Field label="Jeda maks (detik)">
+                <input
+                  type="number"
+                  min={5}
+                  max={3600}
+                  className={inputClass}
+                  value={form.maxDelaySec}
+                  onChange={(e) => set('maxDelaySec', Number(e.target.value))}
+                  required
+                />
+              </Field>
+            </div>
+            <div className="grid grid-cols-2 gap-3 md:col-span-2 md:max-w-[calc(50%-0.625rem)]">
+              <div className="space-y-1.5 text-sm">
+                <span className="font-semibold text-slate-800">Jam mulai</span>
+                <Select
+                  ariaLabel="Jam mulai kirim"
+                  value={String(form.startHour)}
+                  onChange={(v) => set('startHour', Number(v))}
+                  options={START_HOURS}
+                />
+                <span className="block text-[11px] text-slate-500">Waktu lokal lead.</span>
+              </div>
+              <div className="space-y-1.5 text-sm">
+                <span className="font-semibold text-slate-800">Jam selesai</span>
+                <Select
+                  ariaLabel="Jam selesai kirim"
+                  value={String(form.endHour)}
+                  onChange={(v) => set('endHour', Number(v))}
+                  options={END_HOURS}
+                />
+              </div>
+            </div>
           </div>
-        </div>
+        </Section>
 
-        <div className="flex items-center gap-4 pt-4 border-t border-slate-100">
+        <Section
+          title="Balasan AI"
+          description="Berlaku saat lead membalas. Balasan AI tidak dibatasi jam kirim maupun batas harian."
+        >
+          <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-slate-200 p-4">
+            <span>
+              <span className="block text-sm font-semibold text-slate-800">AI membalas otomatis</span>
+              <span className="mt-0.5 block text-[11px] leading-snug text-slate-500">
+                Matikan bila ingin membalas semua chat sendiri. Pesan lead tetap masuk Inbox dan ditandai Perlu dibalas manusia.
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              className="peer sr-only"
+              checked={form.aiAutoReply}
+              onChange={(e) => set('aiAutoReply', e.target.checked)}
+            />
+            <span
+              aria-hidden
+              className="relative mt-0.5 h-6 w-11 shrink-0 rounded-full bg-slate-300 transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:bg-amber-500 peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-amber-300"
+            />
+          </label>
+          <div className="grid gap-5 md:grid-cols-2">
+            <Field label="Maksimal balasan AI per chat" hint="Setelah itu chat diserahkan ke kamu dan ditandai Perlu dibalas manusia.">
+              <input
+                type="number"
+                min={1}
+                max={50}
+                className={inputClass}
+                value={form.maxAiReplies}
+                onChange={(e) => set('maxAiReplies', Number(e.target.value))}
+                disabled={!form.aiAutoReply}
+                required
+              />
+            </Field>
+            <Field
+              label="Tunggu sebelum membalas (detik)"
+              hint="AI menunggu lead selesai mengetik, lalu membalas semua pesannya sekaligus dalam satu jawaban."
+            >
+              <input
+                type="number"
+                min={5}
+                max={600}
+                className={inputClass}
+                value={form.replyDelaySec}
+                onChange={(e) => set('replyDelaySec', Number(e.target.value))}
+                disabled={!form.aiAutoReply}
+                required
+              />
+            </Field>
+          </div>
+        </Section>
+
+        <div className="flex items-center gap-4 border-t border-slate-100 pt-5">
           <button
             type="submit"
             disabled={loading}
             className="rounded-lg bg-amber-500 px-6 py-2.5 text-sm font-semibold text-white shadow hover:bg-amber-600 disabled:opacity-50"
           >
-            {loading ? 'Menyimpan...' : 'Simpan Pengaturan'}
+            {loading ? 'Menyimpan...' : 'Simpan pengaturan'}
           </button>
-          {savedMessage && (
-            <span className="text-sm font-semibold text-emerald-600">{savedMessage}</span>
+          {notice && (
+            <span role="status" className={`text-sm font-semibold ${notice.ok ? 'text-emerald-600' : 'text-red-600'}`}>
+              {notice.text}
+            </span>
           )}
         </div>
       </form>

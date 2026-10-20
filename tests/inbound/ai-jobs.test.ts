@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { addMessage, getOrCreateConversation } from '@/lib/conversations/repo'
 import { conversations, jobs, leads, messages, optOuts } from '@/lib/db/schema'
 import { processAiJobs } from '@/lib/inbound/ai-jobs'
+import { updateSettings } from '@/lib/settings/repo'
 import { testDb } from '../helpers/db'
 import { fakeWa } from '../helpers/fakes'
 import { insertLead } from '../helpers/leads'
@@ -195,5 +196,40 @@ describe('processAiJobs automated messages', () => {
     expect(wa.calls).toHaveLength(0)
     const after = db.select().from(conversations).where(eq(conversations.id, conv.id)).get()!
     expect(after).toMatchObject({ needsHuman: false, mode: 'ai' })
+  })
+})
+
+describe('processAiJobs settings', () => {
+  function chatWith(db: ReturnType<typeof testDb>, replies = 0) {
+    const lead = insertLead(db, { phoneE164: '+6281234567890' })
+    const conv = getOrCreateConversation(db, lead.id, NOW)
+    db.update(conversations).set({ lastInboundAt: NOW, aiReplyCount: replies }).where(eq(conversations.id, conv.id)).run()
+    const msg = addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body: 'Berapa harganya?' }, NOW)
+    db.insert(jobs).values({ type: 'ai_reply', payload: { conversationId: conv.id, messageId: msg.id }, status: 'pending' }).run()
+    return conv
+  }
+  const ai = { respond: async () => ({ reply: 'Rp119.000/bulan', intent: 'question' as const }) }
+
+  it('leaves replies to a person when AI auto-reply is off', async () => {
+    const db = testDb()
+    updateSettings(db, { aiAutoReply: false })
+    chatWith(db)
+    const wa = fakeWa()
+    await processAiJobs(db, wa.client, ai, LATER)
+    expect(wa.calls).toHaveLength(0)
+    expect(db.select().from(jobs).where(eq(jobs.status, 'pending')).all()).toHaveLength(0)
+  })
+
+  it('uses the configured reply limit and wait', async () => {
+    const db = testDb()
+    updateSettings(db, { maxAiReplies: 2, replyDelaySec: 60 })
+    const conv = chatWith(db, 2)
+    const wa = fakeWa()
+    await processAiJobs(db, wa.client, ai, LATER)
+    expect(db.select().from(jobs).where(eq(jobs.status, 'pending')).all()).toHaveLength(1)
+
+    await processAiJobs(db, wa.client, ai, new Date(NOW.getTime() + 61_000))
+    expect(wa.calls).toHaveLength(0)
+    expect(db.select().from(conversations).where(eq(conversations.id, conv.id)).get()!.needsHuman).toBe(true)
   })
 })

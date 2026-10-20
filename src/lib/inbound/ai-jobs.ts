@@ -14,9 +14,6 @@ import { instructionsForLead } from '@/lib/outreach/start'
 import { getSettings } from '@/lib/settings/repo'
 import type { WhatsAppClient } from '@/lib/whatsapp/client'
 
-const MAX_AI_REPLIES = 10
-/** Wait this long after the lead's last message so a burst of messages gets one reply. */
-export const REPLY_QUIET_MS = 20_000
 
 export async function processAiJobs(
   db: Db,
@@ -32,6 +29,7 @@ export async function processAiJobs(
     .all()
 
   let count = 0
+  const { aiAutoReply, maxAiReplies, replyDelaySec } = getSettings(db)
 
   for (const job of pending) {
     if (job.type !== 'ai_reply') continue
@@ -92,7 +90,7 @@ export async function processAiJobs(
       db.update(jobs).set({ status: 'done' }).where(eq(jobs.id, job.id)).run()
       continue
     }
-    if (now.getTime() - msg.createdAt.getTime() < REPLY_QUIET_MS) continue
+    if (now.getTime() - msg.createdAt.getTime() < replyDelaySec * 1000) continue
 
     // No loops with auto-replies: a message the lead already sent before is not answered again.
     const repeated = db
@@ -112,8 +110,8 @@ export async function processAiJobs(
       continue
     }
 
-    // Step 2: Check human mode or handoff
-    if (conv.mode === 'human' || conv.needsHuman) {
+    // Step 2: Check human mode, handoff, or AI replies switched off in Settings
+    if (conv.mode === 'human' || conv.needsHuman || !aiAutoReply) {
       db.update(jobs).set({ status: 'done' }).where(eq(jobs.id, job.id)).run()
       continue
     }
@@ -125,8 +123,8 @@ export async function processAiJobs(
       continue
     }
 
-    // Step 4: Safety limit (max 10 AI replies)
-    if (conv.aiReplyCount >= MAX_AI_REPLIES) {
+    // Step 4: Safety limit on AI replies per chat
+    if (conv.aiReplyCount >= maxAiReplies) {
       flagNeedsHuman(db, conv.id)
       db.update(jobs).set({ status: 'done' }).where(eq(jobs.id, job.id)).run()
       continue

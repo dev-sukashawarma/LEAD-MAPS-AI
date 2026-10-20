@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_SETTINGS,
   getSettings,
+  settingsConflict,
   settingsPatchSchema,
   updateSettings,
 } from '@/lib/settings/repo'
@@ -39,5 +40,12 @@ describe('settings', () => {
     expect(settingsPatchSchema.safeParse({ dailyCap: 0 }).success).toBe(false)
     expect(settingsPatchSchema.safeParse({ startHour: 25 }).success).toBe(false)
     expect(settingsPatchSchema.safeParse({ globalPause: true }).success).toBe(false)
+  })
+})
+describe('settingsConflict', () => {
+  it('rejects a min delay above the max and an empty sending window', () => {
+    expect(settingsConflict({ ...DEFAULT_SETTINGS })).toBeNull()
+    expect(settingsConflict({ ...DEFAULT_SETTINGS, minDelaySec: 120, maxDelaySec: 90 })).toMatch(/Jeda minimum/)
+    expect(settingsConflict({ ...DEFAULT_SETTINGS, startHour: 17, endHour: 9 })).toMatch(/Jam mulai/)
   })
 })
