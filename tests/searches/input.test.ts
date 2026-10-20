@@ -58,3 +58,35 @@ describe('parseSearchInput investor mode', () => {
     expect(parseSearchInput({ kind: 'investor', investorTypes: ['hedge'], country: 'US', maxResults: 20 }, cities).ok).toBe(false)
   })
 })
+
+describe('parseSearchInput custom investor types', () => {
+  it('adds typed investor types as extra query terms', () => {
+    expect(
+      parseSearchInput(
+        { kind: 'investor', investorTypes: ['angel'], customTypes: ['  investor properti ', 'Investor Properti', 'modal ventura syariah'], country: 'ID', maxResults: 20 },
+        cities,
+      ),
+    ).toEqual({
+      ok: true,
+      value: {
+        kind: 'investor',
+        keyword: 'Investor: Angel Investor, investor properti, modal ventura syariah',
+        keywords: ['angel investor network', 'investor properti', 'modal ventura syariah'],
+        country: 'ID',
+        city: null,
+        radiusM: null,
+        maxResults: 20,
+      },
+    })
+  })
+
+  it('accepts only custom types, but not nothing at all', () => {
+    const onlyCustom = parseSearchInput({ kind: 'investor', customTypes: ['angel syndicate'], country: 'ID', maxResults: 20 }, cities)
+    expect(onlyCustom.ok && onlyCustom.value.keywords).toEqual(['angel syndicate'])
+    expect(parseSearchInput({ kind: 'investor', investorTypes: [], customTypes: ['   '], country: 'ID', maxResults: 20 }, cities)).toEqual({
+      ok: false,
+      error: 'Pilih minimal satu jenis investor',
+    })
+    expect(parseSearchInput({ kind: 'investor', customTypes: ['x'.repeat(61)], country: 'ID', maxResults: 20 }, cities).ok).toBe(false)
+  })
+})

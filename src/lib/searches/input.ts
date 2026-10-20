@@ -33,7 +33,9 @@ const schema = z.discriminatedUnion('kind', [
   }),
   z.object({
     kind: z.literal('investor'),
-    investorTypes: z.array(z.enum(INVESTOR_TYPE_IDS)).min(1, 'Pilih minimal satu jenis investor'),
+    investorTypes: z.array(z.enum(INVESTOR_TYPE_IDS)).default([]),
+    /** Investor types typed by the user when no preset fits. */
+    customTypes: z.array(z.string().max(60, 'Jenis investor maksimal 60 karakter')).max(10).default([]),
     ...common,
   }),
 ])
@@ -55,8 +57,14 @@ export function parseSearchInput(
     return { ok: false, error: `Kota "${city}" tidak dikenal untuk ${country}` }
   }
 
+  if (data.kind === 'investor') {
+    const custom = data.customTypes.map((t) => t.trim()).filter(Boolean)
+    if (data.investorTypes.length === 0 && custom.length === 0) return { ok: false, error: 'Pilih minimal satu jenis investor' }
+  }
   const terms =
-    data.kind === 'investor' ? investorQueries(data.investorTypes) : { keyword: data.keyword, keywords: null }
+    data.kind === 'investor'
+      ? investorQueries(data.investorTypes, data.customTypes)
+      : { keyword: data.keyword, keywords: null }
   return {
     ok: true,
     value: {

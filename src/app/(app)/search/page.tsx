@@ -57,6 +57,8 @@ export default function SearchPage() {
   const [mode, setMode] = useState<Mode>('business')
   const [keyword, setKeyword] = useState('')
   const [investorTypes, setInvestorTypes] = useState<Set<InvestorTypeId>>(new Set(DEFAULT_INVESTORS))
+  const [customTypes, setCustomTypes] = useState<string[]>([])
+  const [customDraft, setCustomDraft] = useState('')
   const [country, setCountry] = useState('ID')
   const [city, setCity] = useState('')
   const [radiusKm, setRadiusKm] = useState('')
@@ -112,10 +114,18 @@ export default function SearchPage() {
     })
   }
 
+  function addCustomType() {
+    const term = customDraft.trim().replace(/\s+/g, ' ')
+    if (term && term.length <= 60 && !customTypes.some((t) => t.toLowerCase() === term.toLowerCase()) && customTypes.length < 10) {
+      setCustomTypes((prev) => [...prev, term])
+    }
+    setCustomDraft('')
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault()
     setMessage(null)
-    const target = mode === 'business' ? { keyword } : { investorTypes: [...investorTypes] }
+    const target = mode === 'business' ? { keyword } : { investorTypes: [...investorTypes], customTypes }
     const res = await fetch('/api/searches', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -221,6 +231,46 @@ export default function SearchPage() {
                   </button>
                 )
               })}
+              {customTypes.map((t) => (
+                <span
+                  key={t}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-amber-500 bg-amber-50 py-1.5 pr-2 pl-3.5 font-semibold text-amber-800"
+                >
+                  ✓ {t}
+                  <button
+                    type="button"
+                    onClick={() => setCustomTypes((prev) => prev.filter((x) => x !== t))}
+                    aria-label={`Hapus ${t}`}
+                    className="grid h-5 w-5 place-items-center rounded-full hover:bg-amber-100"
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+            <div className="flex max-w-xl gap-2">
+              <input
+                value={customDraft}
+                onChange={(e) => setCustomDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    addCustomType()
+                  }
+                }}
+                maxLength={60}
+                placeholder="Jenis lain, mis. investor properti, modal ventura syariah"
+                aria-label="Jenis investor lain"
+                className={inputClass}
+              />
+              <button
+                type="button"
+                onClick={addCustomType}
+                disabled={!customDraft.trim()}
+                className="shrink-0 rounded-xl border border-amber-500 px-4 text-sm font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50"
+              >
+                Tambah
+              </button>
             </div>
             <p className="text-xs text-slate-500">
               Tiap jenis dicari di setiap kota, jadi lebih banyak jenis = lebih banyak request ke Google. Bank, ATM, dan asuransi
@@ -291,7 +341,7 @@ export default function SearchPage() {
         <div className="flex flex-wrap items-center gap-4">
           <button
             type="submit"
-            disabled={running || (mode === 'investor' && investorTypes.size === 0)}
+            disabled={running || (mode === 'investor' && investorTypes.size === 0 && customTypes.length === 0)}
             className="rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-amber-600 disabled:opacity-50"
           >
             {running ? 'Mencari...' : mode === 'business' ? 'Cari lead' : 'Cari investor'}

@@ -29,10 +29,19 @@ export const INVESTOR_EXCLUDED_TYPES = [
   'car_dealer',
 ]
 
-export function investorQueries(ids: readonly InvestorTypeId[]): { keyword: string; keywords: string[] } {
+export function investorQueries(
+  ids: readonly InvestorTypeId[],
+  custom: readonly string[] = [],
+): { keyword: string; keywords: string[] } {
   const chosen = INVESTOR_TYPES.filter((t) => ids.includes(t.id))
+  // Typed types are searched as written; duplicates (any case) are dropped.
+  const typed: string[] = []
+  for (const raw of custom) {
+    const term = raw.trim().replace(/\s+/g, ' ')
+    if (term && !typed.some((t) => t.toLowerCase() === term.toLowerCase())) typed.push(term)
+  }
   return {
-    keyword: `Investor: ${chosen.map((t) => t.label).join(', ')}`,
-    keywords: chosen.map((t) => t.query),
+    keyword: `Investor: ${[...chosen.map((t) => t.label), ...typed].join(', ')}`,
+    keywords: [...chosen.map((t) => t.query), ...typed],
   }
 }
