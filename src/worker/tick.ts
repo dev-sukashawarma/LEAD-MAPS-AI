@@ -8,6 +8,8 @@ import { processLeadDetails } from '@/lib/places/details'
 import type { City, PlacesClient } from '@/lib/places/types'
 import { processOutbox } from '@/lib/queue/outbox'
 import { claimNextSearch, runSearchJob } from '@/lib/searches/run'
+import type { TelegramClient } from '@/lib/telegram/client'
+import { forwardToTelegram, processTelegramUpdates } from '@/lib/telegram/monitor'
 import type { WhatsAppClient } from '@/lib/whatsapp/client'
 
 export type WorkerContext = {
@@ -18,6 +20,10 @@ export type WorkerContext = {
   ai?: AiResponder
   /** When set, look up emails/LinkedIn from lead websites. */
   enrich?: EnrichDeps
+  /** When set, mirror chats to the paired Telegram chat. */
+  telegram?: TelegramClient
+  /** Public address of the web app, for links in Telegram alerts. */
+  appUrl?: string
   now?: () => Date
 }
 
@@ -33,6 +39,16 @@ export async function tick(ctx: WorkerContext): Promise<void> {
   if (ctx.wa) {
     await processManualReplies(ctx.db, ctx.wa)
     await processOutbox(ctx.db, ctx.wa, now, ctx.ai)
+  }
+
+  // Telegram monitoring is best effort: a Telegram outage must not stop sending or replies.
+  if (ctx.telegram) {
+    try {
+      await processTelegramUpdates(ctx.db, ctx.telegram)
+      await forwardToTelegram(ctx.db, ctx.telegram, ctx.appUrl)
+    } catch (err) {
+      console.error('Telegram monitoring failed:', err)
+    }
   }
 
   // 3. Look up emails/LinkedIn for a few saved leads

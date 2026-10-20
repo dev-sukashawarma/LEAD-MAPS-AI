@@ -1,6 +1,13 @@
 export const OPT_OUT_CONFIRMATION =
   'You have been unsubscribed and will not receive further messages.'
 
+const OPT_OUT_CONFIRMATION_ID = 'Baik, kami tidak akan menghubungi nomor ini lagi. Mohon maaf atas gangguannya.'
+
+/** Confirmation for a keyword opt-out, in Indonesian for Indonesian leads and English otherwise. */
+export function optOutConfirmation(country: string): string {
+  return country === 'ID' ? OPT_OUT_CONFIRMATION_ID : OPT_OUT_CONFIRMATION
+}
+
 const EXACT_KEYWORDS = new Set([
   'stop',
   'unsubscribe',

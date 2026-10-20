@@ -5,6 +5,7 @@ import { loadCities } from '@/lib/places/cities'
 import { createPlacesClient } from '@/lib/places/client'
 import { getAiResponder, getWhatsAppClient } from '@/lib/services'
 import { updateSettings } from '@/lib/settings/repo'
+import { createTelegramClient } from '@/lib/telegram/client'
 import { LinkedWhatsApp } from '@/worker/linked-whatsapp'
 import { tick, type WorkerContext } from '@/worker/tick'
 
@@ -24,6 +25,8 @@ async function main() {
     wa: cloudWa,
     ai: getAiResponder(),
     enrich: defaultEnrichDeps,
+    telegram: process.env.TELEGRAM_BOT_TOKEN ? createTelegramClient(process.env.TELEGRAM_BOT_TOKEN) : undefined,
+    appUrl: process.env.APP_URL || undefined,
   }
 
   // WhatsApp account linked by QR from the Inbox; preferred over the Cloud API when connected.
@@ -47,6 +50,7 @@ async function main() {
 
   console.log('LeadMap-AI worker started')
   if (hasCloudWa) console.log('WhatsApp Cloud API configured')
+  if (ctx.telegram) console.log('Telegram monitoring configured')
   while (!stopping) {
     try {
       await linked.handleCommands()

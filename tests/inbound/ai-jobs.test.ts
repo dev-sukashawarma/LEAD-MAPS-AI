@@ -251,7 +251,7 @@ describe('processAiJobs handoff and prospect profile', () => {
     }
     const wa = fakeWa()
     await processAiJobs(db, wa.client, ai, LATER)
-    expect(seen).toEqual({ category: 'Restoran Jepang', city: 'Jakarta', rating: 4.6, ratingCount: 330, about: 'Restoran shabu-shabu.' })
+    expect(seen).toEqual({ kind: 'business', category: 'Restoran Jepang', city: 'Jakarta', rating: 4.6, ratingCount: 330, about: 'Restoran shabu-shabu.' })
     expect(wa.calls).toEqual([{ kind: 'text', to: '+6281111111111', body: 'Untuk 12 cabang saya cek dulu ke tim ya Kak.' }])
     expect(db.select().from(conversations).where(eq(conversations.id, conv.id)).get()!.needsHuman).toBe(true)
   })

@@ -1,5 +1,5 @@
 import { and, asc, eq, gt, lt, sql } from 'drizzle-orm'
-import { isOptOut, OPT_OUT_CONFIRMATION } from '@/lib/ai/optout'
+import { isOptOut, optOutConfirmation } from '@/lib/ai/optout'
 import type { AiResponder } from '@/lib/ai/responder'
 import { addMessage, flagNeedsHuman, isWithinReplyWindow, usesLinkedWhatsApp } from '@/lib/conversations/repo'
 import type { Db } from '@/lib/db/client'
@@ -61,12 +61,13 @@ export async function processAiJobs(
         .run()
 
       try {
-        await wa.sendText(lead.phoneE164, OPT_OUT_CONFIRMATION)
+        const confirmation = optOutConfirmation(lead.country)
+        await wa.sendText(lead.phoneE164, confirmation)
         addMessage(db, {
           conversationId: conv.id,
           direction: 'out',
           author: 'ai',
-          body: OPT_OUT_CONFIRMATION,
+          body: confirmation,
           status: 'sent',
         }, now)
       } catch (err) {
@@ -147,7 +148,7 @@ export async function processAiJobs(
 
       const decision = await ai.respond({
         leadName: lead.name,
-        lead: { category: lead.category, city: lead.city, rating: lead.rating, ratingCount: lead.ratingCount, about: lead.about },
+        lead: { kind: lead.kind, category: lead.category, city: lead.city, rating: lead.rating, ratingCount: lead.ratingCount, about: lead.about },
         productInfo,
         instructions: instructionsForLead(db, lead.id, aiInstructions),
         messages: history,
@@ -164,12 +165,14 @@ export async function processAiJobs(
           .where(eq(leads.id, lead.id))
           .run()
 
-        await wa.sendText(lead.phoneE164, OPT_OUT_CONFIRMATION)
+        // The AI writes the goodbye in the lead's own language; fall back to a fixed one.
+        const confirmation = decision.reply.trim() || optOutConfirmation(lead.country)
+        await wa.sendText(lead.phoneE164, confirmation)
         addMessage(db, {
           conversationId: conv.id,
           direction: 'out',
           author: 'ai',
-          body: OPT_OUT_CONFIRMATION,
+          body: confirmation,
           status: 'sent',
         }, now)
       } else if (decision.intent === 'auto_reply') {

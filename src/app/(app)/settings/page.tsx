@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Select } from '@/components/select'
+import { TelegramCard } from './telegram-card'
 
 type Settings = {
   dailyCap: number
@@ -273,6 +274,15 @@ export default function SettingsPage() {
           )}
         </div>
       </form>
+
+      <div className="border-t border-slate-200 pt-6">
+        <Section
+          title="Pemantauan Telegram"
+          description="Setiap pesan antara AI dan lead dikirim juga ke Telegram-mu, termasuk tanda bila chat perlu dibalas manusia."
+        >
+          <TelegramCard />
+        </Section>
+      </div>
     </div>
   )
 }

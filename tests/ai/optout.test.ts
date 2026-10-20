@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isOptOut, OPT_OUT_CONFIRMATION } from '@/lib/ai/optout'
+import { isOptOut, OPT_OUT_CONFIRMATION, optOutConfirmation } from '@/lib/ai/optout'
 
 describe('opt-out detection', () => {
   it('detects English and Indonesian opt-out keywords', () => {
@@ -20,5 +20,11 @@ describe('opt-out detection', () => {
 
   it('provides a confirmation text', () => {
     expect(OPT_OUT_CONFIRMATION).toBeTruthy()
+  })
+})
+describe('optOutConfirmation', () => {
+  it('answers Indonesian leads in Indonesian and others in English', () => {
+    expect(optOutConfirmation('ID')).toMatch(/tidak akan menghubungi/)
+    expect(optOutConfirmation('AE')).toMatch(/unsubscribed/)
   })
 })

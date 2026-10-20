@@ -27,6 +27,16 @@ export type Settings = {
   waLinkError: string | null
   /** Request from the web app for the worker: connect or log out the linked device. */
   waLinkCommand: 'connect' | 'logout' | null
+  /** Telegram chat that receives conversation monitoring, paired with telegramLinkCode. */
+  telegramChatId: number | null
+  telegramChatName: string | null
+  /** One-time code the owner sends to the bot to pair their chat; null when not pairing. */
+  telegramLinkCode: string | null
+  telegramBotUsername: string | null
+  /** Next Telegram update to read, so each bot message is handled once. */
+  telegramUpdateOffset: number
+  /** Last message id forwarded to Telegram; null until a chat is paired. */
+  telegramCursor: number | null
 }
 
 export type WaLinkStatus = 'disconnected' | 'connecting' | 'qr' | 'connected'
@@ -51,6 +61,12 @@ export const DEFAULT_SETTINGS: Settings = {
   waLinkPhone: null,
   waLinkError: null,
   waLinkCommand: null,
+  telegramChatId: null,
+  telegramChatName: null,
+  telegramLinkCode: null,
+  telegramBotUsername: null,
+  telegramUpdateOffset: 0,
+  telegramCursor: null,
 }
 
 export const settingsPatchSchema = z
