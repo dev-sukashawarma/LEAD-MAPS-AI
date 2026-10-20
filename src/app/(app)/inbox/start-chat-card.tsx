@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Select } from '@/components/select'
 
 type Candidate = {
   id: number
@@ -234,24 +235,36 @@ export function StartChatCard() {
       <div className="grid gap-5 lg:grid-cols-2">
         <div className="space-y-3">
           <h3 className="text-sm font-semibold">1. Pilih lead</h3>
-          <div className="flex flex-wrap items-center gap-2">
-            {(['all', 'business', 'investor'] as const).map((k) => (
-              <button
-                key={k}
-                onClick={() => setKind(k)}
-                aria-pressed={kind === k}
-                className={`rounded-full px-3 py-1 text-xs font-medium ${kind === k ? 'bg-amber-500 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
-              >
-                {k === 'all' ? 'Semua' : k === 'business' ? 'Bisnis' : 'Investor'}
-              </button>
-            ))}
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Cari nama, kota, kategori..."
-              aria-label="Cari lead"
-              className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-paper px-3 py-1.5 text-sm outline-none focus:border-amber-400 focus:ring-4 focus:ring-amber-100"
+          <div className="grid gap-2 sm:grid-cols-[11rem_minmax(0,1fr)]">
+            <Select
+              ariaLabel="Jenis lead"
+              value={kind}
+              onChange={(value) => setKind(value as KindFilter)}
+              options={[
+                { value: 'all', label: 'Semua lead' },
+                { value: 'business', label: 'Bisnis' },
+                { value: 'investor', label: 'Investor' },
+              ]}
             />
+            <div className="relative">
+              <svg
+                viewBox="0 0 20 20"
+                width={16}
+                height={16}
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-slate-500"
+              >
+                <circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" strokeWidth={1.8} />
+                <path d="m13.5 13.5 3 3" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" />
+              </svg>
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Cari nama, kota, kategori..."
+                aria-label="Cari lead"
+                className="w-full rounded-xl border border-slate-200 bg-paper py-2.5 pr-3.5 pl-10 text-sm outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-amber-400 focus:ring-4 focus:ring-amber-100"
+              />
+            </div>
           </div>
           <div className="flex items-center justify-between text-xs text-slate-500">
             <span>
