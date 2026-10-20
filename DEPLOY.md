@@ -1,43 +1,45 @@
 # Deploy ke Coolify
 
-Satu repo, satu salinan Coolify per perusahaan. Tiap salinan punya volume sendiri
+Satu repo, satu resource Coolify per perusahaan. Tiap resource punya volume sendiri
 (database + sesi WhatsApp), login sendiri, nomor WA sendiri dan bot Telegram sendiri.
 
-| Salinan | Domain | `WEB_PORT` |
+| Resource | Domain | Port di server |
 |---|---|---|
-| LeadMap AI | leadmapsai.akbaralatas.com | 3100 |
+| Lead Maps AI | leadmapsai.akbaralatas.com | 3100 |
 | Buyer Haraka | buyerharaka.akbaralatas.com | 3101 |
 
-## 1. Buat resource di Coolify
+Port 80/443 di server ini dipegang Caddy (bukan proxy Coolify), jadi domain dipasang di Caddy,
+dan Coolify cukup membuka aplikasi di `127.0.0.1:<port>`.
 
-1. **+ New → Private Repository (GitHub App)** atau **Deploy Key**, pilih repo ini, branch `main`.
-2. **Build Pack: Docker Compose**, file `docker-compose.yaml`.
-3. Kosongkan kolom *Domains* untuk service `web`: aplikasi memakai host network dan dibuka lewat
-   Caddy server (langkah 3), sama seperti aplikasi lain di VPS ini.
-4. Isi **Environment Variables**:
+## 1. Resource di Coolify (build pack Dockerfile)
+
+1. **+ New → Private Repository (with GitHub App)**, app `dev-sukashawarma`, repo `LEAD-MAPS-AI`,
+   branch `main`.
+2. **Build strategy: Dockerfile**, base directory `/`, Dockerfile `/Dockerfile`.
+   Satu container menjalankan web app dan worker sekaligus (`scripts/start.mjs`).
+3. **Domains:** kosongkan.
+4. **Networking → Port mappings:** `127.0.0.1:3100:3000` (Buyer Haraka: `127.0.0.1:3101:3000`).
+5. **Persistent Storage → + Add → Volume:** destination path `/app/storage`.
+   Database dan sesi WhatsApp tersimpan di sini; tanpa volume, data hilang tiap redeploy.
+6. **Environment Variables:**
 
 | Nama | Isi |
 |---|---|
-| `WEB_PORT` | 3100 / 3101 (lihat tabel di atas, harus beda per salinan) |
 | `APP_URL` | `https://<domain>` |
-| `APP_USERNAME`, `APP_PASSWORD` | login aplikasi |
-| `AUTH_SECRET` | string acak panjang, mis. hasil `openssl rand -hex 32` |
+| `APP_USERNAME`, `APP_PASSWORD` | login aplikasi (beda per resource) |
+| `AUTH_SECRET` | `openssl rand -hex 32` (beda per resource) |
 | `GOOGLE_PLACES_API_KEY` | kunci Google Places |
+| `AI_BASE_URL` | `https://router-okx.akbaralatas.com/v1` |
 | `AI_API_KEY` | kunci 9Router |
-| `AI_BASE_URL` | opsional, bawaan `http://127.0.0.1:20129/v1` |
-| `AI_MODEL` | opsional, bawaan `SUKA-LEAD-MAPS-AI` |
-| `TELEGRAM_BOT_TOKEN` | opsional, token bot Telegram (beda per salinan) |
+| `AI_MODEL` | `SUKA-LEAD-MAPS-AI` |
+| `TELEGRAM_BOT_TOKEN` | opsional; bot sendiri per resource, jangan dipakai berdua |
 
-5. **Deploy**. Tunggu `web` berstatus *healthy*.
+7. **Deploy**. Healthcheck memakai `/api/health`.
 
-## 2. DNS
+## 2. DNS dan Caddy
 
-Buat A record domain ke IP VPS `31.97.67.66`.
-
-## 3. Caddy di server
-
-Tambahkan blok ini di `/etc/caddy/Caddyfile` (ganti domain dan port), lalu
-`caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy`:
+A record domain ke `31.97.67.66`, lalu tambahkan blok ini di `/etc/caddy/Caddyfile`
+(ganti domain dan port) dan `caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy`:
 
 ```
 buyerharaka.akbaralatas.com {
@@ -54,27 +56,33 @@ buyerharaka.akbaralatas.com {
 }
 ```
 
-## 4. Hubungkan WhatsApp dan Telegram
+## 3. Hubungkan WhatsApp dan Telegram
 
-Login ke aplikasi, lalu **Inbox → Hubungkan WhatsApp** (scan QR dengan nomor perusahaan itu) dan
+Login, lalu **Inbox → Hubungkan WhatsApp** (scan QR dengan nomor perusahaan itu) dan
 **Pengaturan → Pemantauan Telegram → Hubungkan Telegram**.
 
-## Memulihkan data lama (hanya LeadMap AI)
+## Memulihkan data lama (Lead Maps AI)
 
-Backup lama ada di `/root/leadmap-ai-backup-20261020-1628.tar.gz` (database + sesi WA).
-Setelah deploy pertama, **Stop** resource di Coolify, lalu di server:
+Backup ada di `/root/leadmap-ai-backup-20261020-1628.tar.gz` (database + sesi WA).
+**Stop** resource di Coolify, lalu di server (`<uuid>` = UUID resource di Coolify):
 
 ```bash
-V=$(docker volume ls -q | grep '<uuid-resource>.*storage')
+V=$(docker volume ls -q | grep '<uuid>')
 T=$(mktemp -d) && tar -xzf /root/leadmap-ai-backup-20261020-1628.tar.gz -C "$T" data/leadmap.db data/wa-session
 docker run --rm -v "$V":/s -v "$T/data":/b alpine sh -c 'cp -a /b/leadmap.db /b/wa-session /s/ && chown -R 1000:1000 /s'
 rm -rf "$T"
 ```
 
-Lalu **Start** lagi. Isi `.env.local` lama juga ada di backup itu bila perlu menyalin nilainya ke Coolify.
+Lalu **Start** lagi.
+
+## Alternatif: Docker Compose
+
+`docker-compose.yaml` menjalankan web dan worker sebagai dua service dengan host network
+(`WEB_PORT` menentukan port, 9Router lewat `127.0.0.1:20129`). Pakai ini hanya bila build pack
+Docker Compose di Coolify berjalan baik untukmu.
 
 ## Catatan
 
-- Jalankan **satu** salinan tiap service. Worker memegang sesi WhatsApp; dua worker pada sesi yang
-  sama akan saling memutus.
-- Update: push ke `main` lalu **Redeploy** tiap resource. Migrasi database berjalan otomatis saat start.
+- Satu container per resource saja: worker memegang sesi WhatsApp, dua worker pada sesi yang sama
+  akan saling memutus.
+- Update: push ke `main`, lalu **Redeploy**. Migrasi database berjalan otomatis saat start.
