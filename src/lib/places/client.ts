@@ -1,6 +1,8 @@
-import type { PlacesClient, TextSearchRequest, TextSearchResponse } from './types'
+import type { PlaceDetails, PlacesClient, TextSearchRequest, TextSearchResponse } from './types'
 
 const ENDPOINT = 'https://places.googleapis.com/v1/places:searchText'
+const DETAILS_ENDPOINT = 'https://places.googleapis.com/v1/places'
+const DETAILS_FIELD_MASK = 'rating,userRatingCount,editorialSummary'
 
 export const PLACES_FIELD_MASK = [
   'places.id',
@@ -65,6 +67,14 @@ export function createPlacesClient({
         }
         await sleep(retryDelaysMs[attempt])
       }
+    },
+
+    async placeDetails(placeId: string): Promise<PlaceDetails> {
+      const res = await fetchImpl(`${DETAILS_ENDPOINT}/${encodeURIComponent(placeId)}?languageCode=id`, {
+        headers: { 'X-Goog-Api-Key': apiKey, 'X-Goog-FieldMask': DETAILS_FIELD_MASK },
+      })
+      if (!res.ok) throw new PlacesApiError(res.status, await res.text())
+      return (await res.json()) as PlaceDetails
     },
   }
 }

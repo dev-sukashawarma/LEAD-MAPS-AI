@@ -31,8 +31,12 @@ export type TextSearchRequest = {
 
 export type TextSearchResponse = { places?: PlaceResult[]; nextPageToken?: string }
 
+export type PlaceDetails = Pick<PlaceResult, 'rating' | 'userRatingCount' | 'editorialSummary'>
+
 export interface PlacesClient {
   textSearch(req: TextSearchRequest): Promise<TextSearchResponse>
+  /** Rating and description of one place, for leads saved before searches returned them. */
+  placeDetails?(placeId: string): Promise<PlaceDetails>
 }
 
 export type NormalizedPlace = {

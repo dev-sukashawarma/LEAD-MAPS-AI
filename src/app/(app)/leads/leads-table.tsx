@@ -9,6 +9,9 @@ const WA_LABELS: Record<string, string> = {
   no_phone: 'Tanpa nomor',
 }
 
+const decimal = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+const integer = new Intl.NumberFormat('id-ID')
+
 function hostOf(url: string): string {
   try {
     return new URL(url).hostname.replace(/^www\./, '')
@@ -27,6 +30,7 @@ export function LeadsTable({ leads }: { leads: Lead[] }) {
               <th className="px-3 py-2.5 font-medium">Bisnis</th>
               <th className="px-3 py-2.5 font-medium">Jenis</th>
               <th className="px-3 py-2.5 font-medium">Kota</th>
+              <th className="px-3 py-2.5 font-medium">Rating</th>
               <th className="px-3 py-2.5 font-medium">Telepon</th>
               <th className="px-3 py-2.5 font-medium">Email</th>
               <th className="px-3 py-2.5 font-medium">LinkedIn</th>
@@ -67,6 +71,18 @@ export function LeadsTable({ leads }: { leads: Lead[] }) {
                     </span>
                   </td>
                   <td className="px-3 py-3">{l.city ?? '-'}</td>
+                  <td className="px-3 py-3 whitespace-nowrap">
+                    {l.rating != null ? (
+                      <>
+                        <span className="text-amber-500">★</span> {decimal.format(l.rating)}
+                        <span className="text-xs text-slate-500"> ({integer.format(l.ratingCount ?? 0)})</span>
+                      </>
+                    ) : l.detailsStatus === 'pending' ? (
+                      <span className="text-xs text-slate-400 italic">sedang dicari...</span>
+                    ) : (
+                      <span className="text-slate-400">-</span>
+                    )}
+                  </td>
                   <td className="px-3 py-3 whitespace-nowrap">{l.phoneE164 ?? '-'}</td>
                   <td className="px-3 py-3">
                     {l.email ? (

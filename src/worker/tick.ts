@@ -3,6 +3,7 @@ import { processEnrichment } from '@/lib/enrich/run'
 import type { EnrichDeps } from '@/lib/enrich/website'
 import type { Db } from '@/lib/db/client'
 import { processAiJobs } from '@/lib/inbound/ai-jobs'
+import { processLeadDetails } from '@/lib/places/details'
 import type { City, PlacesClient } from '@/lib/places/types'
 import { processOutbox } from '@/lib/queue/outbox'
 import { claimNextSearch, runSearchJob } from '@/lib/searches/run'
@@ -37,7 +38,10 @@ export async function tick(ctx: WorkerContext): Promise<void> {
     await processEnrichment(ctx.db, ctx.enrich)
   }
 
-  // 4. Process search jobs
+  // 4. Fill in ratings for leads saved before searches returned them
+  await processLeadDetails(ctx.db, ctx.places)
+
+  // 5. Process search jobs
   const searchId = claimNextSearch(ctx.db)
   if (searchId !== null) {
     await runSearchJob(ctx.db, searchId, ctx)

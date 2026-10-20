@@ -43,6 +43,13 @@
       "when": 1792466245923,
       "tag": "0005_reset_lead_about",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1792468159174,
+      "tag": "0006_lead_details",
+      "breakpoints": true
     }
   ]
 }

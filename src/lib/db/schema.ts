@@ -7,6 +7,7 @@ const createdAt = () =>
 
 export const LEAD_KINDS = ['business', 'investor'] as const
 export const ENRICH_STATUSES = ['none', 'pending', 'done', 'failed'] as const
+export const DETAILS_STATUSES = ['pending', 'done', 'failed'] as const
 
 export const searches = sqliteTable('searches', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -85,6 +86,8 @@ export const leads = sqliteTable('leads', {
   /** Short AI-written 'Tentang' text shown in the Inbox, cached once generated. */
   about: text('about'),
   enrichStatus: text('enrich_status', { enum: ENRICH_STATUSES }).notNull().default('none'),
+  /** Rating/summary lookup for leads saved before searches returned them. */
+  detailsStatus: text('details_status', { enum: DETAILS_STATUSES }).notNull().default('done'),
   waStatus: text('wa_status', { enum: WA_STATUSES }).notNull().default('new'),
   intent: text('intent'),
   status: text('status', { enum: ['active', 'opted_out'] }).notNull().default('active'),
