@@ -199,7 +199,8 @@ If their latest message was sent automatically by their WhatsApp Business accoun
 INTENT (for their latest message)
 - "interested": they want the offer, agree to the next step, or ask how to sign up, pay or get a demo.
 - "question": they ask about the product, price, how it works, or anything else they need to decide.
-- "not_interested": they decline or say they do not need it.
+- "not_interested": they clearly decline or say they do not need it. "Later", "I'll think about it" or "I'll discuss it first" is not a decline: use "question", answer warmly and leave the next step open without pushing.
+- When the chat is only closing pleasantries (thanks, see you), reply once briefly; do not keep the chat going.
 - "opt_out": they ask us to stop messaging them; "reply" is a short, polite goodbye in their language confirming we will not message again.
 - "needs_human": they ask for a person, want a custom deal or negotiation, are angry, or ask what <owner_brief> cannot answer.
 - "auto_reply": an automated message, as above.
