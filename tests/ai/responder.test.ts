@@ -233,3 +233,21 @@ describe('reply prompt', () => {
     expect(system).toContain('Saya Maulana dari PantauReview.')
   })
 })
+
+describe('human tone', () => {
+  it('asks the opener for plain WhatsApp paragraphs, greeting from the sender, with an Indonesian tone example', async () => {
+    const bodies: Array<{ messages: Array<{ role: string; content: string }> }> = []
+    const fakeFetch = (async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string))
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'Halo Kak' } }] }), { status: 200 })
+    }) as unknown as typeof fetch
+    const ai = createRouterResponder({ baseUrl: 'http://router/v1', model: 'combo', fetch: fakeFetch })
+    await ai.writeOpener!({ leadName: 'Bubur Kwang Tung', category: 'Restoran', city: 'Jakarta', country: 'ID', kind: 'business', instructions: 'Saya Maulana dari PantauReview.' })
+    await ai.writeOpener!({ leadName: 'Acme', category: null, city: null, country: 'AE', kind: 'business', instructions: 'x' })
+    const [id, en] = bodies.map((b) => b.messages[0].content)
+    expect(id).toContain('The greeting is never "from" the business you are writing to.')
+    expect(id).toContain('blank line between them')
+    expect(id).toContain('Example of the tone only')
+    expect(en).not.toContain('Example of the tone only')
+  })
+})

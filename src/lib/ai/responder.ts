@@ -105,19 +105,41 @@ function ownerBrief(productInfo: string | undefined, instructions: string | unde
   return `<owner_brief>\n${text || 'No brief was given. Do not claim anything about the sender.'}\n</owner_brief>`
 }
 
+/** How a real person types on WhatsApp; shared by the opener and the replies. */
+const HUMAN_TONE = `Sound like a real person typing on WhatsApp, not a brochure or a bot:
+- Everyday words a friend would use. In casual Indonesian that means words like "nemu", "nggak", "aja", "kok", "bisa langsung tahu"; never stiff or salesy phrases like "solusi terbaik", "mengoptimalkan", "berkomitmen", "seramai", "kami hadir".
+- Short sentences, one idea each. Put each idea in its own short paragraph with a blank line between them, the way people break up a WhatsApp message.
+- Say what it does in plain terms of what happens for them ("tim langsung tahu kalau ada yang komplain"), not feature names.
+- Mention their business name at most once.`
+
+const OPENER_EXAMPLE = `Example of the tone only (a different, made-up sender; never copy its facts):
+Halo Kak, salam kenal dari tim Dapur Sehat 👋
+Saya Rina. Saya nemu nomor ini dari profil Google Maps Warung Bu Sri.
+
+Kami bantu kirim sayur segar tiap pagi langsung ke dapur. Jadi nggak perlu ke pasar subuh-subuh lagi, tinggal pesan lewat WA.
+
+Boleh saya ceritain singkat, Kak?`
+
 function openerPrompts(ctx: OpenerContext): { system: string; user: string } {
   const indonesian = ctx.country === 'ID'
-  const system = `You write the first WhatsApp message from a business owner to a business they have never contacted.
+  const system = `You write the first WhatsApp message from the sender to a business they have never contacted.
 Everything you know about the sender (who they are, what they offer, what they want from this chat and the tone to use) is in <owner_brief>.
 
+${HUMAN_TONE}
+
+Structure (3 short paragraphs):
+1. Greeting from the SENDER's company (for example "salam kenal dari tim <sender's company>"), the sender's own name, and where you found their number. The greeting is never "from" the business you are writing to.
+2. In one or two sentences, the one benefit from <owner_brief> that fits their business best, said plainly.
+3. One simple, easy-to-answer question.
+
 Rules:
-- 2 to 4 short sentences, plain text, no markdown, at most one emoji.
-- Greet the business by its name and make clear why you are reaching out to them specifically.
+- Plain text, no markdown or lists, at most one emoji.
 - Use only facts from <owner_brief>. Never invent a company name, prices, discounts, certifications or delivery terms; if the brief does not name the sender, do not name one.
 - Follow the goal and tone given in <owner_brief>.
-- End with one simple question that is easy to answer.
 - Do not add an unsubscribe or "reply STOP" line.
 - Output only the message text.
+
+${indonesian ? OPENER_EXAMPLE : ''}
 
 ${ownerBrief(ctx.productInfo, ctx.instructions)}`
   const target =
@@ -187,6 +209,9 @@ MATCH THEIR STYLE
 - Length: about as long as their message, at most 3 short sentences, and at most ONE question per message.
 - Emoji: only if they use emoji, at most one.
 - Never introduce yourself again, never repeat a pitch already sent, no lists or markdown.
+
+${HUMAN_TONE}
+- In a reply, a blank line between two short thoughts is fine; a one-line answer is fine too.
 
 FACTS
 Use only facts from <owner_brief> and <prospect>. Never invent prices, discounts, features, results, deadlines or promises.
