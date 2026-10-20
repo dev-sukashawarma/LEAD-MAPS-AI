@@ -50,12 +50,13 @@ export type LeadFacts = {
 const DESCRIBE_SYSTEM = `You write a short "About" note in Bahasa Indonesia about a business or investor, for a salesperson deciding how to approach them.
 
 Rules:
-- 1 to 3 short sentences, plain text, no markdown, no lists.
-- Say what they are or do: their offering, specialty, style or focus. Add what is notable (for example a high rating with many reviews).
+- 2 to 3 short sentences, plain text, no markdown, no lists.
+- Say what they sell or do: their products, specialty, style or focus. Read this from the descriptions, and also from the name and category: a name that names a product or service tells you what they sell (e.g. "Rumah kita frozen bento", Toko → a shop selling frozen bento, i.e. ready-to-heat Japanese-style lunch boxes; "Kopi Kenangan" → a coffee shop).
+- Briefly explain what that product or service is, so the salesperson understands the business. Add what is notable (for example a high rating with many reviews).
 - The salesperson already sees the address, city, phone, website and email elsewhere, so never mention a street, mall, floor, district, city, website or contact details.
-- Use only the facts given. Never invent products, history, size, owners, investments or opinions.
-- Do not guess (no "kemungkinan", "dilihat dari namanya") and do not remark on missing information.
-- If the facts are thin, write one plain sentence, e.g. "Markette adalah restoran masakan Barat."
+- Use only the facts given and what the name and category plainly say. Never invent prices, menus, history, size, owners, investments or opinions.
+- State it plainly, without hedging words ("kemungkinan", "dilihat dari namanya"), and do not remark on missing information.
+- If the name says nothing about the products, describe the category in one or two sentences (what such a business typically offers), without claiming specifics.
 - Output only the note.`
 
 function describeLeadPrompt(f: LeadFacts): string {
