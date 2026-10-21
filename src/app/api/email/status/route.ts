@@ -1,19 +1,23 @@
 import { NextResponse } from 'next/server'
 import { getDb } from '@/lib/db/client'
-import { emailConfigFromEnv } from '@/lib/email/config'
+import { resolveEmailConfig } from '@/lib/email/config'
 import { getEmailQueueStatus } from '@/lib/email/repo'
 import { getSettings } from '@/lib/settings/repo'
 
-/** Mailbox setup, queue and last inbox check for the Email AI page. Never returns passwords. */
+/** Mailbox, queue and last inbox check for the Email AI page. Never returns passwords. */
 export function GET() {
   const db = getDb()
-  const config = emailConfigFromEnv()
+  const config = resolveEmailConfig(db)
   const s = getSettings(db)
   return NextResponse.json({
     ...getEmailQueueStatus(db),
     configured: Boolean(config),
+    /** Connected from the page (can be disconnected there) or set in the server environment. */
+    source: s.emailAccount ? 'app' : config ? 'env' : null,
     from: config?.from ?? null,
     fromName: config?.fromName ?? null,
+    smtpHost: config?.smtp.host ?? null,
+    imapHost: config?.imap.host ?? null,
     lastCheckAt: s.emailLastCheckAt,
     lastError: s.emailLastError,
   })

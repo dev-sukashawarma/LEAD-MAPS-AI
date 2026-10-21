@@ -48,9 +48,24 @@ export type Settings = {
   /** IMAP position: replies are read from the message after this UID in this mailbox version. */
   emailImapUid: number | null
   emailImapUidValidity: string | null
+  /** Mailbox connected from the Email AI page; the password is encrypted. */
+  emailAccount: StoredEmailAccount | null
   /** Written by the worker for the Email AI page. */
   emailLastCheckAt: number | null
   emailLastError: string | null
+}
+
+export type StoredEmailAccount = {
+  address: string
+  fromName: string | null
+  smtpHost: string
+  smtpPort: number
+  imapHost: string
+  imapPort: number
+  /** Login name; usually the address itself. */
+  user: string
+  /** encryptSecret() output, never the plain password. */
+  passwordEnc: string
 }
 
 export type WaLinkStatus = 'disconnected' | 'connecting' | 'qr' | 'connected'
@@ -88,6 +103,7 @@ export const DEFAULT_SETTINGS: Settings = {
   emailMaxDelaySec: 180,
   emailPaused: false,
   emailNextAllowedAt: null,
+  emailAccount: null,
   emailImapUid: null,
   emailImapUidValidity: null,
   emailLastCheckAt: null,

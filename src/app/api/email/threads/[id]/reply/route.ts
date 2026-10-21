@@ -12,7 +12,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Email tidak valid' }, { status: 400 })
   }
-  const result = await sendManualEmailReply(getDb(), getEmailSender(), Number(id), parsed.data.body)
+  const db = getDb()
+  const result = await sendManualEmailReply(db, getEmailSender(db), Number(id), parsed.data.body)
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 })
   return NextResponse.json(result)
 }

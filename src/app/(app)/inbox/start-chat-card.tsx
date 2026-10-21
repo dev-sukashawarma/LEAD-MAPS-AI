@@ -56,7 +56,7 @@ const CHANNELS = {
     preview: '/api/email/preview',
     title: 'Mulai email AI',
     opener: 'email pembuka',
-    notReady: 'Pasang akun email dulu (lihat panel di atas).',
+    notReady: 'Hubungkan email dulu (panel di atas).',
     noCandidates: 'Belum ada lead dengan alamat email yang siap. Email diambil otomatis dari website lead.',
     queued: (n: number) => `${n} lead masuk antrian. AI mengirim email pembuka satu per satu; email muncul di bawah begitu terkirim.`,
   },

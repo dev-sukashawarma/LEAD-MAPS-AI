@@ -5,7 +5,7 @@ import { loadCities } from '@/lib/places/cities'
 import { createPlacesClient } from '@/lib/places/client'
 import { getAiResponder, getWhatsAppClient } from '@/lib/services'
 import { updateSettings } from '@/lib/settings/repo'
-import { emailConfigFromEnv } from '@/lib/email/config'
+import { emailConfigKey, resolveEmailConfig } from '@/lib/email/config'
 import { createImapInbox } from '@/lib/email/inbox'
 import { createSmtpSender } from '@/lib/email/sender'
 import { createTelegramClient } from '@/lib/telegram/client'
@@ -21,7 +21,6 @@ async function main() {
   const hasCloudWa = Boolean(process.env.WA_PHONE_NUMBER_ID && process.env.WA_ACCESS_TOKEN)
   const cloudWa = hasCloudWa ? getWhatsAppClient() : undefined
   const db = getDb()
-  const emailConfig = emailConfigFromEnv()
 
   const ctx: WorkerContext = {
     db,
@@ -31,7 +30,6 @@ async function main() {
     ai: getAiResponder(),
     enrich: defaultEnrichDeps,
     telegram: process.env.TELEGRAM_BOT_TOKEN ? createTelegramClient(process.env.TELEGRAM_BOT_TOKEN) : undefined,
-    email: emailConfig ? { sender: createSmtpSender(emailConfig), inbox: createImapInbox(emailConfig.imap) } : undefined,
     appUrl: process.env.APP_URL || undefined,
   }
 
@@ -59,9 +57,20 @@ async function main() {
   console.log('LeadMap-AI worker started')
   if (hasCloudWa) console.log('WhatsApp Cloud API configured')
   if (ctx.telegram) console.log('Telegram monitoring configured')
-  if (emailConfig) console.log(`Email AI configured as ${emailConfig.from}`)
+  // The mailbox can be connected or changed from the Email AI page at any time.
+  let emailKey = ''
+  const refreshEmail = () => {
+    const config = resolveEmailConfig(db)
+    const key = emailConfigKey(config)
+    if (key === emailKey) return
+    emailKey = key
+    ctx.email = config ? { sender: createSmtpSender(config), inbox: createImapInbox(config.imap) } : undefined
+    console.log(config ? `Email AI connected as ${config.from}` : 'Email AI not connected')
+  }
+
   while (!stopping) {
     try {
+      refreshEmail()
       await linked.handleCommands()
       ctx.wa = linked.isConnected() ? linked : cloudWa
       await tick(ctx)
