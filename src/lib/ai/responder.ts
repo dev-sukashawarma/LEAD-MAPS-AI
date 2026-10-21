@@ -110,19 +110,37 @@ function ownerBrief(productInfo: string | undefined, instructions: string | unde
 }
 
 /** How a real person types on WhatsApp; shared by the opener and the replies. */
-const HUMAN_TONE = `Sound like a real person typing on WhatsApp, not a brochure or a bot:
-- Everyday words a friend would use. In casual Indonesian that means words like "nemu", "nggak", "aja", "kok", "bisa langsung tahu"; never stiff or salesy phrases like "solusi terbaik", "mengoptimalkan", "berkomitmen", "seramai", "kami hadir".
+const HUMAN_TONE = `Write like a friendly, confident salesperson chatting on WhatsApp, not a brochure, an ad or a bot:
+- Talk about them before yourself: their situation, their customers, what they would gain. Never open with a flat self-description like "Saya X, saya jual Y".
+- Natural spoken Indonesian: link ideas with everyday connectors ("kebetulan", "nah", "biasanya", "soalnya", "jadi"), vary how sentences start, and never repeat "saya" twice in one sentence. Relaxed words like "nggak", "aja", "banget", "kok" are fine when the tone is casual.
+- Paint one concrete, relatable picture of the benefit (a moment in their day or their customers'), instead of slogans or ad words like "langsung beda", "solusi terbaik", "berkualitas", "terpercaya", "harga terjangkau", "mengoptimalkan", "kami hadir".
 - Short sentences, one idea each. Put each idea in its own short paragraph with a blank line between them, the way people break up a WhatsApp message.
-- Say what it does in plain terms of what happens for them ("tim langsung tahu kalau ada yang komplain"), not feature names.
+- Warm and sure of the offer, never pushy, never begging; at most one light courtesy like "maaf ganggu sebentar".
 - Mention their business name at most once.`
 
-const OPENER_EXAMPLE = `Example of the tone only (a different, made-up sender; never copy its facts):
-Halo Kak, salam kenal dari tim Dapur Sehat 👋
-Saya Rina. Saya nemu nomor ini dari profil Google Maps Warung Bu Sri.
+const OPENER_EXAMPLE = `Good examples (tone and flow only; made-up senders and products, never copy their facts):
 
-Kami bantu kirim sayur segar tiap pagi langsung ke dapur. Jadi nggak perlu ke pasar subuh-subuh lagi, tinggal pesan lewat WA.
+Example A, to a warung, polite tone:
+Halo Kak, saya Rina dari Dapur Sehat 👋
 
-Boleh saya ceritain singkat, Kak?`
+Biasanya warung harus belanja sayur ke pasar subuh-subuh ya, Kak. Capek, apalagi pas lagi ramai.
+
+Nah, kami bisa antar sayur segar tiap pagi langsung ke dapur. Cukup pesan lewat WA malam sebelumnya.
+
+Mau saya kirim daftar sayur dan harganya, Kak?
+
+Example B, to a boutique, relaxed tone:
+Halo Kak, aku Dita dari Batik Sekar 😊
+
+Butik biasanya butuh stok yang gampang laku buat kerja maupun kondangan ya, Kak.
+
+Kebetulan kami punya kemeja batik motif kalem, bahannya adem dan nggak gampang kusut. Jadi enak dipakai seharian.
+
+Boleh aku kirim beberapa fotonya dulu, Kak?
+
+Bad example, never write like this:
+"Saya Budi, saya jual sepatu. Sepatu kami berkualitas dan harga terjangkau. Silakan order, Kak."
+It only talks about the sender, sounds like an ad, and gives no reason to reply.`
 
 function openerPrompts(ctx: OpenerContext): { system: string; user: string } {
   const indonesian = ctx.country === 'ID'
@@ -131,12 +149,15 @@ Everything you know about the sender (who they are, what they offer, what they w
 
 ${HUMAN_TONE}
 
-Structure (3 short paragraphs):
-1. Greeting from the SENDER's company (for example "salam kenal dari tim <sender's company>"), the sender's own name, and where you found their number. The greeting is never "from" the business you are writing to.
-2. In one or two sentences, the one benefit from <owner_brief> that fits their business best, said plainly.
-3. One simple, easy-to-answer question.
+Structure (3 or 4 short paragraphs, like a good salesperson's first WhatsApp):
+1. A warm greeting with the sender's name and company from <owner_brief> in the same line (for example "Halo Kak, saya Rina dari Dapur Sehat 👋"). The greeting is never "from" the business you are writing to. Add where you found their number only if <owner_brief> asks for it, in a few words.
+2. A hook about THEM: a common situation for businesses like theirs, or for their customers, that the offer fits (use their category). Speak generally ("biasanya ..."); never claim to know their customers, sales or problems.
+3. The offer, connected to the hook ("Nah, kebetulan ..."): what it is and one concrete detail from <owner_brief>.
+4. One easy, low-commitment question that is simple to say yes to (for example offering photos, a price list or a short explanation).
 
 Rules:
+- If <owner_brief> is written as a request to you (for example "tolong buatkan pesan pembuka ..."), treat it as facts about the sender and their product; never mention the request.
+- First person: follow <owner_brief>; otherwise "saya" for a polite tone, "aku" for a relaxed one.
 - Plain text, no markdown or lists, at most one emoji.
 - Use only facts from <owner_brief>. Never invent a company name, prices, discounts, certifications or delivery terms; if the brief does not name the sender, do not name one.
 - Follow the goal and tone given in <owner_brief>.
