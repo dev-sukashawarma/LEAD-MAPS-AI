@@ -113,6 +113,12 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
   // 'Tentang' notes fetched for selected leads; null while the AI is writing one.
   const [abouts, setAbouts] = useState<Record<number, string | null>>({})
+  // "Tes ke nomor/email sendiri": the owner's own contact added as a lead to try the AI on.
+  const [testOpen, setTestOpen] = useState(false)
+  const [testContact, setTestContact] = useState('')
+  const [testName, setTestName] = useState('')
+  const [testBusy, setTestBusy] = useState(false)
+  const [testMessage, setTestMessage] = useState<{ ok: boolean; text: string } | null>(null)
 
   const loadCandidates = useCallback(async () => {
     const res = await fetch(cfg.candidates)
@@ -232,6 +238,34 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
       setMessage({ ok: false, text: 'Koneksi terputus, coba lagi.' })
     } finally {
       setBusy(null)
+    }
+  }
+
+  async function addTestLead(e: React.FormEvent) {
+    e.preventDefault()
+    setTestBusy(true)
+    setTestMessage(null)
+    try {
+      const res = await fetch('/api/leads/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(channel === 'email' ? { email: testContact, name: testName } : { phone: testContact, name: testName }),
+      })
+      const data = await readJson<{ id?: number; name?: string }>(res)
+      if (!res.ok || !data.id) {
+        setTestMessage({ ok: false, text: data.error ?? 'Gagal menambah lead uji' })
+        return
+      }
+      await loadCandidates()
+      setKind('all')
+      setQuery('')
+      setSelected([data.id])
+      setTestMessage({ ok: true, text: `${data.name} siap dites dan sudah dipilih. Tulis arahan, lalu klik ${cfg.title}.` })
+      setTestContact('')
+    } catch {
+      setTestMessage({ ok: false, text: 'Koneksi terputus, coba lagi.' })
+    } finally {
+      setTestBusy(false)
     }
   }
 
@@ -369,6 +403,55 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
               </li>
             )}
           </ul>
+
+          <div className="rounded-xl border border-dashed border-slate-200 p-3">
+            <button
+              type="button"
+              onClick={() => setTestOpen((v) => !v)}
+              aria-expanded={testOpen}
+              className="text-xs font-semibold text-amber-600 hover:text-amber-700"
+            >
+              {testOpen ? '− ' : '+ '}
+              {channel === 'email' ? 'Tes ke email sendiri' : 'Tes ke nomor sendiri'}
+            </button>
+            {testOpen && (
+              <form onSubmit={addTestLead} className="mt-3 space-y-2">
+                <p className="text-xs text-slate-500">
+                  {channel === 'email'
+                    ? 'Email-mu ditambahkan sebagai lead uji. AI mengirim email pembuka ke sana; balas emailnya untuk mencoba balasan AI.'
+                    : 'Nomormu ditambahkan sebagai lead uji. AI mengirim pesan pembuka ke nomor itu; balas dari HP-mu untuk mencoba balasan AI. Pakai nomor selain nomor WA yang tersambung.'}{' '}
+                  Menambah kontak yang sama lagi akan mengulang tesnya dari awal.
+                </p>
+                <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+                  <input
+                    type={channel === 'email' ? 'email' : 'tel'}
+                    required
+                    value={testContact}
+                    onChange={(e) => setTestContact(e.target.value)}
+                    placeholder={channel === 'email' ? 'email-pribadi@gmail.com' : '0812 3456 7890'}
+                    aria-label={channel === 'email' ? 'Email untuk dites' : 'Nomor WhatsApp untuk dites'}
+                    className="w-full rounded-xl border border-slate-200 bg-paper px-3.5 py-2 text-sm outline-none focus:border-amber-400 focus:ring-4 focus:ring-amber-100"
+                  />
+                  <input
+                    value={testName}
+                    onChange={(e) => setTestName(e.target.value)}
+                    placeholder="Nama usaha uji (opsional)"
+                    aria-label="Nama usaha uji"
+                    maxLength={100}
+                    className="w-full rounded-xl border border-slate-200 bg-paper px-3.5 py-2 text-sm outline-none focus:border-amber-400 focus:ring-4 focus:ring-amber-100"
+                  />
+                  <button
+                    type="submit"
+                    disabled={testBusy}
+                    className="rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-600 disabled:opacity-50"
+                  >
+                    {testBusy ? 'Menambah...' : 'Tambah'}
+                  </button>
+                </div>
+                {testMessage && <p className={`text-xs ${testMessage.ok ? 'text-emerald-600' : 'text-red-600'}`}>{testMessage.text}</p>}
+              </form>
+            )}
+          </div>
         </div>
 
         <div className="space-y-3">
