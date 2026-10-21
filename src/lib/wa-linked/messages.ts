@@ -122,6 +122,13 @@ export function messageText(message: Record<string, unknown> | null | undefined)
   return type ? `[${type}]` : null
 }
 
+/** True for a photo message, also inside an ephemeral or view-once wrapper. */
+export function hasImage(message: Record<string, unknown> | null | undefined): boolean {
+  if (!message) return false
+  if (message.imageMessage) return true
+  return WRAPPERS.some((wrapper) => hasImage((message[wrapper] as { message?: Record<string, unknown> } | undefined)?.message))
+}
+
 function toMillis(ts: InboundMessage['messageTimestamp']): number {
   if (ts == null) return Date.now()
   if (typeof ts === 'object') return ts.toNumber() * 1000

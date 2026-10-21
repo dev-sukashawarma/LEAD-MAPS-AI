@@ -5,10 +5,12 @@ import pino from 'pino'
 import type { Db } from '@/lib/db/client'
 import { handleWaEvents } from '@/lib/inbound/handle-events'
 import { getSettings, updateSettings, type Settings } from '@/lib/settings/repo'
-import { toInboundEvents, toOwnMessageEvents, type InboundMessage } from '@/lib/wa-linked/messages'
+import { MAX_IMAGE_BYTES, saveImage } from '@/lib/media/store'
+import { hasImage, toInboundEvents, toOwnMessageEvents, type InboundMessage } from '@/lib/wa-linked/messages'
 
 /** How long to wait before recording a message typed on the linked phone. */
 const OWN_MESSAGE_DELAY_MS = 8000
+const PHOTO_DOWNLOAD_TIMEOUT_MS = 20_000
 import { WaApiError, type WhatsAppClient } from '@/lib/whatsapp/client'
 
 // Worker-only: Baileys keeps a live socket, so it must never be imported by the web app.
@@ -94,7 +96,12 @@ export class LinkedWhatsApp implements WhatsAppClient {
       const upserts = messages as InboundMessage[]
       if (type === 'notify') {
         const events = toInboundEvents(upserts)
-        if (events.length > 0) handleWaEvents(this.db, events).catch((err) => console.error('Linked WhatsApp inbound failed:', err))
+        // Photos are saved first so the AI can read them (a transfer proof, a product) before it replies.
+        if (events.length > 0) {
+          this.saveLeadPhotos(sock, upserts)
+            .then(() => handleWaEvents(this.db, events))
+            .catch((err) => console.error('Linked WhatsApp inbound failed:', err))
+        }
       }
       // Messages typed on the phone itself. Wait a moment so the app's own sends are recorded
       // first under the same message id and are not mistaken for manual ones.
@@ -107,6 +114,26 @@ export class LinkedWhatsApp implements WhatsAppClient {
         }, OWN_MESSAGE_DELAY_MS)
       }
     })
+  }
+
+  /** Downloads photos leads sent into the media folder; a failed download only means the AI cannot see it. */
+  private async saveLeadPhotos(sock: WASocket, upserts: InboundMessage[]): Promise<void> {
+    const baileys = await loadBaileys()
+    for (const m of upserts) {
+      if (m.key.fromMe || !m.key.id || !hasImage(m.message)) continue
+      try {
+        const data = await Promise.race([
+          baileys.downloadMediaMessage(m as Parameters<typeof baileys.downloadMediaMessage>[0], 'buffer', {}, {
+            logger: pino({ level: 'silent' }),
+            reuploadRequest: sock.updateMediaMessage,
+          }),
+          sleep(PHOTO_DOWNLOAD_TIMEOUT_MS).then(() => null),
+        ])
+        if (data && data.length <= MAX_IMAGE_BYTES) saveImage(m.key.id, data)
+      } catch (err) {
+        console.error('Downloading a photo failed:', err)
+      }
+    }
   }
 
   private onConnectionUpdate(sock: WASocket, { connection, lastDisconnect, qr }: Partial<ConnectionState>): void {

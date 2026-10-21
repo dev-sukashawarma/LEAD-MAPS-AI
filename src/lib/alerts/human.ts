@@ -3,6 +3,7 @@ import { listConversations } from '@/lib/conversations/repo'
 import type { Db } from '@/lib/db/client'
 import { emailMessages, messages } from '@/lib/db/schema'
 import { listEmailThreads } from '@/lib/email/repo'
+import { PHOTO_NOTE } from '@/lib/inbound/photos'
 import { getSettings, updateSettings } from '@/lib/settings/repo'
 import type { TelegramClient } from '@/lib/telegram/client'
 import { escapeHtml } from '@/lib/telegram/monitor'
@@ -20,7 +21,10 @@ export type HumanAlert = {
 
 const MAX_QUESTION = 400
 
-function reasonFor(mode: 'ai' | 'human', needsHuman: boolean, channel: 'whatsapp' | 'email'): string {
+function reasonFor(mode: 'ai' | 'human', needsHuman: boolean, channel: 'whatsapp' | 'email', question = ''): string {
+  if (question.includes(`${PHOTO_NOTE} Bukti transfer`)) {
+    return 'Lead mengirim bukti transfer. Cocokkan dengan mutasi rekening sebelum mengirim barang.'
+  }
   if (mode === 'human') return 'Kamu sedang Ambil Alih chat ini.'
   if (needsHuman) return 'AI belum punya jawabannya (tidak ada di arahan) atau lead minta bicara dengan orang.'
   return channel === 'email'
@@ -47,7 +51,7 @@ export function pendingHumanAlerts(db: Db, appUrl?: string): (HumanAlert & { mes
       leadName: c.leadName,
       contact: c.leadPhone,
       question: last.body,
-      reason: reasonFor(c.mode, c.needsHuman, 'whatsapp'),
+      reason: reasonFor(c.mode, c.needsHuman, 'whatsapp', last.body),
       link: appUrl ? `${appUrl}/inbox` : null,
     })
   }

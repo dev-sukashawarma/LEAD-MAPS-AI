@@ -5,6 +5,7 @@ import { processEnrichment } from '@/lib/enrich/run'
 import type { EnrichDeps } from '@/lib/enrich/website'
 import type { Db } from '@/lib/db/client'
 import { processAiJobs } from '@/lib/inbound/ai-jobs'
+import { readLeadPhotos } from '@/lib/inbound/photos'
 import { processLeadDetails } from '@/lib/places/details'
 import type { City, PlacesClient } from '@/lib/places/types'
 import { processOutbox } from '@/lib/queue/outbox'
@@ -39,7 +40,10 @@ const EMAIL_POLL_MS = 60_000
 export async function tick(ctx: WorkerContext): Promise<void> {
   const now = ctx.now ? ctx.now() : new Date()
 
-  // 1. Process AI reply background jobs (priority over outbox)
+  // 1. Read photos leads sent (transfer proofs, products), then answer chats
+  if (ctx.ai) {
+    await readLeadPhotos(ctx.db, ctx.ai, now).catch((err) => console.error('Reading lead photos failed:', err))
+  }
   if (ctx.wa && ctx.ai) {
     await processAiJobs(ctx.db, ctx.wa, ctx.ai, now)
   }

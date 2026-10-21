@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createRouterResponder, parseDecision } from '@/lib/ai/responder'
+import { createRouterResponder, parseDecision, replySystemPrompt } from '@/lib/ai/responder'
 
 describe('parseDecision', () => {
   it('extracts and validates pure JSON', () => {
@@ -210,7 +210,28 @@ describe('describeLead', () => {
   })
 })
 
+describe('readImage', () => {
+  it('sends the photo as an image and asks for exact transfer details', async () => {
+    const bodies: Array<{ messages: Array<{ role: string; content: unknown }> }> = []
+    const fakeFetch = (async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string))
+      return new Response(JSON.stringify({ choices: [{ message: { content: ' Bukti transfer: berhasil, Rp44.000 ' } }] }), { status: 200 })
+    }) as unknown as typeof fetch
+    const ai = createRouterResponder({ baseUrl: 'http://router/v1', model: 'combo', fetch: fakeFetch })
+    expect(await ai.readImage!({ data: Buffer.from('abc'), mimeType: 'image/jpeg' })).toBe('Bukti transfer: berhasil, Rp44.000')
+    expect(bodies[0].messages[0].content).toContain('Bukti transfer:')
+    expect(bodies[0].messages[1].content).toContainEqual({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,YWJj' } })
+  })
+})
+
 describe('reply prompt', () => {
+  it('checks transfer proofs and never confirms a payment itself', () => {
+    const prompt = replySystemPrompt('Kumo Shabu', undefined, undefined, 'Saya Yusril, jual wig.')
+    expect(prompt).toContain('the amount must equal the agreed total exactly')
+    expect(prompt).toContain('Never say a payment is received or confirmed')
+    expect(prompt).toMatch(/today is \S+, \d+ \S+ \d{4}/)
+  })
+
   it('mirrors the prospect, follows the sales flow to a close and knows the prospect', async () => {
     const bodies: Array<{ messages: Array<{ role: string; content: string }> }> = []
     const fakeFetch = (async (_url: string, init: RequestInit) => {
