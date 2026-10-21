@@ -4,6 +4,7 @@ import type { Db } from '@/lib/db/client'
 import { updateSettings, type StoredEmailAccount } from '@/lib/settings/repo'
 import type { MailServer } from './config'
 import { guessServers, type HostPort, type MxLookup } from './detect'
+import type { GoogleGrant } from './google'
 import { encryptSecret } from './secret'
 
 export type ConnectInput = {
@@ -149,4 +150,48 @@ export async function connectEmailAccount(
 
 export function disconnectEmailAccount(db: Db): void {
   updateSettings(db, { emailAccount: null, emailImapUid: null, emailImapUidValidity: null, emailLastCheckAt: null, emailLastError: null })
+}
+
+/** Logs in to Gmail IMAP with an OAuth access token, to prove the grant works before saving. */
+export async function verifyGmailImap(user: string, accessToken: string): Promise<void> {
+  const client = new ImapFlow({
+    host: 'imap.gmail.com',
+    port: 993,
+    secure: true,
+    auth: { user, accessToken },
+    logger: false,
+    greetingTimeout: TIMEOUT_MS,
+    socketTimeout: TIMEOUT_MS,
+  })
+  await withTimeout(client.connect(), 'Server IMAP Gmail')
+  await client.logout().catch(() => {})
+}
+
+/** Saves a Gmail account connected with Login dengan Google; the refresh token is encrypted. */
+export async function connectGoogleAccount(
+  db: Db,
+  grant: GoogleGrant,
+  secret: string,
+  verify: (user: string, accessToken: string) => Promise<void> = verifyGmailImap,
+): Promise<{ ok: true; address: string } | { ok: false; error: string }> {
+  try {
+    await verify(grant.email, grant.accessToken)
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    return { ok: false, error: `Gmail menolak akses IMAP (${message}). Pastikan IMAP aktif di pengaturan Gmail.` }
+  }
+  const account: StoredEmailAccount = {
+    address: grant.email,
+    fromName: grant.name,
+    smtpHost: 'smtp.gmail.com',
+    smtpPort: 465,
+    imapHost: 'imap.gmail.com',
+    imapPort: 993,
+    user: grant.email,
+    passwordEnc: '',
+    authType: 'google',
+    refreshTokenEnc: encryptSecret(grant.refreshToken, secret),
+  }
+  updateSettings(db, { emailAccount: account, emailImapUid: null, emailImapUidValidity: null, emailLastCheckAt: null, emailLastError: null })
+  return { ok: true, address: grant.email }
 }

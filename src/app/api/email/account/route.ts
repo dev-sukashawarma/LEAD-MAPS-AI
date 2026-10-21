@@ -3,6 +3,9 @@ import { z } from 'zod'
 import { getAuthConfig } from '@/lib/auth/session'
 import { getDb } from '@/lib/db/client'
 import { connectEmailAccount, disconnectEmailAccount } from '@/lib/email/connect'
+import { revokeGoogleToken } from '@/lib/email/google'
+import { decryptSecret } from '@/lib/email/secret'
+import { getSettings } from '@/lib/settings/repo'
 
 const schema = z.object({
   address: z.string().trim().min(3).max(200),
@@ -27,7 +30,14 @@ export async function POST(req: Request) {
   return NextResponse.json(result.account)
 }
 
-export function DELETE() {
-  disconnectEmailAccount(getDb())
+export async function DELETE() {
+  const db = getDb()
+  const account = getSettings(db).emailAccount
+  const secret = getAuthConfig()?.secret
+  if (account?.authType === 'google' && account.refreshTokenEnc && secret) {
+    // Tell Google the app no longer needs the mailbox; ignore failures.
+    await revokeGoogleToken(decryptSecret(account.refreshTokenEnc, secret)).catch(() => {})
+  }
+  disconnectEmailAccount(db)
   return NextResponse.json({ ok: true })
 }

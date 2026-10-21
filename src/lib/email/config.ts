@@ -1,6 +1,7 @@
 import { getAuthConfig } from '@/lib/auth/session'
 import type { Db } from '@/lib/db/client'
 import { getSettings, type StoredEmailAccount } from '@/lib/settings/repo'
+import { googleOAuthApp } from './google'
 import { decryptSecret } from './secret'
 
 /** Mailbox used for Email AI: SMTP to send, IMAP to read replies. */
@@ -9,6 +10,8 @@ export type MailServer = { host: string; port: number; secure: boolean; user: st
 export type EmailConfig = {
   smtp: MailServer
   imap: MailServer
+  /** Google accounts sign in with OAuth (XOAUTH2) instead of the password in smtp/imap. */
+  oauth?: { clientId: string; clientSecret: string; refreshToken: string } | null
   /** Sender address and display name, e.g. "Maulana <maulana@pantaureview.com>". */
   from: string
   fromName: string | null
@@ -48,6 +51,18 @@ export function emailConfigFromEnv(env: Record<string, string | undefined> = pro
 
 /** A mailbox connected from the Email AI page, with its password decrypted. */
 export function emailConfigFromAccount(account: StoredEmailAccount, secret: string): EmailConfig {
+  if (account.authType === 'google') {
+    const app = googleOAuthApp()
+    if (!app || !account.refreshTokenEnc) throw new Error('Login Google belum dikonfigurasi di server')
+    const server = (host: string, port: number): MailServer => ({ host, port, secure: true, user: account.user, pass: '' })
+    return {
+      smtp: server(account.smtpHost, account.smtpPort),
+      imap: server(account.imapHost, account.imapPort),
+      oauth: { clientId: app.clientId, clientSecret: app.clientSecret, refreshToken: decryptSecret(account.refreshTokenEnc, secret) },
+      from: account.address,
+      fromName: account.fromName,
+    }
+  }
   const pass = decryptSecret(account.passwordEnc, secret)
   return {
     smtp: { host: account.smtpHost, port: account.smtpPort, secure: account.smtpPort === 465, user: account.user, pass },
@@ -75,5 +90,5 @@ export function resolveEmailConfig(db: Db, env: Record<string, string | undefine
 export function emailConfigKey(config: EmailConfig | null): string {
   if (!config) return ''
   const { smtp, imap } = config
-  return [config.from, config.fromName, smtp.host, smtp.port, smtp.user, smtp.pass, imap.host, imap.port, imap.user, imap.pass].join('|')
+  return [config.from, config.fromName, smtp.host, smtp.port, smtp.user, smtp.pass, imap.host, imap.port, imap.user, imap.pass, config.oauth?.refreshToken ?? ''].join('|')
 }

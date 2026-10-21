@@ -24,7 +24,10 @@ export function createSmtpSender(config: EmailConfig, transport?: Transporter): 
       host: config.smtp.host,
       port: config.smtp.port,
       secure: config.smtp.secure,
-      auth: { user: config.smtp.user, pass: config.smtp.pass },
+      // Google accounts: nodemailer refreshes the access token from the refresh token itself.
+      auth: config.oauth
+        ? { type: 'OAuth2', user: config.smtp.user, clientId: config.oauth.clientId, clientSecret: config.oauth.clientSecret, refreshToken: config.oauth.refreshToken }
+        : { user: config.smtp.user, pass: config.smtp.pass },
     })
   const from = config.fromName ? { name: config.fromName, address: config.from } : config.from
 

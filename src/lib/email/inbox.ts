@@ -9,14 +9,15 @@ export interface EmailInbox {
   fetchNew(position: InboxPosition, limit?: number): Promise<{ position: InboxPosition; raws: Buffer[] }>
 }
 
-export function createImapInbox(server: MailServer): EmailInbox {
+/** `accessToken` is given for Google accounts, which sign in with XOAUTH2. */
+export function createImapInbox(server: MailServer, accessToken?: () => Promise<string>): EmailInbox {
   return {
     async fetchNew(position, limit = 50) {
       const client = new ImapFlow({
         host: server.host,
         port: server.port,
         secure: server.secure,
-        auth: { user: server.user, pass: server.pass },
+        auth: accessToken ? { user: server.user, accessToken: await accessToken() } : { user: server.user, pass: server.pass },
         logger: false,
       })
       await client.connect()

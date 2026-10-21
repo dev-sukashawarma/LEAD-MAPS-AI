@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDb } from '@/lib/db/client'
 import { resolveEmailConfig } from '@/lib/email/config'
+import { googleOAuthApp } from '@/lib/email/google'
 import { getEmailQueueStatus } from '@/lib/email/repo'
 import { getSettings } from '@/lib/settings/repo'
 
@@ -16,6 +17,8 @@ export function GET() {
     source: s.emailAccount ? 'app' : config ? 'env' : null,
     from: config?.from ?? null,
     fromName: config?.fromName ?? null,
+    authType: s.emailAccount?.authType ?? (config ? 'password' : null),
+    googleAvailable: Boolean(googleOAuthApp()),
     smtpHost: config?.smtp.host ?? null,
     imapHost: config?.imap.host ?? null,
     lastCheckAt: s.emailLastCheckAt,

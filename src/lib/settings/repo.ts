@@ -64,8 +64,12 @@ export type StoredEmailAccount = {
   imapPort: number
   /** Login name; usually the address itself. */
   user: string
-  /** encryptSecret() output, never the plain password. */
+  /** encryptSecret() output, never the plain password; empty for Google accounts. */
   passwordEnc: string
+  /** "google": connected with Login dengan Google (XOAUTH2) instead of a password. */
+  authType?: 'password' | 'google'
+  /** Encrypted Google refresh token, for Google accounts. */
+  refreshTokenEnc?: string
 }
 
 export type WaLinkStatus = 'disconnected' | 'connecting' | 'qr' | 'connected'

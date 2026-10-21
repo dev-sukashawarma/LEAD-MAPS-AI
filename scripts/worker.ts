@@ -6,8 +6,7 @@ import { createPlacesClient } from '@/lib/places/client'
 import { getAiResponder, getWhatsAppClient } from '@/lib/services'
 import { updateSettings } from '@/lib/settings/repo'
 import { emailConfigKey, resolveEmailConfig } from '@/lib/email/config'
-import { createImapInbox } from '@/lib/email/inbox'
-import { createSmtpSender } from '@/lib/email/sender'
+import { createEmailClients } from '@/lib/email/clients'
 import { createTelegramClient } from '@/lib/telegram/client'
 import { LinkedWhatsApp } from '@/worker/linked-whatsapp'
 import { tick, type WorkerContext } from '@/worker/tick'
@@ -64,7 +63,7 @@ async function main() {
     const key = emailConfigKey(config)
     if (key === emailKey) return
     emailKey = key
-    ctx.email = config ? { sender: createSmtpSender(config), inbox: createImapInbox(config.imap) } : undefined
+    ctx.email = config ? createEmailClients(config) : undefined
     console.log(config ? `Email AI connected as ${config.from}` : 'Email AI not connected')
   }
 
