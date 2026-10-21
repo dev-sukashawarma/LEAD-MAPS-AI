@@ -23,6 +23,7 @@ export function EmailSetupCard() {
   const [status, setStatus] = useState<EmailStatus | null>(null)
   const [address, setAddress] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [fromName, setFromName] = useState('')
   const [advanced, setAdvanced] = useState(false)
   const [smtpHost, setSmtpHost] = useState('')
@@ -152,15 +153,30 @@ export function EmailSetupCard() {
           </label>
           <label className="block space-y-1.5 text-sm">
             <span className="font-medium">Password email</span>
-            <input
-              type="password"
-              required
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Password atau App Password"
-              className={inputClass}
-            />
+            <span className="relative block">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Password atau App Password"
+                className={`${inputClass} pr-11`}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                aria-pressed={showPassword}
+                className="absolute top-1/2 right-2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+              >
+                <svg viewBox="0 0 24 24" width={18} height={18} fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7Z" />
+                  <circle cx="12" cy="12" r="3" />
+                  {showPassword && <path d="m4 4 16 16" />}
+                </svg>
+              </button>
+            </span>
           </label>
           <label className="block space-y-1.5 text-sm">
             <span className="font-medium">
