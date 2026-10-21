@@ -6,6 +6,7 @@ import { listEmailThreads } from '@/lib/email/repo'
 import { PHOTO_NOTE } from '@/lib/inbound/photos'
 import { getSettings, updateSettings } from '@/lib/settings/repo'
 import type { TelegramClient } from '@/lib/telegram/client'
+import { listTelegramRecipients } from '@/lib/telegram/recipients'
 import { escapeHtml } from '@/lib/telegram/monitor'
 import type { WhatsAppClient } from '@/lib/whatsapp/client'
 
@@ -129,7 +130,9 @@ export async function processHumanAlerts(
   deps: { wa?: WhatsAppClient; telegram?: TelegramClient; appUrl?: string },
 ): Promise<number> {
   const s = getSettings(db)
-  const toTelegram = deps.telegram && s.telegramChatId != null ? deps.telegram : null
+  // Alerts go to every Telegram recipient, also those who only want alerts.
+  const telegramChats = listTelegramRecipients(db).map((r) => r.chatId)
+  const toTelegram = deps.telegram && telegramChats.length > 0 ? deps.telegram : null
   const toWhatsApp = deps.wa && s.ownerAlertPhone ? deps.wa : null
   if (!toTelegram && !toWhatsApp) return 0
 
@@ -142,7 +145,9 @@ export async function processHumanAlerts(
       alerted[a.key] = already
       continue
     }
-    if (toTelegram) await toTelegram.sendMessage(s.telegramChatId!, alertHtml(a)).catch((err) => console.error('Telegram alert failed:', err))
+    for (const chatId of toTelegram ? telegramChats : []) {
+      await toTelegram!.sendMessage(chatId, alertHtml(a)).catch((err) => console.error(`Telegram alert to ${chatId} failed:`, err))
+    }
     // When testing on your own number, that chat is the lead itself: Telegram only.
     const sameChat = a.channel === 'whatsapp' && digits(a.contact) === digits(s.ownerAlertPhone)
     if (toWhatsApp && !sameChat) {

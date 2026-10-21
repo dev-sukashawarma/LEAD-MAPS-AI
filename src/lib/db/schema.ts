@@ -268,6 +268,16 @@ export const jobs = sqliteTable('jobs', {
   createdAt: createdAt(),
 })
 
+/** Telegram chats that get notifications from the bot: the owner, team members or a group. */
+export const telegramRecipients = sqliteTable('telegram_recipients', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  chatId: integer('chat_id').notNull().unique(),
+  name: text('name').notNull(),
+  /** 'all': every AI/lead message; 'alerts': only chats that need a person. */
+  scope: text('scope', { enum: ['all', 'alerts'] }).notNull().default('all'),
+  createdAt: createdAt(),
+})
+
 export const settings = sqliteTable('settings', {
   key: text('key').primaryKey(),
   value: text('value', { mode: 'json' }).$type<unknown>(),
@@ -275,6 +285,7 @@ export const settings = sqliteTable('settings', {
 
 export type Campaign = typeof campaigns.$inferSelect
 export type WaAccount = typeof waAccounts.$inferSelect
+export type TelegramRecipient = typeof telegramRecipients.$inferSelect
 export type OutboxItem = typeof outbox.$inferSelect
 export type Conversation = typeof conversations.$inferSelect
 export type Message = typeof messages.$inferSelect

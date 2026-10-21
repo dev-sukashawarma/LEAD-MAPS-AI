@@ -22,7 +22,7 @@ export type Settings = {
   globalPause: boolean
   pauseReason: string | null
   nextAllowedAt: number | null
-  /** Telegram chat that receives conversation monitoring, paired with telegramLinkCode. */
+  /** Chat paired before several Telegram recipients existed; moved to telegram_recipients on first read. */
   telegramChatId: number | null
   telegramChatName: string | null
   /** One-time code the owner sends to the bot to pair their chat; null when not pairing. */
@@ -30,7 +30,7 @@ export type Settings = {
   telegramBotUsername: string | null
   /** Next Telegram update to read, so each bot message is handled once. */
   telegramUpdateOffset: number
-  /** Last message id forwarded to Telegram; null until a chat is paired. */
+  /** Last message id forwarded to Telegram; null until a recipient is paired. */
   telegramCursor: number | null
   /** Same, for email messages. */
   telegramEmailCursor: number | null

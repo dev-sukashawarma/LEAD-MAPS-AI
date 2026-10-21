@@ -3,6 +3,7 @@ import type { Db } from '@/lib/db/client'
 import { conversations, emailMessages, emailThreads, leads, messages } from '@/lib/db/schema'
 import { getSettings, updateSettings } from '@/lib/settings/repo'
 import type { TelegramClient, TelegramUpdate } from './client'
+import { addTelegramRecipient, listTelegramRecipients, removeTelegramRecipient } from './recipients'
 
 const FORWARD_LIMIT = 20
 const MAX_BODY = 3500
@@ -20,8 +21,9 @@ function chatName(chat: NonNullable<TelegramUpdate['message']>['chat']): string 
 }
 
 /**
- * Reads messages sent to the bot: pairs the owner's chat when it sends the code from
- * Settings (as "/start CODE" or the bare code), unpairs on /stop, and turns everyone else away.
+ * Reads messages sent to the bot: adds the chat that sends the code from Settings (as
+ * "/start CODE", "/start@bot CODE" in a group, or the bare code) as a recipient, removes a
+ * recipient on /stop, and turns everyone else away.
  */
 export async function processTelegramUpdates(db: Db, tg: TelegramClient, appUrl?: string): Promise<void> {
   const settings = getSettings(db)
@@ -36,26 +38,30 @@ export async function processTelegramUpdates(db: Db, tg: TelegramClient, appUrl?
     const msg = update.message
     if (!msg?.text) continue
     const text = msg.text.trim()
-    const { telegramChatId, telegramLinkCode } = getSettings(db)
-    const code = text.replace(/^\/start\s*/, '').trim()
+    const { telegramLinkCode } = getSettings(db)
+    const recipients = listTelegramRecipients(db)
+    const isRecipient = recipients.some((r) => r.chatId === msg.chat.id)
+    const code = text.replace(/^\/start(?:@\w+)?\s*/, '').trim()
+    const command = text.replace(/@\w+$/, '')
 
     if (telegramLinkCode && code === telegramLinkCode) {
+      addTelegramRecipient(db, msg.chat.id, chatName(msg.chat))
       updateSettings(db, {
-        telegramChatId: msg.chat.id,
-        telegramChatName: chatName(msg.chat),
         telegramLinkCode: null,
-        // Only new activity from now on, not the whole history.
-        telegramCursor: lastMessageId(db),
+        // The first recipient starts from new activity, not the whole history.
+        ...(recipients.length === 0 ? { telegramCursor: lastMessageId(db), telegramEmailCursor: lastEmailMessageId(db) } : {}),
       })
       await tg.sendMessage(
         msg.chat.id,
-        '✅ <b>Terhubung ke LeadMap-AI.</b>\nSetiap pesan antara AI dan lead akan muncul di sini. Kirim /stop untuk berhenti.',
+        '✅ <b>Terhubung ke LeadMap-AI.</b>\nNotifikasi chat AI dengan lead akan muncul di sini. Kirim /stop untuk berhenti.',
       )
-    } else if (msg.chat.id === telegramChatId && text === '/stop') {
-      updateSettings(db, { telegramChatId: null, telegramChatName: null, telegramCursor: null, telegramEmailCursor: null })
-      await tg.sendMessage(msg.chat.id, 'Pemantauan dimatikan. Hubungkan lagi lewat halaman Pengaturan LeadMap-AI.')
-    } else if (msg.chat.id === telegramChatId) {
-      await tg.sendMessage(msg.chat.id, 'Bot ini hanya untuk memantau. Balas chat lead lewat menu WhatsApp AI atau Email AI di LeadMap-AI. Kirim /stop untuk berhenti.')
+    } else if (isRecipient && command === '/stop') {
+      removeTelegramRecipient(db, { chatId: msg.chat.id })
+      await tg.sendMessage(msg.chat.id, 'Notifikasi dimatikan untuk chat ini. Hubungkan lagi lewat halaman Pengaturan LeadMap-AI.')
+    } else if (isRecipient) {
+      if (!command.startsWith('/start')) {
+        await tg.sendMessage(msg.chat.id, 'Bot ini hanya untuk memantau. Balas chat lead lewat menu WhatsApp AI atau Email AI di LeadMap-AI. Kirim /stop untuk berhenti.')
+      }
     } else {
       const settingsPage = appUrl ? `<a href="${escapeHtml(appUrl)}/settings">Pengaturan</a>` : 'Pengaturan'
       await tg.sendMessage(
@@ -63,13 +69,18 @@ export async function processTelegramUpdates(db: Db, tg: TelegramClient, appUrl?
         [
           '🔒 Bot ini privat, chat ini belum terhubung.',
           '',
-          'Cara menghubungkan:',
-          `1. Buka LeadMap-AI → ${settingsPage} → Pemantauan Telegram.`,
-          '2. Klik <b>Hubungkan Telegram</b>, muncul kode 6 angka.',
-          '3. Klik <b>Buka di Telegram</b>, atau kirim kode itu ke sini.',
+          'Minta admin LeadMap-AI membuat link undangan:',
+          `${settingsPage} → Pemantauan Telegram → <b>Tambah penerima</b>, lalu buka link itu dan tekan Start.`,
         ].join('\n'),
       )
     }
+  }
+}
+
+/** Sends one message to several chats; a chat that blocked the bot does not stop the rest. */
+async function sendToAll(tg: TelegramClient, chatIds: number[], html: string): Promise<void> {
+  for (const chatId of chatIds) {
+    await tg.sendMessage(chatId, html).catch((err) => console.error(`Telegram send to ${chatId} failed:`, err))
   }
 }
 
@@ -103,10 +114,12 @@ export function formatForTelegram(m: Forwardable, appUrl?: string): string {
 
 /** Sends new chat messages (lead, AI and manual) to the paired Telegram chat, oldest first. */
 export async function forwardToTelegram(db: Db, tg: TelegramClient, appUrl?: string): Promise<number> {
-  const { telegramChatId, telegramCursor } = getSettings(db)
-  if (telegramChatId == null) return 0
-  if (telegramCursor == null) {
-    updateSettings(db, { telegramCursor: lastMessageId(db) })
+  const { telegramCursor } = getSettings(db)
+  const chatIds = listTelegramRecipients(db).filter((r) => r.scope === 'all').map((r) => r.chatId)
+  if (chatIds.length === 0 || telegramCursor == null) {
+    // Nobody wants every message: keep the cursor at the end so a new recipient starts fresh.
+    const last = lastMessageId(db)
+    if (telegramCursor !== last) updateSettings(db, { telegramCursor: last })
     return 0
   }
 
@@ -129,7 +142,7 @@ export async function forwardToTelegram(db: Db, tg: TelegramClient, appUrl?: str
     .all()
 
   for (const row of rows) {
-    await tg.sendMessage(telegramChatId, formatForTelegram(row, appUrl))
+    await sendToAll(tg, chatIds, formatForTelegram(row, appUrl))
     updateSettings(db, { telegramCursor: row.id })
   }
   return rows.length
@@ -141,10 +154,11 @@ function lastEmailMessageId(db: Db): number {
 
 /** Same as forwardToTelegram, for Email AI threads (📧 lead email, ✉️ our email). */
 export async function forwardEmailsToTelegram(db: Db, tg: TelegramClient, appUrl?: string): Promise<number> {
-  const { telegramChatId, telegramEmailCursor } = getSettings(db)
-  if (telegramChatId == null) return 0
-  if (telegramEmailCursor == null) {
-    updateSettings(db, { telegramEmailCursor: lastEmailMessageId(db) })
+  const { telegramEmailCursor } = getSettings(db)
+  const chatIds = listTelegramRecipients(db).filter((r) => r.scope === 'all').map((r) => r.chatId)
+  if (chatIds.length === 0 || telegramEmailCursor == null) {
+    const last = lastEmailMessageId(db)
+    if (telegramEmailCursor !== last) updateSettings(db, { telegramEmailCursor: last })
     return 0
   }
 
@@ -181,7 +195,7 @@ export async function forwardEmailsToTelegram(db: Db, tg: TelegramClient, appUrl
     if (row.needsHuman) {
       lines.push(`\n⚠️ <b>Perlu dibalas manusia</b>${appUrl ? ` · <a href="${escapeHtml(appUrl)}/email">Buka Email AI</a>` : ''}`)
     }
-    await tg.sendMessage(telegramChatId, lines.join('\n'))
+    await sendToAll(tg, chatIds, lines.join('\n'))
     updateSettings(db, { telegramEmailCursor: row.id })
   }
   return rows.length

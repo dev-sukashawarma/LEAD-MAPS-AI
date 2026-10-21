@@ -64,6 +64,13 @@
       "when": 1792569324290,
       "tag": "0008_wa_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1792572679944,
+      "tag": "0009_telegram_recipients",
+      "breakpoints": true
     }
   ]
 }

@@ -384,7 +384,7 @@ export default function SettingsPage() {
       <div className="border-t border-slate-200 pt-6">
         <Section
           title="Pemantauan Telegram"
-          description="Setiap pesan antara AI dan lead dikirim juga ke Telegram-mu, termasuk tanda bila chat perlu dibalas manusia."
+          description="Kirim notifikasi ke Telegram kamu dan tim: semua pesan antara AI dan lead, atau hanya chat yang perlu dibalas manusia. Satu bot bisa mengirim ke banyak orang atau grup."
         >
           <TelegramCard />
         </Section>

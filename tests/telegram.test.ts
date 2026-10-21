@@ -3,6 +3,7 @@ import { addMessage, flagNeedsHuman, getOrCreateConversation } from '@/lib/conve
 import { getSettings, updateSettings } from '@/lib/settings/repo'
 import type { TelegramClient, TelegramUpdate } from '@/lib/telegram/client'
 import { escapeHtml, forwardEmailsToTelegram, forwardToTelegram, processTelegramUpdates } from '@/lib/telegram/monitor'
+import { addTelegramRecipient, listTelegramRecipients, setTelegramScope } from '@/lib/telegram/recipients'
 import { emailThreads } from '@/lib/db/schema'
 import { addEmailMessage } from '@/lib/email/repo'
 import { testDb } from './helpers/db'
@@ -30,24 +31,42 @@ const msg = (update_id: number, chatId: number, text: string): TelegramUpdate =>
 })
 
 describe('Telegram pairing', () => {
-  it('pairs only the chat that sends the code, and turns others away', async () => {
+  it('adds each chat that sends an invite code as a recipient, and turns others away', async () => {
     const db = testDb()
     updateSettings(db, { telegramLinkCode: '482913' })
     const tg = fakeTelegram([msg(10, 111, '/start 999999'), msg(11, 222, '/start 482913')])
     await processTelegramUpdates(db, tg.client)
 
-    const s = getSettings(db)
-    expect(s).toMatchObject({ telegramChatId: 222, telegramChatName: 'Maulana', telegramLinkCode: null, telegramUpdateOffset: 12, telegramBotUsername: 'lead_maps_ai_bot' })
+    expect(getSettings(db)).toMatchObject({ telegramLinkCode: null, telegramUpdateOffset: 12, telegramBotUsername: 'lead_maps_ai_bot' })
+    expect(listTelegramRecipients(db)).toMatchObject([{ chatId: 222, name: 'Maulana', scope: 'all' }])
     expect(tg.sent.find((m) => m.chatId === 111)?.html).toContain('privat')
-    expect(tg.sent.find((m) => m.chatId === 111)?.html).toContain('Hubungkan Telegram')
+    expect(tg.sent.find((m) => m.chatId === 111)?.html).toContain('Tambah penerima')
     expect(tg.sent.find((m) => m.chatId === 222)?.html).toContain('Terhubung')
+
+    // A team group joins with a second invite, sent as /start@bot in the group.
+    updateSettings(db, { telegramLinkCode: '111222' })
+    const group: TelegramUpdate = { update_id: 12, message: { chat: { id: -500, title: 'Tim Sales' }, text: '/start@lead_maps_ai_bot 111222' } }
+    await processTelegramUpdates(db, fakeTelegram([group]).client)
+    expect(listTelegramRecipients(db).map((r) => [r.chatId, r.name])).toEqual([
+      [222, 'Maulana'],
+      [-500, 'Tim Sales'],
+    ])
   })
 
-  it('unpairs on /stop from the paired chat', async () => {
+  it('removes only the chat that sends /stop', async () => {
     const db = testDb()
-    updateSettings(db, { telegramChatId: 222, telegramCursor: 0, telegramBotUsername: 'b' })
+    updateSettings(db, { telegramBotUsername: 'b' })
+    addTelegramRecipient(db, 222, 'Maulana')
+    addTelegramRecipient(db, 333, 'Akbar')
     await processTelegramUpdates(db, fakeTelegram([msg(5, 222, '/stop')]).client)
-    expect(getSettings(db)).toMatchObject({ telegramChatId: null, telegramCursor: null })
+    expect(listTelegramRecipients(db).map((r) => r.chatId)).toEqual([333])
+  })
+
+  it('carries over the chat paired before several recipients existed', () => {
+    const db = testDb()
+    updateSettings(db, { telegramChatId: 222, telegramChatName: 'Maulana' })
+    expect(listTelegramRecipients(db)).toMatchObject([{ chatId: 222, name: 'Maulana' }])
+    expect(getSettings(db).telegramChatId).toBeNull()
   })
 })
 
@@ -71,6 +90,21 @@ describe('forwardToTelegram', () => {
     expect(tg.sent[1].html).toContain('🤖 <b>AI → Kumo &lt;Shabu&gt;</b>\nRp49.000/bulan &amp; gratis 7 hari')
     expect(tg.sent[1].html).toContain('<a href="https://app.example/inbox">Buka WhatsApp AI</a>')
     expect(await forwardToTelegram(db, tg.client)).toBe(0)
+  })
+
+  it('sends every message to each "all" recipient and none to alerts-only ones', async () => {
+    const db = testDb()
+    const lead = insertLead(db)
+    const conv = getOrCreateConversation(db, lead.id)
+    addTelegramRecipient(db, 222, 'Maulana')
+    const cs = addTelegramRecipient(db, 333, 'CS')
+    addTelegramRecipient(db, 444, 'Akbar')
+    setTelegramScope(db, cs.id, 'alerts')
+    const tg = fakeTelegram()
+    await forwardToTelegram(db, tg.client)
+    addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body: 'Halo' })
+    expect(await forwardToTelegram(db, tg.client)).toBe(1)
+    expect(tg.sent.map((m) => m.chatId)).toEqual([222, 444])
   })
 
   it('does nothing until a chat is paired', async () => {
