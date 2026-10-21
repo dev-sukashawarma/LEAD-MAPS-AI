@@ -129,3 +129,26 @@ describe('pageLeads', () => {
     expect(listLeads(db, 'all', 'kopi').map((l) => l.name)).toEqual(['Kopi Kenangan'])
   })
 })
+
+describe('pageLeads searches every column', () => {
+  it('matches Jenis, Rating, LinkedIn, Status WA and phones typed as 08', () => {
+    const db = testDb()
+    insertLead(db, { name: 'Kumo Shabu', rating: 4.6, ratingCount: 330, phoneE164: '+6281234567890', waStatus: 'new' })
+    insertLead(db, { name: 'Markette', rating: 5, linkedin: 'https://www.linkedin.com/company/ismaya', waStatus: 'contacted' })
+    insertLead(db, { name: 'Gulf VC', kind: 'investor', phoneE164: null, waStatus: 'no_phone' })
+    insertLead(db, { name: 'Toko Berhenti', waStatus: 'contacted', status: 'opted_out' })
+    const names = (q: string) => pageLeads(db, { q }).rows.map((l) => l.name).sort()
+
+    expect(names('investor')).toEqual(['Gulf VC'])
+    expect(names('4,6')).toEqual(['Kumo Shabu'])
+    expect(names('4.6')).toEqual(['Kumo Shabu'])
+    expect(names('5')).toContain('Markette')
+    expect(names('linkedin.com/company/ismaya')).toEqual(['Markette'])
+    expect(names('sudah dihubungi')).toEqual(['Markette'])
+    expect(names('Tanpa nomor')).toEqual(['Gulf VC'])
+    expect(names('minta berhenti')).toEqual(['Toko Berhenti'])
+    expect(names('0812 3456')).toEqual(['Kumo Shabu'])
+    expect(names('+62 812-3456')).toEqual(['Kumo Shabu'])
+    expect(names('bisnis')).toEqual(['Kumo Shabu', 'Markette', 'Toko Berhenti'])
+  })
+})

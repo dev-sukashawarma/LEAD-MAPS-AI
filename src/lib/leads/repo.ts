@@ -3,6 +3,8 @@ import { and, count, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm'
 import type { Db } from '@/lib/db/client'
 import { leads, searchResults, searches, type Lead } from '@/lib/db/schema'
 import { isSocialProfile } from '@/lib/enrich/website'
+import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core'
+import { KIND_LABELS, OPTED_OUT_LABEL, WA_STATUS_LABELS } from './labels'
 import { normalizePhone } from '@/lib/phone/normalize'
 
 function timezoneFor(lat: number | null, lng: number | null): string | null {
@@ -64,17 +66,56 @@ export function saveLeads(db: Db, searchId: number, placeIds: string[]): { saved
 
 export type LeadKindFilter = Lead['kind'] | 'all'
 
-/** Leads of one kind whose name, category, city, phone, email or website contains `q`. */
+/** Leads of one kind that match `q` in any column of the Lead Tersimpan table. */
 function leadFilter(kind: LeadKindFilter, q?: string): SQL | undefined {
   const conditions: SQL[] = []
   if (kind !== 'all') conditions.push(eq(leads.kind, kind))
   const term = q?.trim()
-  if (term) {
-    const pattern = `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
-    const fields = [leads.name, leads.category, leads.city, leads.phoneE164, leads.email, leads.website]
-    conditions.push(or(...fields.map((field) => sql`${field} like ${pattern} escape '\\'`))!)
-  }
+  if (term) conditions.push(searchCondition(term))
   return conditions.length > 0 ? and(...conditions) : undefined
+}
+
+const escapeLike = (text: string) => text.replace(/[\\%_]/g, (c) => `\\${c}`)
+const like = (field: AnySQLiteColumn, pattern: string) => sql`${field} like ${pattern} escape '\\'`
+
+/**
+ * Matches what a row shows: the text columns (Bisnis, kategori, Kota, Telepon, Website, Email,
+ * LinkedIn), the Jenis and Status WA labels, the Rating as written, and phones typed as 08...
+ */
+function searchCondition(term: string): SQL {
+  const lower = term.toLowerCase()
+  const contains = `%${escapeLike(term)}%`
+  const matches: SQL[] = [
+    leads.name,
+    leads.category,
+    leads.city,
+    leads.phoneE164,
+    leads.website,
+    leads.email,
+    leads.linkedin,
+  ].map((field) => like(field, contains))
+
+  for (const [kind, label] of Object.entries(KIND_LABELS)) {
+    if (label.toLowerCase().includes(lower)) matches.push(eq(leads.kind, kind as Lead['kind']))
+  }
+  // An opted-out lead shows "Minta berhenti" instead of its WhatsApp status.
+  for (const [status, label] of Object.entries(WA_STATUS_LABELS)) {
+    if (label.toLowerCase().includes(lower)) {
+      matches.push(and(eq(leads.waStatus, status as Lead['waStatus']), eq(leads.status, 'active'))!)
+    }
+  }
+  if (OPTED_OUT_LABEL.toLowerCase().includes(lower)) matches.push(eq(leads.status, 'opted_out'))
+
+  // Rating as shown, "4,6" or "4.6": a prefix of the stored number ("5" finds 5.0).
+  if (/^\d([.,]\d?)?$/.test(term)) {
+    matches.push(sql`cast(${leads.rating} as text) like ${`${term.replace(',', '.')}%`}`)
+  }
+  // Phones are stored as +62...; let "0812 3456" or "+62 812-3456" find them too.
+  const digits = term.replace(/[\s-]/g, '')
+  if (/^0\d{3,}$/.test(digits)) matches.push(like(leads.phoneE164, `%62${digits.slice(1)}%`))
+  else if (/^\+?\d{4,}$/.test(digits)) matches.push(like(leads.phoneE164, `%${digits.replace('+', '')}%`))
+
+  return or(...matches)!
 }
 
 export function listLeads(db: Db, kind: LeadKindFilter = 'all', q?: string): Lead[] {

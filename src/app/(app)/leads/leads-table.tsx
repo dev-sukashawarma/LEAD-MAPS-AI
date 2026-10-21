@@ -1,13 +1,5 @@
 import type { Lead } from '@/lib/db/schema'
-
-const WA_LABELS: Record<string, string> = {
-  new: 'Baru',
-  queued: 'Antri chat AI',
-  contacted: 'Sudah dihubungi',
-  invalid: 'Bukan WA',
-  skipped_landline: 'Telepon kantor',
-  no_phone: 'Tanpa nomor',
-}
+import { KIND_LABELS, waStatusLabel } from '@/lib/leads/labels'
 
 const decimal = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 const integer = new Intl.NumberFormat('id-ID')
@@ -67,7 +59,7 @@ export function LeadsTable({ leads }: { leads: Lead[] }) {
                         l.kind === 'investor' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700'
                       }`}
                     >
-                      {l.kind === 'investor' ? 'Investor' : 'Bisnis'}
+                      {KIND_LABELS[l.kind]}
                     </span>
                   </td>
                   <td className="px-3 py-3">{l.city ?? '-'}</td>
@@ -120,7 +112,7 @@ export function LeadsTable({ leads }: { leads: Lead[] }) {
                     )}
                   </td>
                   <td className="px-3 py-3 whitespace-nowrap">
-                    {l.status === 'opted_out' ? 'Minta berhenti' : (WA_LABELS[l.waStatus] ?? l.waStatus)}
+                    {waStatusLabel(l)}
                   </td>
                 </tr>
               )
