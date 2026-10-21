@@ -1,0 +1,46 @@
+import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { getDb } from '@/lib/db/client'
+import { deleteWaAccount, getWaAccount, listWaAccounts, updateWaAccount } from '@/lib/wa-accounts/repo'
+import { accountView } from '@/lib/wa-accounts/view'
+
+type Params = { params: Promise<{ id: string }> }
+
+const actionSchema = z.object({ action: z.enum(['connect', 'logout']) })
+const labelSchema = z.object({ label: z.string().trim().max(40).nullable() })
+
+/** The worker owns the sockets; the web app only leaves it a command. */
+export async function POST(req: Request, { params }: Params) {
+  const id = Number((await params).id)
+  const parsed = actionSchema.safeParse(await req.json().catch(() => null))
+  if (!parsed.success) return NextResponse.json({ error: 'Aksi tidak valid' }, { status: 400 })
+  const db = getDb()
+  if (!getWaAccount(db, id)) return NextResponse.json({ error: 'Nomor tidak ditemukan' }, { status: 404 })
+  updateWaAccount(db, id, {
+    command: parsed.data.action,
+    ...(parsed.data.action === 'connect' ? { status: 'connecting' as const, error: null } : {}),
+  })
+  return NextResponse.json(await accountView(getWaAccount(db, id)!))
+}
+
+/** Renames a number ("CS 1"). */
+export async function PATCH(req: Request, { params }: Params) {
+  const id = Number((await params).id)
+  const parsed = labelSchema.safeParse(await req.json().catch(() => null))
+  if (!parsed.success) return NextResponse.json({ error: 'Nama nomor maksimal 40 karakter' }, { status: 400 })
+  const db = getDb()
+  if (!getWaAccount(db, id)) return NextResponse.json({ error: 'Nomor tidak ditemukan' }, { status: 404 })
+  updateWaAccount(db, id, { label: parsed.data.label || null })
+  return NextResponse.json(await accountView(getWaAccount(db, id)!))
+}
+
+/** Removes a number; the worker logs it out. The last number stays so there is always one to scan. */
+export async function DELETE(_req: Request, { params }: Params) {
+  const id = Number((await params).id)
+  const db = getDb()
+  if (listWaAccounts(db).length <= 1) {
+    return NextResponse.json({ error: 'Nomor terakhir tidak bisa dihapus. Pakai Putuskan.' }, { status: 400 })
+  }
+  if (!deleteWaAccount(db, id)) return NextResponse.json({ error: 'Nomor tidak ditemukan' }, { status: 404 })
+  return NextResponse.json({ ok: true })
+}

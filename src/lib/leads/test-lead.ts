@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm'
 import type { Db } from '@/lib/db/client'
 import { conversations, emailOutbox, emailThreads, leads, optOuts, outbox, type Lead } from '@/lib/db/schema'
 import { normalizePhone } from '@/lib/phone/normalize'
-import { getSettings } from '@/lib/settings/repo'
+import { accountWithPhone } from '@/lib/wa-accounts/repo'
 
 export type TestLeadInput = { name?: string | null; phone?: string | null; email?: string | null }
 
@@ -22,8 +22,7 @@ export function addTestLead(db: Db, input: TestLeadInput): { ok: true; lead: Lea
   if (phoneRaw) {
     phone = normalizePhone(phoneRaw, 'ID')
     if (!phone.e164) return { ok: false, error: 'Nomor WhatsApp tidak valid. Contoh: 0812 3456 7890' }
-    const linked = getSettings(db).waLinkPhone
-    if (linked && linked.replace(/\D/g, '') === phone.e164.replace(/\D/g, '')) {
+    if (accountWithPhone(db, phone.e164)) {
       return { ok: false, error: 'Itu nomor WhatsApp yang tersambung ke aplikasi. Pakai nomor lain, misalnya nomor pribadimu.' }
     }
   }

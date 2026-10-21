@@ -170,6 +170,9 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
   const [testName, setTestName] = useState('')
   const [testBusy, setTestBusy] = useState(false)
   const [testMessage, setTestMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  // WhatsApp: connected numbers, and the one chosen to send from when there are several.
+  const [numbers, setNumbers] = useState<{ id: number; name: string }[]>([])
+  const [fromId, setFromId] = useState<number | null>(null)
 
   const loadCandidates = useCallback(async () => {
     const res = await fetch(cfg.candidates)
@@ -183,8 +186,13 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
     if (channel === 'email') {
       setReady(Boolean(data?.configured))
     } else {
-      const wa = await fetch('/api/wa-link')
-      if (wa.ok) setReady((await wa.json()).status === 'connected')
+      const wa = await fetch('/api/wa-accounts')
+      if (wa.ok) {
+        const connected = ((await wa.json()) as { id: number; name: string; status: string }[]).filter((a) => a.status === 'connected')
+        setReady(connected.length > 0)
+        setNumbers(connected.map(({ id, name }) => ({ id, name })))
+        setFromId((current) => (current !== null && connected.some((a) => a.id === current) ? current : (connected[0]?.id ?? null)))
+      }
     }
   }, [cfg, channel])
 
@@ -276,7 +284,7 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
       const res = await fetch(cfg.start, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ leadIds, instructions: brief }),
+        body: JSON.stringify({ leadIds, instructions: brief, ...(channel === 'whatsapp' && numbers.length > 1 ? { waAccountId: fromId } : {}) }),
       })
       const data = await readJson<{ queued?: number; skipped?: number }>(res)
       if (!res.ok) {
@@ -591,6 +599,19 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
         </label>
 
         <div className="flex flex-wrap items-center gap-3">
+          {channel === 'whatsapp' && numbers.length > 1 && (
+            <label className="flex items-center gap-2 text-sm">
+              <span className="font-semibold">Kirim dari</span>
+              <span className="w-48">
+                <Select
+                  ariaLabel="Nomor WhatsApp pengirim"
+                  value={String(fromId ?? '')}
+                  onChange={(value) => setFromId(Number(value))}
+                  options={numbers.map((n) => ({ value: String(n.id), label: n.name }))}
+                />
+              </span>
+            </label>
+          )}
           <button
             onClick={tryOpener}
             disabled={busy !== null || selectedLeads.length === 0 || !briefReady}

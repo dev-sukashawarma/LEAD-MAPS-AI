@@ -1,11 +1,12 @@
-import { and, asc, count, eq, gte, inArray, lte } from 'drizzle-orm'
+import { and, asc, count, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm'
 import { buildTemplateParams, finishCampaignIfEmpty } from '@/lib/campaigns/repo'
 import { addMessage, getOrCreateConversation } from '@/lib/conversations/repo'
 import type { Db } from '@/lib/db/client'
-import { campaigns, leads, outbox, type OutboxItem } from '@/lib/db/schema'
+import { campaigns, conversations, leads, outbox, type OutboxItem } from '@/lib/db/schema'
 import { getSettings, updateSettings } from '@/lib/settings/repo'
 import type { AiResponder } from '@/lib/ai/responder'
 import { AI_OPENER_TEMPLATE } from '@/lib/outreach/start'
+import { connectedAccounts, updateWaAccount } from '@/lib/wa-accounts/repo'
 import type { WhatsAppClient } from '@/lib/whatsapp/client'
 import { classifyWaError, MAX_SEND_ATTEMPTS, RETRY_BACKOFF_MS } from '@/lib/whatsapp/errors'
 import { isWithinWorkingHours, nextWorkingStart, pickDelayMs } from './schedule'
@@ -20,19 +21,21 @@ export async function processOutbox(
 ): Promise<{ processed: boolean }> {
   const currentSettings = getSettings(db)
   if (currentSettings.globalPause) return { processed: false }
-  if (currentSettings.nextAllowedAt !== null && now.getTime() < currentSettings.nextAllowedAt) {
-    return { processed: false }
-  }
 
-  // Daily cap check (rolling 24h)
+  // Each linked number has its own pace and daily cap; without one (Cloud API) the global ones apply.
+  const connected = connectedAccounts(db)
+  const fallback = connected[0]?.id ?? null
   const since = new Date(now.getTime() - DAY_MS)
-  const sentLast24h = db
-    .select({ n: count() })
-    .from(outbox)
-    .where(and(eq(outbox.status, 'sent'), gte(outbox.sentAt, since)))
-    .get()?.n ?? 0
-
-  if (sentLast24h >= currentSettings.dailyCap) return { processed: false }
+  const senderReady = (sender: number | null): boolean => {
+    const nextAllowedAt =
+      sender === null ? currentSettings.nextAllowedAt : (connected.find((a) => a.id === sender)?.nextAllowedAt?.getTime() ?? null)
+    if (nextAllowedAt !== null && now.getTime() < nextAllowedAt) return false
+    const fromSender =
+      sender === null ? undefined : sender === fallback ? or(eq(outbox.waAccountId, sender), isNull(outbox.waAccountId)) : eq(outbox.waAccountId, sender)
+    const sentLast24h =
+      db.select({ n: count() }).from(outbox).where(and(eq(outbox.status, 'sent'), gte(outbox.sentAt, since), fromSender)).get()?.n ?? 0
+    return sentLast24h < currentSettings.dailyCap
+  }
 
   // Find candidate outbox items
   const candidates = db
@@ -55,6 +58,11 @@ export async function processOutbox(
     .all()
 
   for (const { item, campaign, lead } of candidates) {
+    // A message for a number that is offline waits for it; the others keep going.
+    const sender = item.waAccountId ?? fallback
+    if (item.waAccountId !== null && !connected.some((a) => a.id === item.waAccountId)) continue
+    if (!senderReady(sender)) continue
+
     if (!lead.phoneE164) {
       db.update(outbox).set({ status: 'failed', lastError: 'No phone number' }).where(eq(outbox.id, item.id)).run()
       finishCampaignIfEmpty(db, campaign.id)
@@ -90,7 +98,7 @@ export async function processOutbox(
           productInfo: currentSettings.productInfo,
           instructions: campaign.instructions?.trim() ? campaign.instructions : currentSettings.aiInstructions,
         })
-        ;({ messageId } = await wa.sendText(lead.phoneE164, body))
+        ;({ messageId } = await wa.sendText(lead.phoneE164, body, sender))
         author = 'ai'
       } else {
         const params = buildTemplateParams(campaign.variableMap, lead)
@@ -105,13 +113,15 @@ export async function processOutbox(
 
       // Success
       db.update(outbox)
-        .set({ status: 'sent', waMessageId: messageId, sentAt: now })
+        .set({ status: 'sent', waMessageId: messageId, sentAt: now, waAccountId: sender })
         .where(eq(outbox.id, item.id))
         .run()
 
       db.update(leads).set({ waStatus: 'contacted' }).where(eq(leads.id, lead.id)).run()
 
       const conv = getOrCreateConversation(db, lead.id, now)
+      // The chat stays on the number that opened it.
+      if (sender !== null) db.update(conversations).set({ waAccountId: sender }).where(eq(conversations.id, conv.id)).run()
       addMessage(db, {
         conversationId: conv.id,
         direction: 'out',
@@ -121,8 +131,9 @@ export async function processOutbox(
         status: 'sent',
       }, now)
 
-      const delay = pickDelayMs(currentSettings)
-      updateSettings(db, { nextAllowedAt: now.getTime() + delay })
+      const nextAllowedAt = now.getTime() + pickDelayMs(currentSettings)
+      if (sender === null) updateSettings(db, { nextAllowedAt })
+      else updateWaAccount(db, sender, { nextAllowedAt: new Date(nextAllowedAt) })
       finishCampaignIfEmpty(db, campaign.id)
       return { processed: true }
     } catch (err) {

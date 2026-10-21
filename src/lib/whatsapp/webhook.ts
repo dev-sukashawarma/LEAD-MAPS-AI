@@ -1,9 +1,10 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
 export type WaEvent =
-  | { kind: 'message'; from: string; waMessageId: string; body: string; timestamp: number }
+  /** `accountId`: which linked number received it (absent for the Cloud API). */
+  | { kind: 'message'; from: string; waMessageId: string; body: string; timestamp: number; accountId?: number }
   /** Sent by the owner from the linked phone (not by this app). */
-  | { kind: 'own_message'; to: string; waMessageId: string; body: string; timestamp: number }
+  | { kind: 'own_message'; to: string; waMessageId: string; body: string; timestamp: number; accountId?: number }
   | {
       kind: 'status'
       waMessageId: string

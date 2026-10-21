@@ -16,6 +16,7 @@ import {
 import { conversations, jobs, leads, messages } from '@/lib/db/schema'
 import { updateSettings } from '@/lib/settings/repo'
 import { testDb } from '../helpers/db'
+import { linkWhatsApp } from '../helpers/wa'
 import { fakeWa } from '../helpers/fakes'
 import { insertLead } from '../helpers/leads'
 
@@ -93,7 +94,7 @@ describe('conversations', () => {
 describe('manual replies with the QR-linked WhatsApp', () => {
   it('queues the reply for the worker, with no 24h window, and the worker sends it', async () => {
     const db = testDb()
-    updateSettings(db, { waLinkStatus: 'connected' })
+    linkWhatsApp(db)
     const lead = insertLead(db)
     const conv = getOrCreateConversation(db, lead.id, NOW)
     const web = fakeWa()

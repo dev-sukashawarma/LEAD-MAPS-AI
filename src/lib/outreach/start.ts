@@ -8,9 +8,18 @@ export const AI_OPENER_TEMPLATE = 'ai_opener'
 
 const dateLabel = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
-/** Queues the chosen leads for an AI-written first message; ineligible leads are skipped. */
-export function startAiOutreach(db: Db, leadIds: number[], instructions: string | null = null, now: Date = new Date()) {
-  return createCampaign(
+/**
+ * Queues the chosen leads for an AI-written first message; ineligible leads are skipped.
+ * `waAccountId` picks the number that sends them (and keeps their chats); empty means the first connected one.
+ */
+export function startAiOutreach(
+  db: Db,
+  leadIds: number[],
+  instructions: string | null = null,
+  now: Date = new Date(),
+  waAccountId: number | null = null,
+) {
+  const result = createCampaign(
     db,
     {
       name: `Chat AI ${dateLabel.format(now)}`,
@@ -22,6 +31,8 @@ export function startAiOutreach(db: Db, leadIds: number[], instructions: string 
     },
     now,
   )
+  if (waAccountId !== null) db.update(outbox).set({ waAccountId }).where(eq(outbox.campaignId, result.campaignId)).run()
+  return result
 }
 
 /** Brief of the latest batch that contacted this lead, falling back to the global one. */

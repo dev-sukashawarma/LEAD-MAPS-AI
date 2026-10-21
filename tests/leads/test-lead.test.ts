@@ -8,6 +8,7 @@ import { addTestLead } from '@/lib/leads/test-lead'
 import { startAiOutreach } from '@/lib/outreach/start'
 import { updateSettings } from '@/lib/settings/repo'
 import { testDb } from '../helpers/db'
+import { linkWhatsApp } from '../helpers/wa'
 
 describe('addTestLead', () => {
   it('adds the owner number as a lead the AI can contact', () => {
@@ -39,7 +40,7 @@ describe('addTestLead', () => {
 
   it('refuses the linked WhatsApp number and bad input', () => {
     const db = testDb()
-    updateSettings(db, { waLinkPhone: '+6285717054445' })
+    linkWhatsApp(db)
     expect(addTestLead(db, { phone: '085717054445' })).toMatchObject({ ok: false, error: expect.stringContaining('tersambung') })
     expect(addTestLead(db, { phone: '123' })).toMatchObject({ ok: false })
     expect(addTestLead(db, {})).toMatchObject({ ok: false })

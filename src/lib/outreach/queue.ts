@@ -2,6 +2,7 @@ import { and, count, desc, eq, gte, inArray, min, type SQL } from 'drizzle-orm'
 import type { Db } from '@/lib/db/client'
 import { leads, outbox } from '@/lib/db/schema'
 import { getSettings } from '@/lib/settings/repo'
+import { connectedAccounts } from '@/lib/wa-accounts/repo'
 
 export type OutreachQueue = { pending: number; sentLast24h: number; failed: number }
 
@@ -64,14 +65,19 @@ export function getOutreachStatus(db: Db, now: Date = new Date()): OutreachStatu
     .where(eq(outbox.status, 'pending'))
     .get()?.at
   let nextSendAt: Date | null = null
+  // With several numbers, the soonest one free sets the pace and each adds its own daily cap.
+  const accounts = connectedAccounts(db)
+  const paceAt = accounts.length
+    ? Math.min(...accounts.map((a) => a.nextAllowedAt?.getTime() ?? 0))
+    : (s.nextAllowedAt ?? 0)
   if (queue.pending > 0) {
-    const times = [now.getTime(), s.nextAllowedAt ?? 0, earliest ? new Date(earliest).getTime() : 0]
+    const times = [now.getTime(), paceAt, earliest ? new Date(earliest).getTime() : 0]
     nextSendAt = new Date(Math.max(...times))
   }
   return {
     ...queue,
     recent: recentOutbox(db),
-    dailyCap: s.dailyCap,
+    dailyCap: s.dailyCap * Math.max(1, accounts.length),
     paused: s.globalPause,
     pauseReason: s.pauseReason,
     nextSendAt,

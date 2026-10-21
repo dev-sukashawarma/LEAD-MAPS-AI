@@ -22,13 +22,6 @@ export type Settings = {
   globalPause: boolean
   pauseReason: string | null
   nextAllowedAt: number | null
-  /** Linked WhatsApp device, written by the worker and read by the Inbox. */
-  waLinkStatus: WaLinkStatus
-  waLinkQr: string | null
-  waLinkPhone: string | null
-  waLinkError: string | null
-  /** Request from the web app for the worker: connect or log out the linked device. */
-  waLinkCommand: 'connect' | 'logout' | null
   /** Telegram chat that receives conversation monitoring, paired with telegramLinkCode. */
   telegramChatId: number | null
   telegramChatName: string | null
@@ -78,8 +71,6 @@ export type StoredEmailAccount = {
   refreshTokenEnc?: string
 }
 
-export type WaLinkStatus = 'disconnected' | 'connecting' | 'qr' | 'connected'
-
 export const DEFAULT_SETTINGS: Settings = {
   productInfo: '',
   aiInstructions: '',
@@ -96,11 +87,6 @@ export const DEFAULT_SETTINGS: Settings = {
   globalPause: false,
   pauseReason: null,
   nextAllowedAt: null,
-  waLinkStatus: 'disconnected',
-  waLinkQr: null,
-  waLinkPhone: null,
-  waLinkError: null,
-  waLinkCommand: null,
   telegramChatId: null,
   telegramChatName: null,
   telegramLinkCode: null,

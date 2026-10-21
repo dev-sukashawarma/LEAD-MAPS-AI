@@ -119,6 +119,25 @@ export const campaigns = sqliteTable('campaigns', {
   createdAt: createdAt(),
 })
 
+export const WA_ACCOUNT_STATUSES = ['disconnected', 'connecting', 'qr', 'connected'] as const
+
+/** WhatsApp numbers linked by QR. The worker owns the sockets; the web app leaves commands here. */
+export const waAccounts = sqliteTable('wa_accounts', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  /** Name shown in the app, such as "CS 1"; the phone number is shown when empty. */
+  label: text('label'),
+  /** Folder name of the login session, next to the database. */
+  sessionDir: text('session_dir').notNull().unique(),
+  phone: text('phone'),
+  status: text('status', { enum: WA_ACCOUNT_STATUSES }).notNull().default('disconnected'),
+  qr: text('qr'),
+  error: text('error'),
+  command: text('command', { enum: ['connect', 'logout'] }),
+  /** Earliest time this number may send its next first message (pacing per number). */
+  nextAllowedAt: integer('next_allowed_at', { mode: 'timestamp_ms' }),
+  createdAt: createdAt(),
+})
+
 export const outbox = sqliteTable(
   'outbox',
   {
@@ -137,6 +156,8 @@ export const outbox = sqliteTable(
     waMessageId: text('wa_message_id'),
     lastError: text('last_error'),
     sentAt: integer('sent_at', { mode: 'timestamp_ms' }),
+    /** Number that sends this first message; empty means the first connected number. */
+    waAccountId: integer('wa_account_id').references(() => waAccounts.id, { onDelete: 'set null' }),
   },
   (t) => [uniqueIndex('outbox_lead').on(t.leadId)],
 )
@@ -150,6 +171,8 @@ export const conversations = sqliteTable('conversations', {
   mode: text('mode', { enum: ['ai', 'human'] }).notNull().default('ai'),
   needsHuman: integer('needs_human', { mode: 'boolean' }).notNull().default(false),
   aiReplyCount: integer('ai_reply_count').notNull().default(0),
+  /** Number this chat happens on; replies go out from it. Empty means the first connected number. */
+  waAccountId: integer('wa_account_id').references(() => waAccounts.id, { onDelete: 'set null' }),
   lastInboundAt: integer('last_inbound_at', { mode: 'timestamp_ms' }),
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
     .notNull()
@@ -251,6 +274,7 @@ export const settings = sqliteTable('settings', {
 })
 
 export type Campaign = typeof campaigns.$inferSelect
+export type WaAccount = typeof waAccounts.$inferSelect
 export type OutboxItem = typeof outbox.$inferSelect
 export type Conversation = typeof conversations.$inferSelect
 export type Message = typeof messages.$inferSelect

@@ -9,7 +9,7 @@ import {
   type Lead,
   type Message,
 } from '@/lib/db/schema'
-import { getSettings } from '@/lib/settings/repo'
+import { accountName, listWaAccounts, usesLinkedWhatsApp } from '@/lib/wa-accounts/repo'
 import type { WhatsAppClient } from '@/lib/whatsapp/client'
 
 export const REPLY_WINDOW_MS = 24 * 60 * 60_000
@@ -31,6 +31,8 @@ export type ConversationListItem = Conversation & {
   lastMessage: string | null
   /** The lead's latest message is unanswered and the AI is not going to answer it. */
   needsReply: boolean
+  /** Which of our numbers the chat is on, only when more than one number is linked. */
+  waAccountName: string | null
 }
 
 /**
@@ -111,6 +113,12 @@ export function listConversations(db: Db): ConversationListItem[] {
     .innerJoin(leads, eq(conversations.leadId, leads.id))
     .orderBy(desc(conversations.updatedAt))
     .all()
+  const accounts = listWaAccounts(db)
+  const nameOf = (id: number | null) => {
+    if (accounts.length < 2) return null
+    const account = accounts.find((a) => a.id === id) ?? accounts.find((a) => a.status === 'connected') ?? accounts[0]
+    return accountName(account)
+  }
   return rows.map(({ conversation, lead }) => {
     const last = db
       .select({ body: messages.body, direction: messages.direction })
@@ -126,6 +134,7 @@ export function listConversations(db: Db): ConversationListItem[] {
       optedOut: lead.status === 'opted_out',
       lastMessage: last?.body ?? null,
       needsReply: waitingForHuman(conversation.needsHuman, last?.direction, hasPendingAiReply(db, conversation.id)),
+      waAccountName: nameOf(conversation.waAccountId),
     }
   })
 }
@@ -173,7 +182,7 @@ export async function sendManualReply(
     // The QR-linked account lives in the worker, which sends this on its next tick.
     addMessage(db, { conversationId: id, direction: 'out', author: 'human', body, status: 'pending' }, now)
   } else {
-    const { messageId } = await wa.sendText(detail.lead.phoneE164, body)
+    const { messageId } = await wa.sendText(detail.lead.phoneE164, body, detail.conversation.waAccountId)
     addMessage(db, { conversationId: id, direction: 'out', author: 'human', body, waMessageId: messageId, status: 'sent' }, now)
   }
   // Someone answered by hand, so the handoff is dealt with and the AI takes the lead's next
@@ -182,15 +191,12 @@ export async function sendManualReply(
   return { ok: true }
 }
 
-/** Chats go through the WhatsApp account linked by QR: no 24-hour window applies. */
-export function usesLinkedWhatsApp(db: Db): boolean {
-  return getSettings(db).waLinkStatus === 'connected'
-}
+export { usesLinkedWhatsApp }
 
 /** Sends manual replies queued from the Inbox through the worker's WhatsApp account. */
 export async function processManualReplies(db: Db, wa: WhatsAppClient): Promise<number> {
   const pending = db
-    .select({ id: messages.id, body: messages.body, phone: leads.phoneE164 })
+    .select({ id: messages.id, body: messages.body, phone: leads.phoneE164, waAccountId: conversations.waAccountId })
     .from(messages)
     .innerJoin(conversations, eq(messages.conversationId, conversations.id))
     .innerJoin(leads, eq(conversations.leadId, leads.id))
@@ -200,7 +206,7 @@ export async function processManualReplies(db: Db, wa: WhatsAppClient): Promise<
   for (const m of pending) {
     try {
       if (!m.phone) throw new Error('Lead has no phone number')
-      const { messageId } = await wa.sendText(m.phone, m.body)
+      const { messageId } = await wa.sendText(m.phone, m.body, m.waAccountId)
       db.update(messages).set({ status: 'sent', waMessageId: messageId }).where(eq(messages.id, m.id)).run()
     } catch (err) {
       console.error(`Manual reply ${m.id} failed:`, err)

@@ -4,6 +4,7 @@ import { addMessage, flagNeedsHuman, getOrCreateConversation, sendManualReply } 
 import { getSettings, updateSettings } from '@/lib/settings/repo'
 import type { TelegramClient } from '@/lib/telegram/client'
 import { testDb } from '../helpers/db'
+import { linkWhatsApp } from '../helpers/wa'
 import { fakeWa } from '../helpers/fakes'
 import { insertLead } from '../helpers/leads'
 
@@ -59,7 +60,7 @@ describe('processHumanAlerts', () => {
     expect(Object.keys(getSettings(db).humanAlerts)).toEqual([`wa:${conv.id}`])
 
     // Answered by hand: the handoff ends and the alert record is dropped.
-    updateSettings(db, { waLinkStatus: 'connected' })
+    linkWhatsApp(db)
     expect(await sendManualReply(db, fakeWa().client, conv.id, 'JNE bisa Kak')).toEqual({ ok: true })
     await processHumanAlerts(db, { telegram: tg.client })
     expect(getSettings(db).humanAlerts).toEqual({})

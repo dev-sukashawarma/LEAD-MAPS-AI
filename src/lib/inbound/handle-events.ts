@@ -61,9 +61,9 @@ export async function handleWaEvents(
       const msgTime = new Date(ev.timestamp)
       const conv = getOrCreateConversation(db, lead.id, now)
 
-      // Update conversation
+      // Update conversation; replies go out from the number the lead wrote to
       db.update(conversations)
-        .set({ lastInboundAt: msgTime, updatedAt: now })
+        .set({ lastInboundAt: msgTime, updatedAt: now, ...(ev.accountId ? { waAccountId: ev.accountId } : {}) })
         .where(eq(conversations.id, conv.id))
         .run()
 

@@ -19,6 +19,8 @@ type ConversationListItem = {
   lastMessage: string | null
   needsReply: boolean
   updatedAt: string
+  /** WhatsApp list: which of our numbers, when more than one is linked. */
+  waAccountName?: string | null
 }
 
 type Message = {
@@ -260,7 +262,14 @@ export function ChatInbox({ channel }: { channel: Channel }) {
                     </span>
                   )}
                 </div>
-                <div className="mt-0.5 truncate text-xs text-slate-500">{c.leadContact ?? c.leadPhone}</div>
+                <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-slate-500">
+                  <span className="truncate">{c.leadContact ?? c.leadPhone}</span>
+                  {c.waAccountName && (
+                    <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800" title="Nomor WhatsApp yang dipakai">
+                      via {c.waAccountName}
+                    </span>
+                  )}
+                </div>
                 <div className="mt-1.5 truncate text-xs text-slate-600">{c.lastMessage || 'Belum ada pesan'}</div>
                 {c.needsReply && (
                   <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-800 ring-1 ring-red-200">

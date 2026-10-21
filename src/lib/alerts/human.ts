@@ -17,6 +17,8 @@ export type HumanAlert = {
   question: string
   reason: string
   link: string | null
+  /** Which of our WhatsApp numbers, when more than one is linked. */
+  via?: string | null
 }
 
 const MAX_QUESTION = 400
@@ -61,6 +63,7 @@ export function pendingHumanAlerts(db: Db, appUrl?: string): (HumanAlert & { mes
       contact: c.leadPhone,
       question: last.body,
       reason: reasonFor(c.mode, c.needsHuman, 'whatsapp', last.body, c.intent),
+      via: c.waAccountName,
       link: appUrl ? `${appUrl}/inbox` : null,
     })
   }
@@ -91,10 +94,12 @@ const digits = (phone: string | null | undefined) => (phone ?? '').replace(/\D/g
 
 const clip = (text: string) => (text.length > MAX_QUESTION ? `${text.slice(0, MAX_QUESTION)}…` : text)
 
+const channelLabel = (a: HumanAlert) => (a.channel === 'email' ? 'Email' : a.via ? `WhatsApp ${a.via}` : 'WhatsApp')
+
 export function alertText(a: HumanAlert): string {
   return [
     '🔴 Perlu dibalas manusia',
-    `${a.leadName}${a.contact ? ` (${a.contact})` : ''} · ${a.channel === 'email' ? 'Email' : 'WhatsApp'}`,
+    `${a.leadName}${a.contact ? ` (${a.contact})` : ''} · ${channelLabel(a)}`,
     `Pesan terakhir: "${clip(a.question)}"`,
     `Kenapa: ${a.reason}`,
     a.link ? `Balas di: ${a.link}` : null,
@@ -106,7 +111,7 @@ export function alertText(a: HumanAlert): string {
 export function alertHtml(a: HumanAlert): string {
   return [
     '🔴 <b>Perlu dibalas manusia</b>',
-    `<b>${escapeHtml(a.leadName)}</b>${a.contact ? ` · ${escapeHtml(a.contact)}` : ''} · ${a.channel === 'email' ? 'Email' : 'WhatsApp'}`,
+    `<b>${escapeHtml(a.leadName)}</b>${a.contact ? ` · ${escapeHtml(a.contact)}` : ''} · ${escapeHtml(channelLabel(a))}`,
     `Pesan terakhir: <i>${escapeHtml(clip(a.question))}</i>`,
     `Kenapa: ${escapeHtml(a.reason)}`,
     a.link ? `<a href="${escapeHtml(a.link)}">Buka dan balas</a>` : null,

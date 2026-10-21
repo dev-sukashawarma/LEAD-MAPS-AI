@@ -1,14 +1,13 @@
-import path from 'node:path'
 import { getDb } from '@/lib/db/client'
 import { defaultEnrichDeps } from '@/lib/enrich/website'
 import { loadCities } from '@/lib/places/cities'
 import { createPlacesClient } from '@/lib/places/client'
 import { getAiResponder, getWhatsAppClient } from '@/lib/services'
-import { updateSettings } from '@/lib/settings/repo'
 import { emailConfigKey, resolveEmailConfig } from '@/lib/email/config'
 import { createEmailClients } from '@/lib/email/clients'
 import { createTelegramClient } from '@/lib/telegram/client'
-import { LinkedWhatsApp } from '@/worker/linked-whatsapp'
+import { ensureFirstAccount } from '@/lib/wa-accounts/repo'
+import { WhatsAppAccounts } from '@/worker/wa-accounts'
 import { tick, type WorkerContext } from '@/worker/tick'
 
 // Short cycle so lead replies are picked up quickly; each tick is cheap when idle.
@@ -32,15 +31,10 @@ async function main() {
     appUrl: process.env.APP_URL || undefined,
   }
 
-  // WhatsApp account linked by QR from the Inbox; preferred over the Cloud API when connected.
-  // In Docker this points into the persistent volume, next to the database.
-  const sessionDir = process.env.WA_SESSION_DIR || path.join(process.cwd(), 'data', 'wa-session')
-  const linked = new LinkedWhatsApp(db, sessionDir)
-  if (linked.hasSession()) {
-    await linked.start().catch((err) => console.error('Linked WhatsApp start failed:', err))
-  } else {
-    updateSettings(db, { waLinkStatus: 'disconnected', waLinkQr: null, waLinkPhone: null })
-  }
+  // WhatsApp numbers linked by QR from the WhatsApp AI page; preferred over the Cloud API.
+  // Login sessions live in the persistent volume, next to the database.
+  ensureFirstAccount(db)
+  const whatsapp = new WhatsAppAccounts(db, cloudWa)
 
   let stopping = false
   const shutdown = () => {
@@ -70,8 +64,8 @@ async function main() {
   while (!stopping) {
     try {
       refreshEmail()
-      await linked.handleCommands()
-      ctx.wa = linked.isConnected() ? linked : cloudWa
+      await whatsapp.sync()
+      ctx.wa = whatsapp.isConnected() ? whatsapp : cloudWa
       await tick(ctx)
     } catch (err) {
       console.error('Worker tick failed:', err)

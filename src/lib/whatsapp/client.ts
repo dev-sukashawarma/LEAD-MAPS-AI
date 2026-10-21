@@ -14,9 +14,10 @@ export interface WhatsAppClient {
     to: string,
     template: { name: string; lang: string; params: string[] },
   ): Promise<{ messageId: string }>
-  sendText(to: string, body: string): Promise<{ messageId: string }>
+  /** `from` picks which linked number sends it; empty means the first connected number. */
+  sendText(to: string, body: string, from?: number | null): Promise<{ messageId: string }>
   /** Shows "typing..." to the lead while a reply is being written (linked WhatsApp only). */
-  sendTyping?(to: string): Promise<void>
+  sendTyping?(to: string, from?: number | null): Promise<void>
 }
 
 type Options = {

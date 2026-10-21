@@ -62,7 +62,7 @@ export async function processAiJobs(
 
       try {
         const confirmation = optOutConfirmation(lead.country)
-        await wa.sendText(lead.phoneE164, confirmation)
+        await wa.sendText(lead.phoneE164, confirmation, conv.waAccountId)
         addMessage(db, {
           conversationId: conv.id,
           direction: 'out',
@@ -147,7 +147,7 @@ export async function processAiJobs(
       }))
 
       // The lead sees "typing..." while the AI writes, instead of silence.
-      await wa.sendTyping?.(lead.phoneE164).catch(() => {})
+      await wa.sendTyping?.(lead.phoneE164, conv.waAccountId).catch(() => {})
       const decision = await ai.respond({
         leadName: lead.name,
         lead: { kind: lead.kind, category: lead.category, city: lead.city, rating: lead.rating, ratingCount: lead.ratingCount, about: lead.about },
@@ -170,7 +170,7 @@ export async function processAiJobs(
 
         // The AI writes the goodbye in the lead's own language; fall back to a fixed one.
         const confirmation = decision.reply.trim() || optOutConfirmation(lead.country)
-        await wa.sendText(lead.phoneE164, confirmation)
+        await wa.sendText(lead.phoneE164, confirmation, conv.waAccountId)
         addMessage(db, {
           conversationId: conv.id,
           direction: 'out',
@@ -183,7 +183,7 @@ export async function processAiJobs(
       } else if (decision.intent === 'needs_human') {
         // Send the holding reply ("saya cek dulu ke tim ya") so the lead is not left hanging.
         if (decision.reply.trim()) {
-          const { messageId } = await wa.sendText(lead.phoneE164, decision.reply)
+          const { messageId } = await wa.sendText(lead.phoneE164, decision.reply, conv.waAccountId)
           addMessage(db, { conversationId: conv.id, direction: 'out', author: 'ai', body: decision.reply, waMessageId: messageId, status: 'sent' }, now)
         }
         flagNeedsHuman(db, conv.id)
@@ -192,7 +192,7 @@ export async function processAiJobs(
         // The lead responded well: a short bridge line, then the owner takes the chat over to close.
         // The AI stays out of it until the owner hands it back ("Serahkan ke AI").
         if (decision.reply.trim()) {
-          const { messageId } = await wa.sendText(lead.phoneE164, decision.reply)
+          const { messageId } = await wa.sendText(lead.phoneE164, decision.reply, conv.waAccountId)
           addMessage(db, { conversationId: conv.id, direction: 'out', author: 'ai', body: decision.reply, waMessageId: messageId, status: 'sent' }, now)
         }
         db.update(conversations).set({ mode: 'human', needsHuman: true, updatedAt: now }).where(eq(conversations.id, conv.id)).run()
@@ -200,7 +200,7 @@ export async function processAiJobs(
       } else if (!decision.reply.trim()) {
         // The AI saw an automated message (greeting, away notice, menu): stay quiet.
       } else {
-        const { messageId } = await wa.sendText(lead.phoneE164, decision.reply)
+        const { messageId } = await wa.sendText(lead.phoneE164, decision.reply, conv.waAccountId)
         addMessage(db, {
           conversationId: conv.id,
           direction: 'out',
