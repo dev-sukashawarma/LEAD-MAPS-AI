@@ -149,7 +149,7 @@ export default async function LeadsPage({
             name="q"
             defaultValue={q}
             maxLength={100}
-            placeholder="Cari di semua kolom: nama, jenis, kota, rating, telepon, website, email, LinkedIn, status WA..."
+            placeholder="Cari lead..."
             className="w-full rounded-xl border border-slate-200 bg-paper py-2.5 pr-3.5 pl-10 text-sm focus:border-amber-400 focus:ring-2 focus:ring-amber-200 focus:outline-none"
           />
         </label>
