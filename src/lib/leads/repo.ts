@@ -1,5 +1,5 @@
 import tzlookup from '@photostructure/tz-lookup'
-import { and, count, desc, eq, inArray } from 'drizzle-orm'
+import { and, count, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm'
 import type { Db } from '@/lib/db/client'
 import { leads, searchResults, searches, type Lead } from '@/lib/db/schema'
 import { isSocialProfile } from '@/lib/enrich/website'
@@ -64,9 +64,47 @@ export function saveLeads(db: Db, searchId: number, placeIds: string[]): { saved
 
 export type LeadKindFilter = Lead['kind'] | 'all'
 
-export function listLeads(db: Db, kind: LeadKindFilter = 'all'): Lead[] {
-  const query = db.select().from(leads)
-  return (kind === 'all' ? query : query.where(eq(leads.kind, kind))).orderBy(desc(leads.id)).all()
+/** Leads of one kind whose name, category, city, phone, email or website contains `q`. */
+function leadFilter(kind: LeadKindFilter, q?: string): SQL | undefined {
+  const conditions: SQL[] = []
+  if (kind !== 'all') conditions.push(eq(leads.kind, kind))
+  const term = q?.trim()
+  if (term) {
+    const pattern = `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+    const fields = [leads.name, leads.category, leads.city, leads.phoneE164, leads.email, leads.website]
+    conditions.push(or(...fields.map((field) => sql`${field} like ${pattern} escape '\\'`))!)
+  }
+  return conditions.length > 0 ? and(...conditions) : undefined
+}
+
+export function listLeads(db: Db, kind: LeadKindFilter = 'all', q?: string): Lead[] {
+  return db.select().from(leads).where(leadFilter(kind, q)).orderBy(desc(leads.id)).all()
+}
+
+export type LeadPage = { rows: Lead[]; total: number; page: number; pages: number; pageSize: number }
+
+/** One page of leads, newest first; an out-of-range page is clamped to the last one. */
+export function pageLeads(
+  db: Db,
+  { kind = 'all', q, page = 1, pageSize = 15 }: { kind?: LeadKindFilter; q?: string; page?: number; pageSize?: number },
+): LeadPage {
+  const where = leadFilter(kind, q)
+  const total = db.select({ n: count() }).from(leads).where(where).get()?.n ?? 0
+  const pages = Math.max(1, Math.ceil(total / pageSize))
+  const current = Math.min(Math.max(1, Math.floor(page) || 1), pages)
+  const rows = db
+    .select()
+    .from(leads)
+    .where(where)
+    .orderBy(desc(leads.id))
+    .limit(pageSize)
+    .offset((current - 1) * pageSize)
+    .all()
+  return { rows, total, page: current, pages, pageSize }
+}
+
+export function countPendingEnrichment(db: Db): number {
+  return db.select({ n: count() }).from(leads).where(eq(leads.enrichStatus, 'pending')).get()?.n ?? 0
 }
 
 export function countLeadsByKind(db: Db): Record<LeadKindFilter, number> {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { leads, searchResults } from '@/lib/db/schema'
-import { countLeadsByKind, listLeads, saveLeads } from '@/lib/leads/repo'
+import { countLeadsByKind, listLeads, pageLeads, saveLeads } from '@/lib/leads/repo'
+import { insertLead } from '../helpers/leads'
 import { createSearch } from '@/lib/searches/run'
 import { testDb } from '../helpers/db'
 
@@ -92,5 +93,39 @@ describe('listLeads by kind', () => {
     expect(listLeads(db, 'investor').map((l) => l.placeId)).toEqual(['i2', 'i1'])
     expect(listLeads(db).length).toBe(3)
     expect(countLeadsByKind(db)).toEqual({ all: 3, business: 1, investor: 2 })
+  })
+})
+
+describe('pageLeads', () => {
+  it('pages newest first, 15 per page, and clamps out-of-range pages', () => {
+    const db = testDb()
+    for (let i = 1; i <= 32; i++) insertLead(db, { name: `Lead nomor ${i}` })
+    const first = pageLeads(db, {})
+    expect(first).toMatchObject({ total: 32, page: 1, pages: 3, pageSize: 15 })
+    expect(first.rows).toHaveLength(15)
+    expect(first.rows[0].name).toBe('Lead nomor 32')
+    const last = pageLeads(db, { page: 3 })
+    expect(last.rows.map((l) => l.name)).toEqual(['Lead nomor 2', 'Lead nomor 1'])
+    expect(pageLeads(db, { page: 99 }).page).toBe(3)
+    expect(pageLeads(db, { page: 0 }).page).toBe(1)
+  })
+
+  it('searches name, category, city, phone, email and website, case-insensitively and literally', () => {
+    const db = testDb()
+    insertLead(db, { name: 'Kumo Shabu', category: 'Restoran Jepang', city: 'Jakarta' })
+    insertLead(db, { name: 'Kopi Kenangan', category: 'Kedai Kopi', city: 'Bandung', email: 'halo@kopi.id' })
+    insertLead(db, { name: 'Diskon 100%_promo', city: 'Surabaya', website: 'https://www.ismaya.com/brands/markette', kind: 'investor' })
+    const names = (q: string, kind: 'all' | 'business' | 'investor' = 'all') => pageLeads(db, { q, kind }).rows.map((l) => l.name)
+
+    expect(names('kumo')).toEqual(['Kumo Shabu'])
+    expect(names('jepang')).toEqual(['Kumo Shabu'])
+    expect(names('bandung')).toEqual(['Kopi Kenangan'])
+    expect(names('halo@kopi')).toEqual(['Kopi Kenangan'])
+    expect(names('ismaya')).toEqual(['Diskon 100%_promo'])
+    expect(names('100%_')).toEqual(['Diskon 100%_promo'])
+    expect(names('%')).toEqual(['Diskon 100%_promo'])
+    expect(names('ismaya', 'business')).toEqual([])
+    expect(pageLeads(db, { q: '  ' }).total).toBe(3)
+    expect(listLeads(db, 'all', 'kopi').map((l) => l.name)).toEqual(['Kopi Kenangan'])
   })
 })
