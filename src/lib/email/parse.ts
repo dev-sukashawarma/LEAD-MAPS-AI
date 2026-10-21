@@ -32,9 +32,11 @@ const QUOTE_HEADERS = [
 export function stripQuoted(text: string): string {
   const lines = text.replace(/\r\n/g, '\n').split('\n')
   const kept: string[] = []
-  for (const line of lines) {
+  for (const [i, line] of lines.entries()) {
     const trimmed = line.trim()
-    if (QUOTE_HEADERS.some((re) => re.test(trimmed))) break
+    // Gmail wraps a long "Pada …, Nama <email>\nmenulis:" line, so also try it joined with the next.
+    const joined = `${trimmed} ${lines[i + 1]?.trim() ?? ''}`
+    if (QUOTE_HEADERS.some((re) => re.test(trimmed) || re.test(joined))) break
     if (trimmed.startsWith('>')) continue
     kept.push(line)
   }

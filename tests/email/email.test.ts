@@ -78,6 +78,10 @@ describe('parsing incoming email', () => {
   it('keeps only the new text of a reply', () => {
     expect(stripQuoted('Boleh, berapa harganya?\n\nPada Sel, 21 Okt 2026 Maulana menulis:\n> Halo tim\n> ...')).toBe('Boleh, berapa harganya?')
     expect(stripQuoted('Sounds good.\r\n\r\nOn Tue, Oct 21, 2026 at 10:00 Maulana wrote:\r\n> hi')).toBe('Sounds good.')
+    // Gmail wraps the attribution line when the name and address are long.
+    expect(
+      stripQuoted('Wahh kebetulan banget saya butuh warna coklat apakah ada??\n\nPada Rab, 21 Okt 2026 15.14, Maulana Yusuf <myemailyusuf01@gmail.com>\nmenulis:\n\n> Halo Kak,'),
+    ).toBe('Wahh kebetulan banget saya butuh warna coklat apakah ada??')
   })
 
   it('reads threading headers, the sender and autoresponder mail', async () => {
