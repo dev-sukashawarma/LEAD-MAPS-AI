@@ -1,5 +1,6 @@
 import type { Lead } from '@/lib/db/schema'
 import { KIND_LABELS, waStatusLabel } from '@/lib/leads/labels'
+import { DeleteLeadButton } from './delete-lead-button'
 
 const decimal = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 const integer = new Intl.NumberFormat('id-ID')
@@ -43,6 +44,9 @@ export function LeadsTable({ leads }: { leads: Lead[] }) {
               <th className="px-3 py-2.5 font-medium">Email</th>
               <th className="px-3 py-2.5 font-medium">LinkedIn</th>
               <th className="px-3 py-2.5 font-medium">Status WA</th>
+              <th className="px-3 py-2.5 font-medium">
+                <span className="sr-only">Aksi</span>
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -113,6 +117,9 @@ export function LeadsTable({ leads }: { leads: Lead[] }) {
                   </td>
                   <td className="px-3 py-3 whitespace-nowrap">
                     {waStatusLabel(l)}
+                  </td>
+                  <td className="px-1 py-3 text-right">
+                    <DeleteLeadButton id={l.id} name={l.name} />
                   </td>
                 </tr>
               )

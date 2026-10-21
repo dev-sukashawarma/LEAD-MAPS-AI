@@ -155,3 +155,10 @@ export function countLeadsByKind(db: Db): Record<LeadKindFilter, number> {
   const investor = byKind.investor ?? 0
   return { all: business + investor, business, investor }
 }
+/**
+ * Removes a saved lead with its chats, emails and queued messages. Opt-outs are kept, so a
+ * number that asked not to be contacted stays protected if the lead is saved again.
+ */
+export function deleteLead(db: Db, id: number): boolean {
+  return db.delete(leads).where(eq(leads.id, id)).run().changes > 0
+}
