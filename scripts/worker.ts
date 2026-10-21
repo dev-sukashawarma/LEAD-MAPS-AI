@@ -9,7 +9,8 @@ import { createTelegramClient } from '@/lib/telegram/client'
 import { LinkedWhatsApp } from '@/worker/linked-whatsapp'
 import { tick, type WorkerContext } from '@/worker/tick'
 
-const INTERVAL_MS = 5000
+// Short cycle so lead replies are picked up quickly; each tick is cheap when idle.
+const INTERVAL_MS = 2000
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 async function main() {

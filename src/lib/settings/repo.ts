@@ -52,7 +52,7 @@ export const DEFAULT_SETTINGS: Settings = {
   endHour: 17,
   aiAutoReply: true,
   maxAiReplies: 10,
-  replyDelaySec: 20,
+  replyDelaySec: 5,
   globalPause: false,
   pauseReason: null,
   nextAllowedAt: null,
@@ -80,7 +80,7 @@ export const settingsPatchSchema = z
     endHour: z.number().int().min(1).max(24),
     aiAutoReply: z.boolean(),
     maxAiReplies: z.number().int().min(1).max(50),
-    replyDelaySec: z.number().int().min(5).max(600),
+    replyDelaySec: z.number().int().min(3).max(600),
   })
   .partial()
   .strict()

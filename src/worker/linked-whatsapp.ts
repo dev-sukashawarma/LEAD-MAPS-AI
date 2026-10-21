@@ -158,6 +158,14 @@ export class LinkedWhatsApp implements WhatsAppClient {
     throw new Error('Template hanya untuk WhatsApp Cloud API; akun tertaut mengirim teks biasa')
   }
 
+  async sendTyping(to: string): Promise<void> {
+    const sock = this.sock
+    if (!sock || !this.connected) return
+    const jid = `${to.replace(/\D/g, '')}@s.whatsapp.net`
+    await sock.presenceSubscribe(jid).catch(() => {})
+    await sock.sendPresenceUpdate('composing', jid).catch(() => {})
+  }
+
   async sendText(to: string, body: string): Promise<{ messageId: string }> {
     const sock = this.sock
     if (!sock || !this.connected) throw new Error('WhatsApp tertaut belum terhubung')
@@ -167,7 +175,7 @@ export class LinkedWhatsApp implements WhatsAppClient {
     // Look like a person typing rather than an instant bot reply.
     await sock.presenceSubscribe(found.jid).catch(() => {})
     await sock.sendPresenceUpdate('composing', found.jid).catch(() => {})
-    await sleep(1500 + Math.random() * 2500)
+    await sleep(800 + Math.random() * 1200)
     await sock.sendPresenceUpdate('paused', found.jid).catch(() => {})
 
     const sent = await sock.sendMessage(found.jid, { text: body })

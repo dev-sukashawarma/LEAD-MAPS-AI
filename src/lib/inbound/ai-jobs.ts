@@ -146,6 +146,8 @@ export async function processAiJobs(
         content: m.body,
       }))
 
+      // The lead sees "typing..." while the AI writes, instead of silence.
+      await wa.sendTyping?.(lead.phoneE164).catch(() => {})
       const decision = await ai.respond({
         leadName: lead.name,
         lead: { kind: lead.kind, category: lead.category, city: lead.city, rating: lead.rating, ratingCount: lead.ratingCount, about: lead.about },

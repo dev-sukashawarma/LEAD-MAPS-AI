@@ -27,7 +27,7 @@ const DEFAULTS: Form = {
   endHour: 17,
   aiAutoReply: true,
   maxAiReplies: 10,
-  replyDelaySec: 20,
+  replyDelaySec: 5,
 }
 
 const inputClass =
@@ -247,7 +247,7 @@ export default function SettingsPage() {
             >
               <input
                 type="number"
-                min={5}
+                min={3}
                 max={600}
                 className={inputClass}
                 value={form.replyDelaySec}

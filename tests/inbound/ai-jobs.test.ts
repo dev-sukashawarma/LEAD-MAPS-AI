@@ -141,7 +141,7 @@ describe('processAiJobs one reply per chat', () => {
     say('Ini apa ya?', new Date(NOW.getTime() + 5_000))
     const wa = fakeWa()
 
-    await processAiJobs(db, wa.client, ai(), new Date(NOW.getTime() + 10_000))
+    await processAiJobs(db, wa.client, ai(), new Date(NOW.getTime() + 7_000))
     expect(wa.calls).toHaveLength(0)
     expect(pendingJobs()).toBe(1)
 
@@ -254,5 +254,21 @@ describe('processAiJobs handoff and prospect profile', () => {
     expect(seen).toEqual({ kind: 'business', category: 'Restoran Jepang', city: 'Jakarta', rating: 4.6, ratingCount: 330, about: 'Restoran shabu-shabu.' })
     expect(wa.calls).toEqual([{ kind: 'text', to: '+6281111111111', body: 'Untuk 12 cabang saya cek dulu ke tim ya Kak.' }])
     expect(db.select().from(conversations).where(eq(conversations.id, conv.id)).get()!.needsHuman).toBe(true)
+  })
+})
+
+describe('processAiJobs typing indicator', () => {
+  it('shows typing to the lead before the AI writes', async () => {
+    const db = testDb()
+    const lead = insertLead(db, { phoneE164: '+6281234500000' })
+    const conv = getOrCreateConversation(db, lead.id, NOW)
+    db.update(conversations).set({ lastInboundAt: NOW }).where(eq(conversations.id, conv.id)).run()
+    const msg = addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body: 'Halo' }, NOW)
+    db.insert(jobs).values({ type: 'ai_reply', payload: { conversationId: conv.id, messageId: msg.id }, status: 'pending' }).run()
+    const order: string[] = []
+    const wa = fakeWa()
+    const client = { ...wa.client, sendTyping: async (to: string) => void order.push(`typing ${to}`) }
+    await processAiJobs(db, client, { respond: async () => (order.push('ai'), { reply: 'Halo Kak', intent: 'question' as const }) }, LATER)
+    expect(order).toEqual(['typing +6281234500000', 'ai'])
   })
 })
