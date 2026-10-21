@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useConfirm } from '@/components/confirm-dialog'
 import { Select } from '@/components/select'
 
 type Recipient = { id: number; name: string; scope: 'all' | 'alerts' }
@@ -25,6 +26,9 @@ export function TelegramCard() {
   const [status, setStatus] = useState<Status | null>(null)
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
+  // Shown when the browser does not allow copying, so the link can be selected by hand.
+  const [showLink, setShowLink] = useState(false)
+  const { dialog, confirm } = useConfirm()
 
   const load = () =>
     fetch('/api/telegram')
@@ -79,12 +83,13 @@ export function TelegramCard() {
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {
-      window.prompt('Salin link undangan ini:', invite)
+      setShowLink(true)
     }
   }
 
   return (
     <div className="space-y-3 rounded-xl border border-slate-200 p-4">
+      {dialog}
       {status.recipients.length > 0 ? (
         <ul className="divide-y divide-slate-100">
           {status.recipients.map((r) => (
@@ -105,7 +110,15 @@ export function TelegramCard() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => window.confirm(`Berhenti kirim notifikasi ke ${r.name}?`) && act({ action: 'remove', id: r.id })}
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: `Hapus ${r.name}?`,
+                      message: 'Bot berhenti mengirim notifikasi ke chat ini. Bisa diundang lagi kapan saja.',
+                      confirmLabel: 'Hapus penerima',
+                      danger: true,
+                    })
+                    if (ok) act({ action: 'remove', id: r.id })
+                  }}
                   disabled={busy}
                   className="rounded-lg px-2 py-2 text-sm text-slate-400 hover:text-red-600 disabled:opacity-50"
                 >
@@ -142,6 +155,15 @@ export function TelegramCard() {
                 Batal
               </button>
             </div>
+          )}
+          {showLink && invite && (
+            <input
+              readOnly
+              value={invite}
+              onFocus={(e) => e.currentTarget.select()}
+              aria-label="Link undangan"
+              className="w-full rounded-lg border border-slate-200 bg-paper px-3 py-2 font-mono text-xs"
+            />
           )}
           <p className="text-[11px] text-slate-500">
             Atau kirim manual ke bot: <code className="font-mono">/start {status.linkCode}</code>. Untuk grup, masukkan bot ke grup lalu

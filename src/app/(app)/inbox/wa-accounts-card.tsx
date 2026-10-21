@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { useConfirm } from '@/components/confirm-dialog'
 
 export type WaAccountView = {
   id: number
@@ -29,6 +30,9 @@ export function WaAccountsCard() {
   const [adding, setAdding] = useState(false)
   // When a command has waited long, the worker is probably not running.
   const [waitingSince, setWaitingSince] = useState<number | null>(null)
+  // The number being renamed, edited in place.
+  const [editing, setEditing] = useState<{ id: number; value: string } | null>(null)
+  const { dialog, confirm } = useConfirm()
 
   const load = useCallback(async () => {
     const res = await fetch('/api/wa-accounts')
@@ -63,19 +67,32 @@ export function WaAccountsCard() {
 
   async function command(account: WaAccountView, action: 'connect' | 'logout') {
     if (action === 'logout' && account.status === 'connected') {
-      if (!window.confirm(`Putuskan ${account.name} dari LeadMap-AI? Chat di nomor ini berhenti dibalas AI sampai kamu scan ulang.`)) return
+      const ok = await confirm({
+        title: `Putuskan ${account.name}?`,
+        message: 'Chat di nomor ini berhenti dibalas AI sampai kamu scan QR-nya lagi.',
+        confirmLabel: 'Putuskan',
+        danger: true,
+      })
+      if (!ok) return
     }
     await call(account.id, `/api/wa-accounts/${account.id}`, { method: 'POST', body: JSON.stringify({ action }) })
   }
 
-  async function rename(account: WaAccountView) {
-    const label = window.prompt('Nama nomor ini (misalnya "CS 1" atau "Akbar"):', account.label ?? '')
-    if (label === null) return
-    await call(account.id, `/api/wa-accounts/${account.id}`, { method: 'PATCH', body: JSON.stringify({ label: label.trim() || null }) })
+  async function saveName(e: React.FormEvent) {
+    e.preventDefault()
+    if (!editing) return
+    const { id, value } = editing
+    if (await call(id, `/api/wa-accounts/${id}`, { method: 'PATCH', body: JSON.stringify({ label: value.trim() || null }) })) setEditing(null)
   }
 
   async function remove(account: WaAccountView) {
-    if (!window.confirm(`Hapus ${account.name}? Nomor dikeluarkan dari LeadMap-AI dan chat-nya pindah ke nomor pertama yang terhubung.`)) return
+    const ok = await confirm({
+      title: `Hapus ${account.name}?`,
+      message: 'Nomor ini dikeluarkan dari LeadMap-AI, dan chat-nya pindah ke nomor pertama yang terhubung.',
+      confirmLabel: 'Hapus nomor',
+      danger: true,
+    })
+    if (!ok) return
     await call(account.id, `/api/wa-accounts/${account.id}`, { method: 'DELETE' })
   }
 
@@ -94,6 +111,7 @@ export function WaAccountsCard() {
 
   return (
     <section className="space-y-4 rounded-2xl bg-paper p-5 shadow-sm">
+      {dialog}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="font-semibold">Nomor WhatsApp</h2>
@@ -145,13 +163,49 @@ export function WaAccountsCard() {
           <li key={a.id} className="space-y-3 p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 space-y-0.5">
-                <p className="flex items-center gap-2 text-sm font-semibold">
-                  <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${STATUS_DOT[a.status]}`} />
-                  <span className="truncate">{a.name}</span>
-                  <button onClick={() => rename(a)} className="text-xs font-normal text-amber-600 hover:text-amber-700">
-                    Ganti nama
-                  </button>
-                </p>
+                {editing?.id === a.id ? (
+                  <form onSubmit={saveName} className="flex flex-wrap items-center gap-2">
+                    <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${STATUS_DOT[a.status]}`} />
+                    <input
+                      value={editing.value}
+                      onChange={(e) => setEditing({ id: a.id, value: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'Escape') return
+                        e.stopPropagation() // close the editor, not the panel
+                        setEditing(null)
+                      }}
+                      placeholder={a.phone ?? 'Nama nomor'}
+                      aria-label={`Nama untuk ${a.name}`}
+                      maxLength={40}
+                      autoFocus
+                      className="w-44 rounded-lg border border-slate-200 bg-paper px-3 py-1.5 text-sm outline-none focus:border-amber-400 focus:ring-4 focus:ring-amber-100"
+                    />
+                    <button
+                      type="submit"
+                      disabled={busy === a.id}
+                      className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-600 disabled:opacity-50"
+                    >
+                      Simpan
+                    </button>
+                    <button type="button" onClick={() => setEditing(null)} className="px-1.5 py-1.5 text-xs text-slate-500 hover:text-slate-800">
+                      Batal
+                    </button>
+                  </form>
+                ) : (
+                  <p className="flex items-center gap-2 text-sm font-semibold">
+                    <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${STATUS_DOT[a.status]}`} />
+                    <span className="truncate">{a.name}</span>
+                    <button
+                      onClick={() => setEditing({ id: a.id, value: a.label ?? '' })}
+                      className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-normal text-amber-600 hover:bg-amber-50 hover:text-amber-700"
+                    >
+                      <svg aria-hidden viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                      </svg>
+                      Ganti nama
+                    </button>
+                  </p>
+                )}
                 <p className="text-xs text-slate-500">
                   {a.status === 'connected' && <>Terhubung{a.label && a.phone ? ` sebagai ${a.phone}` : ''}. AI membalas chat dan mengirim pesan pembuka.</>}
                   {a.status === 'qr' && 'Scan QR di bawah dari HP yang memakai nomor ini.'}
