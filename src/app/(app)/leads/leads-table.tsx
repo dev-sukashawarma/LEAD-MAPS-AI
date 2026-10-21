@@ -20,6 +20,21 @@ function hostOf(url: string): string {
   }
 }
 
+const SOCIAL_SITES: Record<string, string> = {
+  'instagram.com': 'Instagram',
+  'facebook.com': 'Facebook',
+  'tiktok.com': 'TikTok',
+  'wa.me': 'WhatsApp',
+  'linktr.ee': 'Linktree',
+}
+
+/** Short label for a lead's website: the domain, or the platform name for social profiles. */
+function websiteLabel(url: string): string {
+  const host = hostOf(url)
+  const social = Object.entries(SOCIAL_SITES).find(([domain]) => host === domain || host.endsWith(`.${domain}`))
+  return social ? social[1] : host
+}
+
 export function LeadsTable({ leads }: { leads: Lead[] }) {
   return (
     <div className="space-y-3">
@@ -32,6 +47,7 @@ export function LeadsTable({ leads }: { leads: Lead[] }) {
               <th className="px-3 py-2.5 font-medium">Kota</th>
               <th className="px-3 py-2.5 font-medium">Rating</th>
               <th className="px-3 py-2.5 font-medium">Telepon</th>
+              <th className="px-3 py-2.5 font-medium">Website</th>
               <th className="px-3 py-2.5 font-medium">Email</th>
               <th className="px-3 py-2.5 font-medium">LinkedIn</th>
               <th className="px-3 py-2.5 font-medium">Status WA</th>
@@ -43,23 +59,7 @@ export function LeadsTable({ leads }: { leads: Lead[] }) {
                 <tr key={l.id}>
                   <td className="px-3 py-3">
                     <div className="font-medium">{l.name}</div>
-                    <div className="text-xs text-slate-500">
-                      {l.category ?? '-'}
-                      {l.website && (
-                        <>
-                          {' · '}
-                          <a
-                            href={l.website}
-                            target="_blank"
-                            rel="noreferrer"
-                           
-                            className="hover:text-amber-600 hover:underline"
-                          >
-                            {hostOf(l.website)}
-                          </a>
-                        </>
-                      )}
-                    </div>
+                    <div className="text-xs text-slate-500">{l.category ?? '-'}</div>
                   </td>
                   <td className="px-3 py-3">
                     <span
@@ -84,6 +84,21 @@ export function LeadsTable({ leads }: { leads: Lead[] }) {
                     )}
                   </td>
                   <td className="px-3 py-3 whitespace-nowrap">{l.phoneE164 ?? '-'}</td>
+                  <td className="px-3 py-3">
+                    {l.website ? (
+                      <a
+                        href={l.website}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={l.website}
+                        className="block max-w-44 truncate text-amber-600 hover:underline"
+                      >
+                        {websiteLabel(l.website)}
+                      </a>
+                    ) : (
+                      <span className="text-slate-400">-</span>
+                    )}
+                  </td>
                   <td className="px-3 py-3">
                     {l.email ? (
                       <a href={`mailto:${l.email}`} className="text-amber-600 hover:underline">
