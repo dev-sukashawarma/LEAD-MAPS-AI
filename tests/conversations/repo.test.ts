@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
 import {
   addMessage,
+  deleteConversation,
   flagNeedsHuman,
   getConversationDetail,
   getOrCreateConversation,
@@ -12,7 +13,7 @@ import {
   sendManualReply,
   setConversationMode,
 } from '@/lib/conversations/repo'
-import { conversations, jobs } from '@/lib/db/schema'
+import { conversations, jobs, leads, messages } from '@/lib/db/schema'
 import { updateSettings } from '@/lib/settings/repo'
 import { testDb } from '../helpers/db'
 import { fakeWa } from '../helpers/fakes'
@@ -134,5 +135,22 @@ describe('needs a human reply', () => {
 
     addMessage(db, { conversationId: conv.id, direction: 'out', author: 'human', body: 'Customer Service' }, NOW)
     expect(listConversations(db)[0].needsReply).toBe(false)
+  })
+})
+
+describe('deleteConversation', () => {
+  it('removes the chat, its messages and pending AI jobs but keeps the lead', () => {
+    const db = testDb()
+    const lead = insertLead(db, { waStatus: 'contacted' })
+    const conv = getOrCreateConversation(db, lead.id, NOW)
+    const msg = addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body: 'Halo' }, NOW)
+    db.insert(jobs).values({ type: 'ai_reply', payload: { conversationId: conv.id, messageId: msg.id }, status: 'pending' }).run()
+
+    expect(deleteConversation(db, conv.id)).toBe(true)
+    expect(listConversations(db)).toEqual([])
+    expect(db.select().from(messages).all()).toEqual([])
+    expect(db.select().from(jobs).all()).toEqual([])
+    expect(db.select().from(leads).where(eq(leads.id, lead.id)).get()!.waStatus).toBe('contacted')
+    expect(deleteConversation(db, conv.id)).toBe(false)
   })
 })

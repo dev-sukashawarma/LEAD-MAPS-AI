@@ -89,6 +89,17 @@ export function setConversationMode(db: Db, id: number, mode: 'ai' | 'human'): v
     .run()
 }
 
+/**
+ * Removes a chat and its message history from the app (not from WhatsApp). The lead stays
+ * saved and keeps its "contacted" status, so the AI will not message it again on its own;
+ * if the lead writes again, a fresh chat starts.
+ */
+export function deleteConversation(db: Db, id: number): boolean {
+  db.delete(jobs).where(sql`json_extract(${jobs.payload}, '$.conversationId') = ${id}`).run()
+  // Messages go with the conversation (ON DELETE CASCADE).
+  return db.delete(conversations).where(eq(conversations.id, id)).run().changes > 0
+}
+
 export function flagNeedsHuman(db: Db, id: number): void {
   db.update(conversations).set({ needsHuman: true }).where(eq(conversations.id, id)).run()
 }

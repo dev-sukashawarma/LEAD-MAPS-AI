@@ -111,6 +111,26 @@ export default function InboxPage() {
   })
   const waitingCount = conversations.filter((c) => c.needsReply).length
 
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  useEffect(() => setConfirmDelete(false), [selectedId])
+
+  const deleteChat = async () => {
+    if (!detail) return
+    setDeleting(true)
+    try {
+      const res = await fetch(`/api/conversations/${detail.conversation.id}`, { method: 'DELETE' })
+      if (res.ok) {
+        setSelectedId(null)
+        setDetail(null)
+        loadList()
+      }
+    } finally {
+      setDeleting(false)
+      setConfirmDelete(false)
+    }
+  }
+
   const toggleMode = async () => {
     if (!detail) return
     const nextMode = detail.conversation.mode === 'ai' ? 'human' : 'ai'
@@ -251,8 +271,41 @@ export default function InboxPage() {
                 >
                   {detail.conversation.mode === 'ai' ? 'Ambil Alih' : 'Serahkan ke AI'}
                 </button>
+                <button
+                  onClick={() => setConfirmDelete(true)}
+                  className="rounded-lg border border-red-200 bg-paper px-3 py-1 text-xs font-semibold text-red-800 hover:bg-red-50 shadow-sm"
+                >
+                  Hapus chat
+                </button>
               </div>
             </div>
+
+            {confirmDelete && (
+              <div role="alertdialog" aria-label="Hapus chat" className="flex flex-wrap items-center justify-between gap-3 border-b border-red-200 bg-red-50 px-4 py-3 text-sm">
+                <div>
+                  <p className="font-semibold text-red-800">Hapus chat dengan {detail.lead.name}?</p>
+                  <p className="text-xs text-red-800">
+                    Riwayat pesan dihapus dari web, tidak dari WhatsApp. Lead tetap tersimpan dan tidak akan dihubungi AI lagi.
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setConfirmDelete(false)}
+                    disabled={deleting}
+                    className="rounded-lg border border-slate-200 bg-paper px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    onClick={deleteChat}
+                    disabled={deleting}
+                    className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white shadow hover:bg-red-700 disabled:opacity-50"
+                  >
+                    {deleting ? 'Menghapus...' : 'Hapus'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {detail.needsReply && (
               <div role="status" className="flex items-start gap-3 border-b border-red-200 bg-red-50 px-4 py-3 text-sm">
