@@ -7,6 +7,7 @@ import { emailConfigFromEnv } from '@/lib/email/config'
 import type { EmailInbox } from '@/lib/email/inbox'
 import { parseIncoming, stripQuoted } from '@/lib/email/parse'
 import {
+  getEmailQueueStatus,
   getEmailThreadDetail,
   listEmailCandidates,
   listEmailThreads,
@@ -178,6 +179,12 @@ describe('email outreach', () => {
     expect(thread).toMatchObject({ subject: 'Pantau ulasan Google Kumo Shabu', instructions: 'Saya Maulana' })
     expect(db.select().from(emailMessages).all()).toMatchObject([{ direction: 'out', author: 'ai', messageId: '<out-1@pantaureview.com>', status: 'sent' }])
     expect(db.select().from(leads).where(eq(leads.id, a.id)).get()!.emailStatus).toBe('contacted')
+
+    // The progress list shows the newest first: one waiting, one sent.
+    expect(getEmailQueueStatus(db, NOW).recent).toMatchObject([
+      { leadName: b.name, status: 'pending', sentAt: null },
+      { leadName: a.name, status: 'sent', sentAt: NOW },
+    ])
 
     updateSettings(db, { emailPaused: true })
     expect(await processEmailOutbox(db, sender, ai, new Date(NOW.getTime() + 3_600_000))).toBe(false)

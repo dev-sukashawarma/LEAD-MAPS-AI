@@ -1,6 +1,6 @@
-import { and, count, eq, gte, inArray, min, type SQL } from 'drizzle-orm'
+import { and, count, desc, eq, gte, inArray, min, type SQL } from 'drizzle-orm'
 import type { Db } from '@/lib/db/client'
-import { outbox } from '@/lib/db/schema'
+import { leads, outbox } from '@/lib/db/schema'
 import { getSettings } from '@/lib/settings/repo'
 
 export type OutreachQueue = { pending: number; sentLast24h: number; failed: number }
@@ -14,7 +14,38 @@ export function getOutreachQueue(db: Db, now: Date = new Date()): OutreachQueue 
   }
 }
 
+/** One first message in the queue, for the progress list under "Mulai chat/email AI". */
+export type QueueItem = {
+  id: number
+  leadName: string
+  status: 'pending' | 'sending' | 'sent' | 'failed'
+  sendAfter: Date
+  sentAt: Date | null
+  lastError: string | null
+}
+
+/** How many recent queue items the progress list shows. */
+export const RECENT_QUEUE_ITEMS = 8
+
+function recentOutbox(db: Db): QueueItem[] {
+  return db
+    .select({
+      id: outbox.id,
+      leadName: leads.name,
+      status: outbox.status,
+      sendAfter: outbox.sendAfter,
+      sentAt: outbox.sentAt,
+      lastError: outbox.lastError,
+    })
+    .from(outbox)
+    .innerJoin(leads, eq(outbox.leadId, leads.id))
+    .orderBy(desc(outbox.id))
+    .limit(RECENT_QUEUE_ITEMS)
+    .all()
+}
+
 export type OutreachStatus = OutreachQueue & {
+  recent: QueueItem[]
   dailyCap: number
   paused: boolean
   pauseReason: string | null
@@ -39,6 +70,7 @@ export function getOutreachStatus(db: Db, now: Date = new Date()): OutreachStatu
   }
   return {
     ...queue,
+    recent: recentOutbox(db),
     dailyCap: s.dailyCap,
     paused: s.globalPause,
     pauseReason: s.pauseReason,

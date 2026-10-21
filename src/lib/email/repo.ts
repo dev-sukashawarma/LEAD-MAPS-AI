@@ -1,6 +1,7 @@
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, min, sql, type SQL } from 'drizzle-orm'
 import type { Db } from '@/lib/db/client'
 import { emailMessages, emailOutbox, emailThreads, leads, type EmailMessage, type EmailThread, type Lead } from '@/lib/db/schema'
+import { RECENT_QUEUE_ITEMS, type QueueItem } from '@/lib/outreach/queue'
 import { getSettings } from '@/lib/settings/repo'
 import type { EmailSender } from './sender'
 
@@ -43,6 +44,7 @@ export function startEmailOutreach(
 }
 
 export type EmailQueueStatus = {
+  recent: QueueItem[]
   pending: number
   sentLast24h: number
   failed: number
@@ -59,6 +61,20 @@ export function getEmailQueueStatus(db: Db, now: Date = new Date()): EmailQueueS
   const pending = countWhere(inArray(emailOutbox.status, ['pending', 'sending']))
   const earliest = db.select({ at: min(emailOutbox.sendAfter) }).from(emailOutbox).where(eq(emailOutbox.status, 'pending')).get()?.at
   return {
+    recent: db
+      .select({
+        id: emailOutbox.id,
+        leadName: leads.name,
+        status: emailOutbox.status,
+        sendAfter: emailOutbox.sendAfter,
+        sentAt: emailOutbox.sentAt,
+        lastError: emailOutbox.lastError,
+      })
+      .from(emailOutbox)
+      .innerJoin(leads, eq(emailOutbox.leadId, leads.id))
+      .orderBy(desc(emailOutbox.id))
+      .limit(RECENT_QUEUE_ITEMS)
+      .all(),
     pending,
     sentLast24h: countWhere(and(eq(emailOutbox.status, 'sent'), gte(emailOutbox.sentAt, new Date(now.getTime() - DAY_MS)))),
     failed: countWhere(eq(emailOutbox.status, 'failed')),

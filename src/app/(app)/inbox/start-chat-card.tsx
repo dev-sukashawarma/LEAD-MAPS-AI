@@ -20,7 +20,17 @@ type Candidate = {
   about: string | null
 }
 
+type QueueItem = {
+  id: number
+  leadName: string
+  status: 'pending' | 'sending' | 'sent' | 'failed'
+  sendAfter: string
+  sentAt: string | null
+  lastError: string | null
+}
+
 type Status = {
+  recent: QueueItem[]
   pending: number
   sentLast24h: number
   failed: number
@@ -89,6 +99,47 @@ function hostOf(url: string): string {
   }
 }
 
+const clockFormat = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit' })
+
+/** Where each recently started lead is: waiting, being written and sent, sent, or failed. */
+function QueueProgress({ status, channel }: { status: Status; channel: 'whatsapp' | 'email' }) {
+  if (status.recent.length === 0) return null
+  const item = channel === 'email' ? 'Email' : 'Pesan'
+  const nextAt = status.nextSendAt ? new Date(status.nextSendAt).getTime() : 0
+  return (
+    <div className="space-y-2 rounded-xl border border-slate-200 p-3">
+      <div className="flex items-center justify-between text-xs">
+        <span className="font-semibold text-slate-800">Progres pengiriman</span>
+        {status.paused && <span className="font-semibold text-red-600">Dijeda: lanjutkan pengiriman di atas</span>}
+      </div>
+      <ul className="space-y-1.5">
+        {status.recent.map((q) => {
+          const at = clockFormat.format(new Date(Math.max(new Date(q.sendAfter).getTime(), nextAt, Date.now())))
+          const [tone, label] =
+            q.status === 'sent'
+              ? ['bg-emerald-500', `${item} terkirim ${q.sentAt ? clockFormat.format(new Date(q.sentAt)) : ''}`]
+              : q.status === 'sending'
+                ? ['animate-pulse bg-amber-500', `AI sedang menulis dan mengirim ${item.toLowerCase()}...`]
+                : q.status === 'failed'
+                  ? ['bg-red-500', `Gagal: ${q.lastError ?? 'tidak diketahui'}`]
+                  : q.lastError
+                    ? ['bg-amber-400', `Dicoba lagi ±${at} (${q.lastError})`]
+                    : ['bg-slate-300', `Menunggu giliran, dikirim ±${at}`]
+          return (
+            <li key={q.id} className="flex items-start gap-2 text-xs">
+              <span aria-hidden className={`mt-1 h-2 w-2 shrink-0 rounded-full ${tone}`} />
+              <span className="min-w-0">
+                <span className="font-medium text-slate-800">{q.leadName}</span>
+                <span className={`block break-words ${q.status === 'failed' ? 'text-red-600' : 'text-slate-500'}`}>{label}</span>
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
 function ProfileRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="grid grid-cols-[88px_minmax(0,1fr)] gap-2 text-xs">
@@ -144,11 +195,13 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
       .then((s: { aiInstructions?: string }) => setBrief((b) => b || s.aiInstructions || ''))
   }, [loadCandidates])
 
+  // Poll quickly while something is on its way, so the progress list moves without a refresh.
+  const sending = Boolean(status?.recent.some((q) => q.status === 'pending' || q.status === 'sending'))
   useEffect(() => {
     loadStatus()
-    const timer = setInterval(loadStatus, 10_000)
+    const timer = setInterval(loadStatus, sending ? 3_000 : 10_000)
     return () => clearInterval(timer)
-  }, [loadStatus])
+  }, [loadStatus, sending])
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -216,26 +269,28 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
     }
   }
 
-  async function start() {
+  async function start(leadIds: number[] = selected): Promise<boolean> {
     setBusy('start')
     setMessage(null)
     try {
       const res = await fetch(cfg.start, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ leadIds: selected, instructions: brief }),
+        body: JSON.stringify({ leadIds, instructions: brief }),
       })
       const data = await readJson<{ queued?: number; skipped?: number }>(res)
       if (!res.ok) {
         setMessage({ ok: false, text: data.error ?? 'Gagal memulai chat' })
-        return
+        return false
       }
       setMessage({ ok: true, text: cfg.queued(data.queued ?? 0) })
       setSelected([])
       setPreview(null)
       await Promise.all([loadCandidates(), loadStatus()])
+      return true
     } catch {
       setMessage({ ok: false, text: 'Koneksi terputus, coba lagi.' })
+      return false
     } finally {
       setBusy(null)
     }
@@ -260,8 +315,17 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
       setKind('all')
       setQuery('')
       setSelected([data.id])
-      setTestMessage({ ok: true, text: `${data.name} siap dites dan sudah dipilih. Tulis arahan, lalu klik ${cfg.title}.` })
       setTestContact('')
+      // Send the test right away when everything is in place; otherwise say what is missing.
+      if (!ready) {
+        setTestMessage({ ok: false, text: `${data.name} ditambahkan, tapi belum bisa dikirim: ${cfg.notReady}` })
+      } else if (!briefReady) {
+        setTestMessage({ ok: false, text: `${data.name} ditambahkan dan dipilih. Tulis arahan untuk AI di bawah, lalu klik ${cfg.title}.` })
+      } else if (await start([data.id])) {
+        setTestMessage({ ok: true, text: `Tes dimulai untuk ${data.name}. Lihat progresnya di bawah tombol ${cfg.title}.` })
+      } else {
+        setTestMessage({ ok: false, text: `${data.name} ditambahkan, tapi gagal masuk antrian. Lihat pesan di bawah tombol ${cfg.title}.` })
+      }
     } catch {
       setTestMessage({ ok: false, text: 'Koneksi terputus, coba lagi.' })
     } finally {
@@ -445,7 +509,7 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
                     disabled={testBusy}
                     className="rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-600 disabled:opacity-50"
                   >
-                    {testBusy ? 'Menambah...' : 'Tambah'}
+                    {testBusy ? 'Mengirim...' : 'Tambah & kirim tes'}
                   </button>
                 </div>
                 {testMessage && <p className={`text-xs ${testMessage.ok ? 'text-emerald-600' : 'text-red-600'}`}>{testMessage.text}</p>}
@@ -535,7 +599,7 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
             {busy === 'preview' ? 'AI menulis...' : `Coba ${cfg.opener}`}
           </button>
           <button
-            onClick={start}
+            onClick={() => start()}
             disabled={busy !== null || startBlocker !== null}
             className="rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-amber-600 disabled:opacity-50"
           >
@@ -545,6 +609,8 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
         </div>
 
         {message && <p className={`text-sm ${message.ok ? 'text-emerald-600' : 'text-red-600'}`}>{message.text}</p>}
+
+        {status && <QueueProgress status={status} channel={channel} />}
 
         {preview && (
           <div className="max-w-xl space-y-1 pt-1">
