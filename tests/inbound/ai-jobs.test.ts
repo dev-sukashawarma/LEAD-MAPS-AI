@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { addMessage, getOrCreateConversation } from '@/lib/conversations/repo'
 import { conversations, jobs, leads, messages, optOuts } from '@/lib/db/schema'
+import { pendingHumanAlerts } from '@/lib/alerts/human'
 import { processAiJobs } from '@/lib/inbound/ai-jobs'
 import { updateSettings } from '@/lib/settings/repo'
 import { testDb } from '../helpers/db'
@@ -270,5 +271,49 @@ describe('processAiJobs typing indicator', () => {
     const client = { ...wa.client, sendTyping: async (to: string) => void order.push(`typing ${to}`) }
     await processAiJobs(db, client, { respond: async () => (order.push('ai'), { reply: 'Halo Kak', intent: 'question' as const }) }, LATER)
     expect(order).toEqual(['typing +6281234500000', 'ai'])
+  })
+})
+
+describe('hand-over when the lead is interested', () => {
+  function interestedChat() {
+    const db = testDb()
+    const lead = insertLead(db, { name: 'Salon Cantika', phoneE164: '+6281234500000' })
+    const conv = getOrCreateConversation(db, lead.id, NOW)
+    db.update(conversations).set({ lastInboundAt: NOW }).where(eq(conversations.id, conv.id)).run()
+    const msg = addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body: 'Boleh lihat foto modelnya?' }, NOW)
+    db.insert(jobs).values({ type: 'ai_reply', payload: { conversationId: conv.id, messageId: msg.id }, status: 'pending' }).run()
+    return { db, lead, conv }
+  }
+  const interestedAi = (seen: unknown[] = []) => ({
+    respond: async (ctx: unknown) => (seen.push(ctx), { reply: 'Siap, Kak, sebentar ya aku siapin fotonya.', intent: 'interested' as const }),
+  })
+
+  it('sends a short bridge line, then gives the chat to the owner and stays out of it', async () => {
+    const { db, lead, conv } = interestedChat()
+    const wa = fakeWa()
+    const seen: { handoffOnInterest?: boolean }[] = []
+    await processAiJobs(db, wa.client, interestedAi(seen) as never, LATER)
+
+    expect(seen[0].handoffOnInterest).toBe(true)
+    expect(wa.calls).toEqual([{ kind: 'text', to: '+6281234500000', body: 'Siap, Kak, sebentar ya aku siapin fotonya.' }])
+    expect(db.select().from(conversations).where(eq(conversations.id, conv.id)).get()).toMatchObject({ mode: 'human', needsHuman: true })
+    expect(db.select().from(leads).where(eq(leads.id, lead.id)).get()!.intent).toBe('interested')
+    const [alert] = pendingHumanAlerts(db)
+    expect(alert.reason).toContain('Calon pembeli tertarik')
+
+    // The next lead message waits for the owner.
+    const next = addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body: 'Ditunggu ya' }, LATER)
+    db.insert(jobs).values({ type: 'ai_reply', payload: { conversationId: conv.id, messageId: next.id }, status: 'pending' }).run()
+    await processAiJobs(db, wa.client, interestedAi() as never, new Date(LATER.getTime() + 30_000))
+    expect(wa.calls).toHaveLength(1)
+  })
+
+  it('keeps selling to the close when the hand-over is switched off', async () => {
+    const { db, conv } = interestedChat()
+    updateSettings(db, { aiHandoffOnInterest: false })
+    const wa = fakeWa()
+    await processAiJobs(db, wa.client, interestedAi() as never, LATER)
+    expect(wa.calls).toHaveLength(1)
+    expect(db.select().from(conversations).where(eq(conversations.id, conv.id)).get()).toMatchObject({ mode: 'ai', needsHuman: false })
   })
 })

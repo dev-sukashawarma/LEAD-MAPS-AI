@@ -230,6 +230,8 @@ describe('reply prompt', () => {
     expect(prompt).toContain('the amount must equal the agreed total exactly')
     expect(prompt).toContain('Never say a payment is received or confirmed')
     expect(prompt).toMatch(/today is \S+, \d+ \S+ \d{4}/)
+    expect(prompt).not.toContain('HAND-OVER')
+    expect(replySystemPrompt('Kumo Shabu', undefined, undefined, 'x', 'whatsapp', true)).toContain('HAND-OVER')
   })
 
   it('mirrors the prospect, follows the sales flow to a close and knows the prospect', async () => {

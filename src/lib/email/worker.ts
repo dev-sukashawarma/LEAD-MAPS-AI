@@ -229,6 +229,7 @@ export async function processEmailReplies(db: Db, sender: EmailSender, ai: AiRes
         instructions: emailInstructions(thread, s.aiInstructions),
         messages: history,
         channel: 'email',
+        handoffOnInterest: s.aiHandoffOnInterest,
       })
       markHandled()
 
@@ -242,6 +243,10 @@ export async function processEmailReplies(db: Db, sender: EmailSender, ai: AiRes
         await sendInThread(db, sender, thread.id, decision.reply, 'ai', now)
         db.update(emailThreads).set({ aiReplyCount: thread.aiReplyCount + 1 }).where(eq(emailThreads.id, thread.id)).run()
         if (decision.intent === 'needs_human') flagEmailNeedsHuman(db, thread.id)
+        // Interested lead: the owner takes the thread over to close it.
+        if (s.aiHandoffOnInterest && decision.intent === 'interested') {
+          db.update(emailThreads).set({ mode: 'human', needsHuman: true }).where(eq(emailThreads.id, thread.id)).run()
+        }
         db.update(leads).set({ intent: decision.intent }).where(eq(leads.id, lead.id)).run()
         answered++
       }

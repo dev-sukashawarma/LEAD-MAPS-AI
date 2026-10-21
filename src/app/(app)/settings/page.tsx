@@ -11,6 +11,7 @@ type Settings = {
   startHour: number
   endHour: number
   aiAutoReply: boolean
+  aiHandoffOnInterest: boolean
   maxAiReplies: number
   replyDelaySec: number
   emailDailyCap: number
@@ -30,6 +31,7 @@ const DEFAULTS: Form = {
   startHour: 9,
   endHour: 17,
   aiAutoReply: true,
+  aiHandoffOnInterest: true,
   maxAiReplies: 10,
   replyDelaySec: 5,
   emailDailyCap: 30,
@@ -87,6 +89,7 @@ export default function SettingsPage() {
           startHour: data.startHour ?? DEFAULTS.startHour,
           endHour: data.endHour ?? DEFAULTS.endHour,
           aiAutoReply: data.aiAutoReply ?? DEFAULTS.aiAutoReply,
+          aiHandoffOnInterest: data.aiHandoffOnInterest ?? DEFAULTS.aiHandoffOnInterest,
           maxAiReplies: data.maxAiReplies ?? DEFAULTS.maxAiReplies,
           replyDelaySec: data.replyDelaySec ?? DEFAULTS.replyDelaySec,
           emailDailyCap: data.emailDailyCap ?? DEFAULTS.emailDailyCap,
@@ -277,6 +280,30 @@ export default function SettingsPage() {
               className="peer sr-only"
               checked={form.aiAutoReply}
               onChange={(e) => set('aiAutoReply', e.target.checked)}
+            />
+            <span
+              aria-hidden
+              className="relative mt-0.5 h-6 w-11 shrink-0 rounded-full bg-slate-300 transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:bg-amber-500 peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-amber-300"
+            />
+          </label>
+          <label
+            className={`flex items-start justify-between gap-4 rounded-xl border border-slate-200 p-4 ${form.aiAutoReply ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'}`}
+          >
+            <span>
+              <span className="block text-sm font-semibold text-slate-800">Serahkan ke manusia saat calon pembeli tertarik</span>
+              <span className="mt-0.5 block text-[11px] leading-snug text-slate-500">
+                AI cukup membuka obrolan. Begitu lead merespons baik (tertarik, minta foto, tanya harga atau cara order), AI membalas
+                singkat lalu berhenti, dan kamu dikabari untuk kirim produk sampai closing. Klik Serahkan ke AI di chat bila ingin AI
+                melanjutkan.
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              className="peer sr-only"
+              checked={form.aiHandoffOnInterest}
+              disabled={!form.aiAutoReply}
+              onChange={(e) => set('aiHandoffOnInterest', e.target.checked)}
             />
             <span
               aria-hidden

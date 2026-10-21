@@ -13,6 +13,8 @@ export type Settings = {
   endHour: number
   /** AI answers lead replies on its own; off means every reply waits for a person. */
   aiAutoReply: boolean
+  /** Once a lead responds well (interested, wants the product), the AI hands the chat to a person to close. */
+  aiHandoffOnInterest: boolean
   /** AI replies per chat before it hands the chat to a person. */
   maxAiReplies: number
   /** Seconds to wait after the lead's last message, so a burst of messages gets one reply. */
@@ -88,6 +90,7 @@ export const DEFAULT_SETTINGS: Settings = {
   startHour: 9,
   endHour: 17,
   aiAutoReply: true,
+  aiHandoffOnInterest: true,
   maxAiReplies: 10,
   replyDelaySec: 5,
   globalPause: false,
@@ -130,6 +133,7 @@ export const settingsPatchSchema = z
     startHour: z.number().int().min(0).max(23),
     endHour: z.number().int().min(1).max(24),
     aiAutoReply: z.boolean(),
+    aiHandoffOnInterest: z.boolean(),
     maxAiReplies: z.number().int().min(1).max(50),
     replyDelaySec: z.number().int().min(3).max(600),
     emailDailyCap: z.number().int().min(1).max(1000),

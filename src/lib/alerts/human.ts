@@ -21,9 +21,18 @@ export type HumanAlert = {
 
 const MAX_QUESTION = 400
 
-function reasonFor(mode: 'ai' | 'human', needsHuman: boolean, channel: 'whatsapp' | 'email', question = ''): string {
+function reasonFor(
+  mode: 'ai' | 'human',
+  needsHuman: boolean,
+  channel: 'whatsapp' | 'email',
+  question = '',
+  intent: string | null = null,
+): string {
   if (question.includes(`${PHOTO_NOTE} Bukti transfer`)) {
     return 'Lead mengirim bukti transfer. Cocokkan dengan mutasi rekening sebelum mengirim barang.'
+  }
+  if (mode === 'human' && needsHuman && intent === 'interested') {
+    return 'Calon pembeli tertarik. AI sudah berhenti di chat ini: kirim produk dan lanjutkan sampai closing.'
   }
   if (mode === 'human') return 'Kamu sedang Ambil Alih chat ini.'
   if (needsHuman) return 'AI belum punya jawabannya (tidak ada di arahan) atau lead minta bicara dengan orang.'
@@ -51,7 +60,7 @@ export function pendingHumanAlerts(db: Db, appUrl?: string): (HumanAlert & { mes
       leadName: c.leadName,
       contact: c.leadPhone,
       question: last.body,
-      reason: reasonFor(c.mode, c.needsHuman, 'whatsapp', last.body),
+      reason: reasonFor(c.mode, c.needsHuman, 'whatsapp', last.body, c.intent),
       link: appUrl ? `${appUrl}/inbox` : null,
     })
   }
@@ -71,7 +80,7 @@ export function pendingHumanAlerts(db: Db, appUrl?: string): (HumanAlert & { mes
       leadName: t.leadName,
       contact: t.leadContact,
       question: last.body,
-      reason: reasonFor(t.mode, t.needsHuman, 'email'),
+      reason: reasonFor(t.mode, t.needsHuman, 'email', last.body, t.intent),
       link: appUrl ? `${appUrl}/email` : null,
     })
   }

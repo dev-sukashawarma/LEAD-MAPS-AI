@@ -29,7 +29,7 @@ export async function processAiJobs(
     .all()
 
   let count = 0
-  const { aiAutoReply, maxAiReplies, replyDelaySec } = getSettings(db)
+  const { aiAutoReply, aiHandoffOnInterest, maxAiReplies, replyDelaySec } = getSettings(db)
 
   for (const job of pending) {
     if (job.type !== 'ai_reply') continue
@@ -154,6 +154,7 @@ export async function processAiJobs(
         productInfo,
         instructions: instructionsForLead(db, lead.id, aiInstructions),
         messages: history,
+        handoffOnInterest: aiHandoffOnInterest,
       })
 
       if (decision.intent === 'opt_out') {
@@ -187,6 +188,15 @@ export async function processAiJobs(
         }
         flagNeedsHuman(db, conv.id)
         db.update(leads).set({ intent: 'needs_human' }).where(eq(leads.id, lead.id)).run()
+      } else if (aiHandoffOnInterest && decision.intent === 'interested') {
+        // The lead responded well: a short bridge line, then the owner takes the chat over to close.
+        // The AI stays out of it until the owner hands it back ("Serahkan ke AI").
+        if (decision.reply.trim()) {
+          const { messageId } = await wa.sendText(lead.phoneE164, decision.reply)
+          addMessage(db, { conversationId: conv.id, direction: 'out', author: 'ai', body: decision.reply, waMessageId: messageId, status: 'sent' }, now)
+        }
+        db.update(conversations).set({ mode: 'human', needsHuman: true, updatedAt: now }).where(eq(conversations.id, conv.id)).run()
+        db.update(leads).set({ intent: 'interested' }).where(eq(leads.id, lead.id)).run()
       } else if (!decision.reply.trim()) {
         // The AI saw an automated message (greeting, away notice, menu): stay quiet.
       } else {
