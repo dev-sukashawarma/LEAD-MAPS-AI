@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDb } from '@/lib/db/client'
+import { normalizePhone } from '@/lib/phone/normalize'
 import { getSettings, settingsConflict, settingsPatchSchema, updateSettings } from '@/lib/settings/repo'
 
 export function GET() {
@@ -13,6 +14,19 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: 'Data pengaturan tidak valid' }, { status: 400 })
   }
   const db = getDb()
+  if (parsed.data.ownerAlertPhone !== undefined) {
+    const raw = parsed.data.ownerAlertPhone?.trim()
+    if (!raw) {
+      parsed.data.ownerAlertPhone = null
+    } else {
+      const phone = normalizePhone(raw, 'ID')
+      if (!phone.e164) return NextResponse.json({ error: 'Nomor WhatsApp notifikasi tidak valid. Contoh: 0812 3456 7890' }, { status: 400 })
+      if (getSettings(db).waLinkPhone?.replace(/\D/g, '') === phone.e164.replace(/\D/g, '')) {
+        return NextResponse.json({ error: 'Itu nomor WhatsApp yang tersambung ke aplikasi. Isi nomor pribadimu.' }, { status: 400 })
+      }
+      parsed.data.ownerAlertPhone = phone.e164
+    }
+  }
   const conflict = settingsConflict({ ...getSettings(db), ...parsed.data })
   if (conflict) return NextResponse.json({ error: conflict }, { status: 400 })
   const updated = updateSettings(db, parsed.data)

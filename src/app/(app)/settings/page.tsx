@@ -16,11 +16,12 @@ type Settings = {
   emailDailyCap: number
   emailMinDelaySec: number
   emailMaxDelaySec: number
+  ownerAlertPhone: string | null
   globalPause: boolean
   pauseReason: string | null
 }
 
-type Form = Omit<Settings, 'globalPause' | 'pauseReason'>
+type Form = Omit<Settings, 'globalPause' | 'pauseReason' | 'ownerAlertPhone'> & { ownerAlertPhone: string }
 
 const DEFAULTS: Form = {
   dailyCap: 20,
@@ -34,6 +35,7 @@ const DEFAULTS: Form = {
   emailDailyCap: 30,
   emailMinDelaySec: 60,
   emailMaxDelaySec: 180,
+  ownerAlertPhone: '',
 }
 
 const inputClass =
@@ -90,6 +92,7 @@ export default function SettingsPage() {
           emailDailyCap: data.emailDailyCap ?? DEFAULTS.emailDailyCap,
           emailMinDelaySec: data.emailMinDelaySec ?? DEFAULTS.emailMinDelaySec,
           emailMaxDelaySec: data.emailMaxDelaySec ?? DEFAULTS.emailMaxDelaySec,
+          ownerAlertPhone: data.ownerAlertPhone ?? '',
         })
         setGlobalPause(Boolean(data.globalPause))
         setPauseReason(data.pauseReason ?? null)
@@ -308,6 +311,30 @@ export default function SettingsPage() {
                 required
               />
             </Field>
+          </div>
+        </Section>
+
+        <Section
+          title="Notifikasi perlu dibalas"
+          description="Saat AI tidak bisa menjawab (atau lead mengirim pesan otomatis), kamu langsung dikabari sekali per chat, lengkap dengan pesan lead dan link untuk membalas."
+        >
+          <div className="grid gap-5 md:grid-cols-2">
+            <Field
+              label="Nomor WhatsApp-mu"
+              hint="Notifikasi dikirim dari nomor WA aplikasi ke nomor ini. Kosongkan kalau cukup lewat Telegram. Jangan isi nomor WA yang tersambung ke aplikasi."
+            >
+              <input
+                type="tel"
+                className={inputClass}
+                value={form.ownerAlertPhone}
+                onChange={(e) => set('ownerAlertPhone', e.target.value)}
+                placeholder="0812 3456 7890"
+                maxLength={40}
+              />
+            </Field>
+            <p className="self-center text-xs text-slate-500">
+              Telegram: kalau bot sudah terhubung (bagian Pemantauan Telegram di bawah), notifikasi yang sama juga dikirim ke sana.
+            </p>
           </div>
         </Section>
 

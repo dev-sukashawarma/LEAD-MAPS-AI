@@ -1,4 +1,5 @@
 import type { AiResponder } from '@/lib/ai/responder'
+import { processHumanAlerts } from '@/lib/alerts/human'
 import { processManualReplies } from '@/lib/conversations/repo'
 import { processEnrichment } from '@/lib/enrich/run'
 import type { EnrichDeps } from '@/lib/enrich/website'
@@ -66,6 +67,13 @@ export async function tick(ctx: WorkerContext): Promise<void> {
     } catch (err) {
       console.error('Email sending failed:', err)
     }
+  }
+
+  // Tell the owner (Telegram and/or their own WhatsApp) when a chat needs a person.
+  try {
+    await processHumanAlerts(ctx.db, { wa: ctx.wa, telegram: ctx.telegram, appUrl: ctx.appUrl })
+  } catch (err) {
+    console.error('Human alerts failed:', err)
   }
 
   // Telegram monitoring is best effort: a Telegram outage must not stop sending or replies.

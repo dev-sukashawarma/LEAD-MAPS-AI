@@ -101,7 +101,9 @@ export class LinkedWhatsApp implements WhatsAppClient {
       const own = toOwnMessageEvents(upserts)
       if (own.length > 0) {
         setTimeout(() => {
-          handleWaEvents(this.db, own).catch((err) => console.error('Linked WhatsApp own message failed:', err))
+          const typed = own.filter((e) => e.kind !== 'own_message' || !this.appSent.has(e.waMessageId))
+          if (typed.length === 0) return
+          handleWaEvents(this.db, typed).catch((err) => console.error('Linked WhatsApp own message failed:', err))
         }, OWN_MESSAGE_DELAY_MS)
       }
     })
@@ -170,6 +172,14 @@ export class LinkedWhatsApp implements WhatsAppClient {
     throw new Error('Template hanya untuk WhatsApp Cloud API; akun tertaut mengirim teks biasa')
   }
 
+  /** Ids of messages this app sent, so their echo is not taken for one typed on the phone. */
+  private readonly appSent = new Set<string>()
+
+  private rememberAppSent(id: string): void {
+    this.appSent.add(id)
+    if (this.appSent.size > 500) this.appSent.delete(this.appSent.values().next().value as string)
+  }
+
   async sendTyping(to: string): Promise<void> {
     const sock = this.sock
     if (!sock || !this.connected) return
@@ -191,6 +201,8 @@ export class LinkedWhatsApp implements WhatsAppClient {
     await sock.sendPresenceUpdate('paused', found.jid).catch(() => {})
 
     const sent = await sock.sendMessage(found.jid, { text: body })
-    return { messageId: sent?.key.id ?? `linked-${Date.now()}` }
+    const messageId = sent?.key.id ?? `linked-${Date.now()}`
+    this.rememberAppSent(messageId)
+    return { messageId }
   }
 }

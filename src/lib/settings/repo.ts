@@ -39,6 +39,10 @@ export type Settings = {
   telegramCursor: number | null
   /** Same, for email messages. */
   telegramEmailCursor: number | null
+  /** Owner's own WhatsApp number for "perlu dibalas" alerts; null = Telegram only. */
+  ownerAlertPhone: string | null
+  /** Chats already alerted, as "wa:<id>" / "email:<id>" → id of the lead message alerted. */
+  humanAlerts: Record<string, number>
   /** First emails per 24 hours, and the random wait between two of them. */
   emailDailyCap: number
   emailMinDelaySec: number
@@ -101,6 +105,8 @@ export const DEFAULT_SETTINGS: Settings = {
   telegramUpdateOffset: 0,
   telegramCursor: null,
   telegramEmailCursor: null,
+  ownerAlertPhone: null,
+  humanAlerts: {},
   // Cold email from a fresh mailbox: few per day, well spread out.
   emailDailyCap: 30,
   emailMinDelaySec: 60,
@@ -129,6 +135,7 @@ export const settingsPatchSchema = z
     emailDailyCap: z.number().int().min(1).max(1000),
     emailMinDelaySec: z.number().int().min(10).max(3600),
     emailMaxDelaySec: z.number().int().min(10).max(3600),
+    ownerAlertPhone: z.string().trim().max(40).nullable(),
   })
   .partial()
   .strict()

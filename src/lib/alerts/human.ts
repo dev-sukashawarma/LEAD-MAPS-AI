@@ -1,0 +1,139 @@
+import { and, desc, eq } from 'drizzle-orm'
+import { listConversations } from '@/lib/conversations/repo'
+import type { Db } from '@/lib/db/client'
+import { emailMessages, messages } from '@/lib/db/schema'
+import { listEmailThreads } from '@/lib/email/repo'
+import { getSettings, updateSettings } from '@/lib/settings/repo'
+import type { TelegramClient } from '@/lib/telegram/client'
+import { escapeHtml } from '@/lib/telegram/monitor'
+import type { WhatsAppClient } from '@/lib/whatsapp/client'
+
+export type HumanAlert = {
+  key: string
+  channel: 'whatsapp' | 'email'
+  leadName: string
+  contact: string | null
+  question: string
+  reason: string
+  link: string | null
+}
+
+const MAX_QUESTION = 400
+
+function reasonFor(mode: 'ai' | 'human', needsHuman: boolean, channel: 'whatsapp' | 'email'): string {
+  if (mode === 'human') return 'Kamu sedang Ambil Alih chat ini.'
+  if (needsHuman) return 'AI belum punya jawabannya (tidak ada di arahan) atau lead minta bicara dengan orang.'
+  return channel === 'email'
+    ? 'Balasan otomatis (misalnya sedang cuti) atau AI balas otomatis dimatikan.'
+    : 'Pesan otomatis/menu dari lead atau AI balas otomatis dimatikan.'
+}
+
+/** Chats where the lead waits for a person, with the lead message the alert is about. */
+export function pendingHumanAlerts(db: Db, appUrl?: string): (HumanAlert & { messageId: number })[] {
+  const out: (HumanAlert & { messageId: number })[] = []
+  for (const c of listConversations(db)) {
+    if (!c.needsReply) continue
+    const last = db
+      .select({ id: messages.id, body: messages.body })
+      .from(messages)
+      .where(and(eq(messages.conversationId, c.id), eq(messages.direction, 'in')))
+      .orderBy(desc(messages.id))
+      .get()
+    if (!last) continue
+    out.push({
+      key: `wa:${c.id}`,
+      messageId: last.id,
+      channel: 'whatsapp',
+      leadName: c.leadName,
+      contact: c.leadPhone,
+      question: last.body,
+      reason: reasonFor(c.mode, c.needsHuman, 'whatsapp'),
+      link: appUrl ? `${appUrl}/inbox` : null,
+    })
+  }
+  for (const t of listEmailThreads(db)) {
+    if (!t.needsReply) continue
+    const last = db
+      .select({ id: emailMessages.id, body: emailMessages.body })
+      .from(emailMessages)
+      .where(and(eq(emailMessages.threadId, t.id), eq(emailMessages.direction, 'in')))
+      .orderBy(desc(emailMessages.id))
+      .get()
+    if (!last) continue
+    out.push({
+      key: `email:${t.id}`,
+      messageId: last.id,
+      channel: 'email',
+      leadName: t.leadName,
+      contact: t.leadContact,
+      question: last.body,
+      reason: reasonFor(t.mode, t.needsHuman, 'email'),
+      link: appUrl ? `${appUrl}/email` : null,
+    })
+  }
+  return out
+}
+
+const digits = (phone: string | null | undefined) => (phone ?? '').replace(/\D/g, '')
+
+const clip = (text: string) => (text.length > MAX_QUESTION ? `${text.slice(0, MAX_QUESTION)}…` : text)
+
+export function alertText(a: HumanAlert): string {
+  return [
+    '🔴 Perlu dibalas manusia',
+    `${a.leadName}${a.contact ? ` (${a.contact})` : ''} · ${a.channel === 'email' ? 'Email' : 'WhatsApp'}`,
+    `Pesan terakhir: "${clip(a.question)}"`,
+    `Kenapa: ${a.reason}`,
+    a.link ? `Balas di: ${a.link}` : null,
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+export function alertHtml(a: HumanAlert): string {
+  return [
+    '🔴 <b>Perlu dibalas manusia</b>',
+    `<b>${escapeHtml(a.leadName)}</b>${a.contact ? ` · ${escapeHtml(a.contact)}` : ''} · ${a.channel === 'email' ? 'Email' : 'WhatsApp'}`,
+    `Pesan terakhir: <i>${escapeHtml(clip(a.question))}</i>`,
+    `Kenapa: ${escapeHtml(a.reason)}`,
+    a.link ? `<a href="${escapeHtml(a.link)}">Buka dan balas</a>` : null,
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+/**
+ * Tells the owner, once per lead message, that a chat needs a person: on Telegram when a chat
+ * is paired and on their own WhatsApp when a number is set. Resolved chats are forgotten.
+ */
+export async function processHumanAlerts(
+  db: Db,
+  deps: { wa?: WhatsAppClient; telegram?: TelegramClient; appUrl?: string },
+): Promise<number> {
+  const s = getSettings(db)
+  const toTelegram = deps.telegram && s.telegramChatId != null ? deps.telegram : null
+  const toWhatsApp = deps.wa && s.ownerAlertPhone ? deps.wa : null
+  if (!toTelegram && !toWhatsApp) return 0
+
+  const pending = pendingHumanAlerts(db, deps.appUrl)
+  const alerted: Record<string, number> = {}
+  let sent = 0
+  for (const a of pending) {
+    const already = s.humanAlerts[a.key]
+    if (already !== undefined && already >= a.messageId) {
+      alerted[a.key] = already
+      continue
+    }
+    if (toTelegram) await toTelegram.sendMessage(s.telegramChatId!, alertHtml(a)).catch((err) => console.error('Telegram alert failed:', err))
+    // When testing on your own number, that chat is the lead itself: Telegram only.
+    const sameChat = a.channel === 'whatsapp' && digits(a.contact) === digits(s.ownerAlertPhone)
+    if (toWhatsApp && !sameChat) {
+      await toWhatsApp.sendText(s.ownerAlertPhone!, alertText(a)).catch((err) => console.error('WhatsApp alert failed:', err))
+    }
+    alerted[a.key] = a.messageId
+    sent++
+  }
+  // Keep only chats still waiting, so a later handoff in the same chat alerts again.
+  updateSettings(db, { humanAlerts: alerted })
+  return sent
+}
