@@ -1,16 +1,27 @@
 'use client'
 
+import { useCallback, useState } from 'react'
+import { SidePanel } from '@/components/side-panel'
+import { ChannelHeader, type ChannelPanel } from './channel-header'
 import { ChatInbox } from './chat-inbox'
 import { StartChatCard } from './start-chat-card'
 import { WaAccountsCard } from './wa-accounts-card'
 
-/** WhatsApp AI: link a number, start AI chats with leads and follow the conversations. */
+/** WhatsApp AI: the conversations, with linking numbers and starting chats in side panels. */
 export default function WhatsAppAiPage() {
+  const [panel, setPanel] = useState<ChannelPanel | null>(null)
+  const close = useCallback(() => setPanel(null), [])
+
   return (
-    <div className="space-y-6">
-      <WaAccountsCard />
-      <StartChatCard channel="whatsapp" />
+    <div className="space-y-4">
+      <ChannelHeader channel="whatsapp" onOpen={setPanel} />
       <ChatInbox channel="whatsapp" />
+      <SidePanel open={panel === 'account'} title="Nomor WhatsApp" onClose={close}>
+        <WaAccountsCard />
+      </SidePanel>
+      <SidePanel open={panel === 'start'} title="Mulai chat AI" onClose={close}>
+        <StartChatCard channel="whatsapp" />
+      </SidePanel>
     </div>
   )
 }

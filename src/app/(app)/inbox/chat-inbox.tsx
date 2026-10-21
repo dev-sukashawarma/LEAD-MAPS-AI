@@ -68,7 +68,7 @@ const COPY = {
   whatsapp: {
     api: '/api/conversations',
     title: 'Percakapan WhatsApp',
-    empty: 'Pilih lead dan tulis arahan di panel Mulai chat AI di atas. Percakapan muncul di sini begitu pesan pembuka terkirim.',
+    empty: 'Klik + Mulai chat AI di atas, pilih lead, lalu tulis arahan untuk AI. Percakapan muncul di sini begitu pesan pembuka terkirim.',
     emptyNote: 'Chat pribadi di WhatsApp-mu tidak ditampilkan dan tidak dibalas AI.',
     item: 'chat',
     automatic: 'AI tidak membalas pesan terakhir karena terlihat seperti pesan otomatis atau menu. Balas sendiri bila perlu (misalnya pilih Customer Service); AI tetap membalas pesan berikutnya yang diketik orangnya.',
@@ -79,7 +79,7 @@ const COPY = {
   email: {
     api: '/api/email/threads',
     title: 'Percakapan Email',
-    empty: 'Pilih lead dan tulis arahan di panel Mulai email AI di atas. Email muncul di sini begitu email pembuka terkirim.',
+    empty: 'Klik + Mulai email AI di atas, pilih lead, lalu tulis arahan untuk AI. Email muncul di sini begitu email pembuka terkirim.',
     emptyNote: 'Email lain di kotak masuk yang bukan dari lead tidak ditampilkan dan tidak dibalas AI.',
     item: 'email',
     automatic: 'AI tidak membalas email terakhir karena terlihat seperti balasan otomatis (misalnya sedang cuti). Balas sendiri bila perlu; AI tetap membalas email berikutnya yang ditulis orangnya.',
@@ -210,7 +210,7 @@ export function ChatInbox({ channel }: { channel: Channel }) {
   const contact = detail ? (detail.lead.contact ?? detail.lead.phoneE164) : null
 
   return (
-    <div className="flex h-[750px] overflow-hidden rounded-2xl border border-slate-200 bg-paper shadow-sm">
+    <div className="flex h-[calc(100dvh-10rem)] min-h-[560px] overflow-hidden rounded-2xl border border-slate-200 bg-paper shadow-sm">
       {/* Left pane: conversation list */}
       <div className="flex w-80 flex-col border-r border-slate-200 bg-paper/70">
         <div className="space-y-3 border-b border-slate-100 p-4">
