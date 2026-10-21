@@ -10,6 +10,6 @@ export async function POST(req: Request) {
   const parsed = schema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) return NextResponse.json({ error: 'Input tidak valid' }, { status: 400 })
   const db = getDb()
-  updateSettings(db, { globalPause: parsed.data.paused, pauseReason: parsed.data.paused ? 'Dijeda dari Inbox' : null })
+  updateSettings(db, { globalPause: parsed.data.paused, pauseReason: parsed.data.paused ? 'Dijeda dari WhatsApp AI' : null })
   return NextResponse.json(getOutreachStatus(db))
 }

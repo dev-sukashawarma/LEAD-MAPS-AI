@@ -33,6 +33,9 @@ dan Coolify cukup membuka aplikasi di `127.0.0.1:<port>`.
 | `AI_API_KEY` | kunci 9Router |
 | `AI_MODEL` | `SUKA-LEAD-MAPS-AI` |
 | `TELEGRAM_BOT_TOKEN` | opsional; bot sendiri per resource, jangan dipakai berdua |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | opsional, Email AI: akun email pengirim (port 465 = SSL, 587 = STARTTLS) |
+| `IMAP_HOST`, `IMAP_PORT` | opsional, Email AI: membaca balasan (993 = SSL); login sama dengan SMTP kecuali diisi `IMAP_USER`/`IMAP_PASSWORD` |
+| `EMAIL_FROM`, `EMAIL_FROM_NAME` | opsional: alamat dan nama pengirim (bawaan: `SMTP_USER`) |
 
 7. **Deploy**. Healthcheck memakai `/api/health`.
 

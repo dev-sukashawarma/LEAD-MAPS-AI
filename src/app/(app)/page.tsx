@@ -107,7 +107,7 @@ export default async function DashboardPage() {
             <h2 className="text-2xl font-semibold">Selamat datang kembali, {username}!</h2>
             <p className="text-sm text-white/85">
               {waiting > 0
-                ? `Ada ${waiting} chat yang menunggu balasanmu di Inbox.`
+                ? `Ada ${waiting} chat yang menunggu balasanmu di WhatsApp AI.`
                 : 'Cari lead baru, lalu biarkan AI memulai chat WhatsApp dengan mereka.'}
             </p>
             <div className="flex flex-wrap gap-3 pt-3">
@@ -115,7 +115,7 @@ export default async function DashboardPage() {
                 Cari lead baru
               </Link>
               <Link href="/inbox" className="rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-stone-900 shadow-sm hover:bg-white/90">
-                {waiting > 0 ? 'Buka Inbox' : 'Mulai chat AI'}
+                {waiting > 0 ? 'Buka WhatsApp AI' : 'Mulai chat AI'}
               </Link>
             </div>
           </div>

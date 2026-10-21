@@ -5,6 +5,9 @@ import { loadCities } from '@/lib/places/cities'
 import { createPlacesClient } from '@/lib/places/client'
 import { getAiResponder, getWhatsAppClient } from '@/lib/services'
 import { updateSettings } from '@/lib/settings/repo'
+import { emailConfigFromEnv } from '@/lib/email/config'
+import { createImapInbox } from '@/lib/email/inbox'
+import { createSmtpSender } from '@/lib/email/sender'
 import { createTelegramClient } from '@/lib/telegram/client'
 import { LinkedWhatsApp } from '@/worker/linked-whatsapp'
 import { tick, type WorkerContext } from '@/worker/tick'
@@ -18,6 +21,7 @@ async function main() {
   const hasCloudWa = Boolean(process.env.WA_PHONE_NUMBER_ID && process.env.WA_ACCESS_TOKEN)
   const cloudWa = hasCloudWa ? getWhatsAppClient() : undefined
   const db = getDb()
+  const emailConfig = emailConfigFromEnv()
 
   const ctx: WorkerContext = {
     db,
@@ -27,6 +31,7 @@ async function main() {
     ai: getAiResponder(),
     enrich: defaultEnrichDeps,
     telegram: process.env.TELEGRAM_BOT_TOKEN ? createTelegramClient(process.env.TELEGRAM_BOT_TOKEN) : undefined,
+    email: emailConfig ? { sender: createSmtpSender(emailConfig), inbox: createImapInbox(emailConfig.imap) } : undefined,
     appUrl: process.env.APP_URL || undefined,
   }
 
@@ -54,6 +59,7 @@ async function main() {
   console.log('LeadMap-AI worker started')
   if (hasCloudWa) console.log('WhatsApp Cloud API configured')
   if (ctx.telegram) console.log('Telegram monitoring configured')
+  if (emailConfig) console.log(`Email AI configured as ${emailConfig.from}`)
   while (!stopping) {
     try {
       await linked.handleCommands()

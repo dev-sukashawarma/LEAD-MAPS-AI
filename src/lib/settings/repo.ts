@@ -37,6 +37,20 @@ export type Settings = {
   telegramUpdateOffset: number
   /** Last message id forwarded to Telegram; null until a chat is paired. */
   telegramCursor: number | null
+  /** Same, for email messages. */
+  telegramEmailCursor: number | null
+  /** First emails per 24 hours, and the random wait between two of them. */
+  emailDailyCap: number
+  emailMinDelaySec: number
+  emailMaxDelaySec: number
+  emailPaused: boolean
+  emailNextAllowedAt: number | null
+  /** IMAP position: replies are read from the message after this UID in this mailbox version. */
+  emailImapUid: number | null
+  emailImapUidValidity: string | null
+  /** Written by the worker for the Email AI page. */
+  emailLastCheckAt: number | null
+  emailLastError: string | null
 }
 
 export type WaLinkStatus = 'disconnected' | 'connecting' | 'qr' | 'connected'
@@ -67,6 +81,17 @@ export const DEFAULT_SETTINGS: Settings = {
   telegramBotUsername: null,
   telegramUpdateOffset: 0,
   telegramCursor: null,
+  telegramEmailCursor: null,
+  // Cold email from a fresh mailbox: few per day, well spread out.
+  emailDailyCap: 30,
+  emailMinDelaySec: 60,
+  emailMaxDelaySec: 180,
+  emailPaused: false,
+  emailNextAllowedAt: null,
+  emailImapUid: null,
+  emailImapUidValidity: null,
+  emailLastCheckAt: null,
+  emailLastError: null,
 }
 
 export const settingsPatchSchema = z
@@ -81,6 +106,9 @@ export const settingsPatchSchema = z
     aiAutoReply: z.boolean(),
     maxAiReplies: z.number().int().min(1).max(50),
     replyDelaySec: z.number().int().min(3).max(600),
+    emailDailyCap: z.number().int().min(1).max(1000),
+    emailMinDelaySec: z.number().int().min(10).max(3600),
+    emailMaxDelaySec: z.number().int().min(10).max(3600),
   })
   .partial()
   .strict()
@@ -88,6 +116,7 @@ export const settingsPatchSchema = z
 /** Cross-field rules for a settings update, checked against the values it leaves unchanged. */
 export function settingsConflict(merged: Settings): string | null {
   if (merged.minDelaySec > merged.maxDelaySec) return 'Jeda minimum tidak boleh lebih besar dari jeda maksimum.'
+  if (merged.emailMinDelaySec > merged.emailMaxDelaySec) return 'Jeda minimum email tidak boleh lebih besar dari jeda maksimum.'
   if (merged.startHour >= merged.endHour) return 'Jam mulai harus lebih awal dari jam selesai.'
   return null
 }

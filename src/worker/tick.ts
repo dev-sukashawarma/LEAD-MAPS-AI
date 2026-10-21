@@ -8,8 +8,12 @@ import { processLeadDetails } from '@/lib/places/details'
 import type { City, PlacesClient } from '@/lib/places/types'
 import { processOutbox } from '@/lib/queue/outbox'
 import { claimNextSearch, runSearchJob } from '@/lib/searches/run'
+import type { EmailInbox } from '@/lib/email/inbox'
+import type { EmailSender } from '@/lib/email/sender'
+import { pollEmailInbox, processEmailOutbox, processEmailReplies } from '@/lib/email/worker'
+import { getSettings } from '@/lib/settings/repo'
 import type { TelegramClient } from '@/lib/telegram/client'
-import { forwardToTelegram, processTelegramUpdates } from '@/lib/telegram/monitor'
+import { forwardEmailsToTelegram, forwardToTelegram, processTelegramUpdates } from '@/lib/telegram/monitor'
 import type { WhatsAppClient } from '@/lib/whatsapp/client'
 
 export type WorkerContext = {
@@ -20,12 +24,16 @@ export type WorkerContext = {
   ai?: AiResponder
   /** When set, look up emails/LinkedIn from lead websites. */
   enrich?: EnrichDeps
+  /** Mailbox for Email AI (SMTP + IMAP); unset until the env is configured. */
+  email?: { sender: EmailSender; inbox: EmailInbox }
   /** When set, mirror chats to the paired Telegram chat. */
   telegram?: TelegramClient
   /** Public address of the web app, for links in Telegram alerts. */
   appUrl?: string
   now?: () => Date
 }
+
+const EMAIL_POLL_MS = 60_000
 
 export async function tick(ctx: WorkerContext): Promise<void> {
   const now = ctx.now ? ctx.now() : new Date()
@@ -41,11 +49,31 @@ export async function tick(ctx: WorkerContext): Promise<void> {
     await processOutbox(ctx.db, ctx.wa, now, ctx.ai)
   }
 
+  // Email AI: read replies about once a minute, answer them, then send queued first emails.
+  // A mail server problem is recorded for the Email AI page and never stops WhatsApp.
+  if (ctx.email && ctx.ai) {
+    try {
+      const { emailLastCheckAt } = getSettings(ctx.db)
+      if (emailLastCheckAt === null || now.getTime() - emailLastCheckAt >= EMAIL_POLL_MS) {
+        await pollEmailInbox(ctx.db, ctx.email.inbox, now)
+      }
+    } catch (err) {
+      console.error('Email inbox check failed:', err)
+    }
+    try {
+      await processEmailReplies(ctx.db, ctx.email.sender, ctx.ai, now)
+      await processEmailOutbox(ctx.db, ctx.email.sender, ctx.ai, now)
+    } catch (err) {
+      console.error('Email sending failed:', err)
+    }
+  }
+
   // Telegram monitoring is best effort: a Telegram outage must not stop sending or replies.
   if (ctx.telegram) {
     try {
       await processTelegramUpdates(ctx.db, ctx.telegram, ctx.appUrl)
       await forwardToTelegram(ctx.db, ctx.telegram, ctx.appUrl)
+      await forwardEmailsToTelegram(ctx.db, ctx.telegram, ctx.appUrl)
     } catch (err) {
       console.error('Telegram monitoring failed:', err)
     }

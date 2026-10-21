@@ -1,0 +1,433 @@
+'use client'
+
+import { useEffect, useState, type FormEvent } from 'react'
+
+export type Channel = 'whatsapp' | 'email'
+
+type ConversationListItem = {
+  id: number
+  leadId: number
+  leadName: string
+  /** WhatsApp list: phone number. */
+  leadPhone?: string | null
+  /** Email list: email address. */
+  leadContact?: string | null
+  mode: 'ai' | 'human'
+  needsHuman: boolean
+  intent: string | null
+  optedOut: boolean
+  lastMessage: string | null
+  needsReply: boolean
+  updatedAt: string
+}
+
+type Message = {
+  id: number
+  direction: 'in' | 'out'
+  author: 'lead' | 'ai' | 'human' | 'template'
+  body: string
+  subject?: string | null
+  autoReply?: boolean
+  status: string | null
+  createdAt: string
+}
+
+type ConversationDetail = {
+  conversation: {
+    id: number
+    leadId: number
+    mode: 'ai' | 'human'
+    needsHuman: boolean
+    aiReplyCount: number
+    lastInboundAt: string | null
+    subject?: string
+  }
+  lead: {
+    name: string
+    phoneE164: string | null
+    contact?: string | null
+    city: string | null
+    category: string | null
+    status: string
+  }
+  messages: Message[]
+  canReply: boolean
+  needsReply: boolean
+}
+
+const INTENT_LABELS: Record<string, string> = {
+  interested: 'Tertarik',
+  not_interested: 'Tidak tertarik',
+  question: 'Bertanya',
+  opt_out: 'Minta berhenti',
+}
+
+const COPY = {
+  whatsapp: {
+    api: '/api/conversations',
+    title: 'Percakapan WhatsApp',
+    empty: 'Pilih lead dan tulis arahan di panel Mulai chat AI di atas. Percakapan muncul di sini begitu pesan pembuka terkirim.',
+    emptyNote: 'Chat pribadi di WhatsApp-mu tidak ditampilkan dan tidak dibalas AI.',
+    item: 'chat',
+    automatic: 'AI tidak membalas pesan terakhir karena terlihat seperti pesan otomatis atau menu. Balas sendiri bila perlu (misalnya pilih Customer Service); AI tetap membalas pesan berikutnya yang diketik orangnya.',
+    deleteNote: 'Riwayat pesan dihapus dari web, tidak dari WhatsApp. Lead tetap tersimpan dan tidak akan dihubungi AI lagi.',
+    cannotReply: 'Di luar jendela 24 jam atau lead tidak aktif. Hanya template WhatsApp yang diizinkan untuk pesan baru.',
+    replyPlaceholder: 'Ketik balasan manual...',
+  },
+  email: {
+    api: '/api/email/threads',
+    title: 'Percakapan Email',
+    empty: 'Pilih lead dan tulis arahan di panel Mulai email AI di atas. Email muncul di sini begitu email pembuka terkirim.',
+    emptyNote: 'Email lain di kotak masuk yang bukan dari lead tidak ditampilkan dan tidak dibalas AI.',
+    item: 'email',
+    automatic: 'AI tidak membalas email terakhir karena terlihat seperti balasan otomatis (misalnya sedang cuti). Balas sendiri bila perlu; AI tetap membalas email berikutnya yang ditulis orangnya.',
+    deleteNote: 'Riwayat email dihapus dari web, tidak dari kotak masuk email. Lead tetap tersimpan dan tidak akan diemail AI lagi.',
+    cannotReply: 'Lead ini minta berhenti atau tidak punya alamat email.',
+    replyPlaceholder: 'Tulis balasan email manual...',
+  },
+} as const
+
+/** Why the lead's last message is waiting for a person, shown in the chat banner. */
+function waitingReason(d: ConversationDetail, channel: Channel): string {
+  if (d.conversation.mode === 'human') return `Kamu sedang mengambil alih ${COPY[channel].item} ini dan lead menunggu balasanmu.`
+  if (d.conversation.needsHuman) {
+    return `AI berhenti membalas ${COPY[channel].item} ini. Balas lewat kotak di bawah, lalu klik Serahkan ke AI bila ingin AI melanjutkan.`
+  }
+  return COPY[channel].automatic
+}
+
+/** Conversation list and thread, shared by WhatsApp AI and Email AI. */
+export function ChatInbox({ channel }: { channel: Channel }) {
+  const copy = COPY[channel]
+  const [conversations, setConversations] = useState<ConversationListItem[]>([])
+  const [filter, setFilter] = useState<'all' | 'interested' | 'needs_human'>('all')
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [detail, setDetail] = useState<ConversationDetail | null>(null)
+  const [replyText, setReplyText] = useState('')
+  const [sending, setSending] = useState(false)
+  const [message, setMessage] = useState<string | null>(null)
+
+  const loadList = () => {
+    fetch(copy.api)
+      .then((r) => r.json())
+      .then((data) => {
+        setConversations(data || [])
+        if (data && data.length > 0) setSelectedId((current) => current ?? data[0].id)
+      })
+      .catch(() => {})
+  }
+
+  const loadDetail = (id: number) => {
+    fetch(`${copy.api}/${id}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => data && setDetail(data))
+      .catch(() => {})
+  }
+
+  useEffect(() => {
+    loadList()
+    const timer = setInterval(loadList, 5000)
+    return () => clearInterval(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [channel])
+
+  // Keep the open chat live: lead replies, AI answers and send status show up on their own.
+  useEffect(() => {
+    if (!selectedId) return
+    loadDetail(selectedId)
+    const timer = setInterval(() => loadDetail(selectedId), 5000)
+    return () => clearInterval(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId])
+
+  const filtered = conversations.filter((c) => {
+    if (filter === 'interested') return c.intent === 'interested'
+    if (filter === 'needs_human') return c.needsReply
+    return true
+  })
+  const waitingCount = conversations.filter((c) => c.needsReply).length
+
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  useEffect(() => setConfirmDelete(false), [selectedId])
+
+  const deleteChat = async () => {
+    if (!detail) return
+    setDeleting(true)
+    try {
+      const res = await fetch(`${copy.api}/${detail.conversation.id}`, { method: 'DELETE' })
+      if (res.ok) {
+        setSelectedId(null)
+        setDetail(null)
+        loadList()
+      }
+    } finally {
+      setDeleting(false)
+      setConfirmDelete(false)
+    }
+  }
+
+  const toggleMode = async () => {
+    if (!detail) return
+    const nextMode = detail.conversation.mode === 'ai' ? 'human' : 'ai'
+    await fetch(`${copy.api}/${detail.conversation.id}/mode`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: nextMode }),
+    })
+    loadDetail(detail.conversation.id)
+    loadList()
+  }
+
+  const sendReply = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!selectedId || !replyText.trim()) return
+    setSending(true)
+    setMessage(null)
+    try {
+      const res = await fetch(`${copy.api}/${selectedId}/reply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ body: replyText }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setMessage(data.error || 'Gagal mengirim balasan')
+        return
+      }
+      setReplyText('')
+      loadDetail(selectedId)
+      loadList()
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const contact = detail ? (detail.lead.contact ?? detail.lead.phoneE164) : null
+
+  return (
+    <div className="flex h-[750px] overflow-hidden rounded-2xl border border-slate-200 bg-paper shadow-sm">
+      {/* Left pane: conversation list */}
+      <div className="flex w-80 flex-col border-r border-slate-200 bg-paper/70">
+        <div className="space-y-3 border-b border-slate-100 p-4">
+          <h1 className="font-bold text-slate-800">{copy.title}</h1>
+          <div className="flex gap-1 text-xs">
+            {(['all', 'interested', 'needs_human'] as const).map((t) => (
+              <button
+                key={t}
+                onClick={() => setFilter(t)}
+                className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${
+                  filter === t ? 'bg-amber-500 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {t === 'all' ? 'Semua' : t === 'interested' ? 'Tertarik' : 'Butuh Manusia'}
+                {t === 'needs_human' && waitingCount > 0 && (
+                  <span className="ml-1.5 inline-flex min-w-4 justify-center rounded-full bg-red-600 px-1 text-[10px] leading-4 font-bold text-white">
+                    {waitingCount}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex-1 divide-y divide-slate-100 overflow-y-auto">
+          {filtered.length === 0 ? (
+            <div className="space-y-2 p-6 text-center text-xs text-slate-500">
+              <p className="font-medium text-slate-600">Belum ada percakapan.</p>
+              <p>{copy.empty}</p>
+              <p>{copy.emptyNote}</p>
+            </div>
+          ) : (
+            filtered.map((c) => (
+              <button
+                key={c.id}
+                onClick={() => setSelectedId(c.id)}
+                className={`w-full border-l-4 p-3.5 text-left transition-colors ${
+                  c.needsReply ? 'border-red-500' : selectedId === c.id ? 'border-amber-500' : 'border-transparent'
+                } ${selectedId === c.id ? 'bg-amber-50/70' : 'hover:bg-slate-50'}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    {c.needsReply && <span className="h-2 w-2 shrink-0 rounded-full bg-red-500" aria-hidden />}
+                    <span className="truncate text-sm font-semibold text-slate-800">{c.leadName}</span>
+                  </span>
+                  {c.intent && INTENT_LABELS[c.intent] && (
+                    <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                      {INTENT_LABELS[c.intent]}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-0.5 truncate text-xs text-slate-500">{c.leadContact ?? c.leadPhone}</div>
+                <div className="mt-1.5 truncate text-xs text-slate-600">{c.lastMessage || 'Belum ada pesan'}</div>
+                {c.needsReply && (
+                  <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-800 ring-1 ring-red-200">
+                    Perlu dibalas manusia
+                  </span>
+                )}
+              </button>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* Right pane: thread */}
+      <div className="flex flex-1 flex-col bg-paper">
+        {!detail ? (
+          <div className="flex flex-1 items-center justify-center text-sm text-slate-400">Pilih percakapan untuk melihat riwayat pesan.</div>
+        ) : (
+          <>
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/60 p-4">
+              <div className="min-w-0">
+                <h2 className="truncate font-bold text-slate-800">{detail.lead.name}</h2>
+                <div className="truncate text-xs text-slate-500">
+                  {contact} • {detail.lead.city || 'Kota -'} • {detail.lead.category || '-'}
+                </div>
+                {detail.conversation.subject && (
+                  <div className="truncate text-xs text-slate-500">
+                    Subjek: <span className="font-medium text-slate-700">{detail.conversation.subject}</span>
+                  </div>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-3">
+                <span
+                  className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                    detail.conversation.mode === 'ai' ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {detail.conversation.mode === 'ai' ? '🤖 AI Aktif' : '👤 Manual (Human)'}
+                </span>
+                <button
+                  onClick={toggleMode}
+                  className="rounded-lg border border-slate-200 bg-paper px-3 py-1 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
+                >
+                  {detail.conversation.mode === 'ai' ? 'Ambil Alih' : 'Serahkan ke AI'}
+                </button>
+                <button
+                  onClick={() => setConfirmDelete(true)}
+                  className="rounded-lg border border-red-200 bg-paper px-3 py-1 text-xs font-semibold text-red-800 shadow-sm hover:bg-red-50"
+                >
+                  Hapus {copy.item}
+                </button>
+              </div>
+            </div>
+
+            {confirmDelete && (
+              <div
+                role="alertdialog"
+                aria-label={`Hapus ${copy.item}`}
+                className="flex flex-wrap items-center justify-between gap-3 border-b border-red-200 bg-red-50 px-4 py-3 text-sm"
+              >
+                <div>
+                  <p className="font-semibold text-red-800">
+                    Hapus {copy.item} dengan {detail.lead.name}?
+                  </p>
+                  <p className="text-xs text-red-800">{copy.deleteNote}</p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setConfirmDelete(false)}
+                    disabled={deleting}
+                    className="rounded-lg border border-slate-200 bg-paper px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    onClick={deleteChat}
+                    disabled={deleting}
+                    className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white shadow hover:bg-red-700 disabled:opacity-50"
+                  >
+                    {deleting ? 'Menghapus...' : 'Hapus'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {detail.needsReply && (
+              <div role="status" className="flex items-start gap-3 border-b border-red-200 bg-red-50 px-4 py-3 text-sm">
+                <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-red-500" aria-hidden />
+                <div>
+                  <p className="font-semibold text-red-800">Perlu dibalas manusia</p>
+                  <p className="text-xs text-red-800">{waitingReason(detail, channel)}</p>
+                </div>
+              </div>
+            )}
+
+            <div className="flex-1 space-y-3 overflow-y-auto bg-surface p-4">
+              {detail.messages.map((m) => {
+                const isOut = m.direction === 'out'
+                return (
+                  <div
+                    key={m.id}
+                    className={`flex max-w-[75%] flex-col rounded-2xl p-3 text-sm shadow-sm ${
+                      isOut
+                        ? 'ml-auto rounded-br-sm bg-emerald-600 text-white'
+                        : 'mr-auto rounded-bl-sm border border-slate-200/80 bg-paper text-slate-800'
+                    }`}
+                  >
+                    <span className={`mb-1 text-[10px] font-bold tracking-wider uppercase ${isOut ? 'text-emerald-100' : 'text-slate-400'}`}>
+                      {m.author === 'lead'
+                        ? m.autoReply
+                          ? 'Lead · balasan otomatis'
+                          : 'Lead'
+                        : m.author === 'template'
+                          ? 'Template WA'
+                          : m.author === 'ai'
+                            ? 'AI Responder'
+                            : 'Manual'}
+                    </span>
+                    {channel === 'email' && m.subject && (
+                      <span className={`mb-1 text-xs font-semibold ${isOut ? 'text-emerald-50' : 'text-slate-600'}`}>{m.subject}</span>
+                    )}
+                    <p className="leading-relaxed whitespace-pre-wrap">{m.body}</p>
+                    <span className={`mt-1 self-end text-[9px] ${isOut ? 'text-emerald-200' : 'text-slate-400'}`}>
+                      {m.status === 'pending' ? 'Mengirim... · ' : m.status === 'failed' ? 'Gagal terkirim · ' : ''}
+                      {new Date(m.createdAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+
+            <div className="border-t border-slate-100 bg-paper p-4">
+              {!detail.canReply ? (
+                <p className="text-center text-xs text-slate-400 italic">{copy.cannotReply}</p>
+              ) : (
+                <form onSubmit={sendReply} className="space-y-2">
+                  <div className="flex items-end gap-2">
+                    {channel === 'email' ? (
+                      <textarea
+                        rows={4}
+                        className="flex-1 resize-y rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-amber-400 focus:ring-2 focus:ring-amber-200 focus:outline-none"
+                        placeholder={copy.replyPlaceholder}
+                        value={replyText}
+                        onChange={(e) => setReplyText(e.target.value)}
+                        disabled={sending}
+                      />
+                    ) : (
+                      <input
+                        className="flex-1 rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-amber-400 focus:ring-2 focus:ring-amber-200 focus:outline-none"
+                        placeholder={copy.replyPlaceholder}
+                        value={replyText}
+                        onChange={(e) => setReplyText(e.target.value)}
+                        disabled={sending}
+                      />
+                    )}
+                    <button
+                      type="submit"
+                      disabled={sending || !replyText.trim()}
+                      className="rounded-xl bg-amber-500 px-5 py-2 text-sm font-semibold text-white shadow hover:bg-amber-600 disabled:opacity-50"
+                    >
+                      {sending ? 'Mengirim...' : 'Kirim'}
+                    </button>
+                  </div>
+                  {message && <p className="text-xs text-red-500">{message}</p>}
+                </form>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}

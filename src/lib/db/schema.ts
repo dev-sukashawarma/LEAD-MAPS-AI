@@ -60,6 +60,8 @@ export const WA_STATUSES = [
   'no_phone',
 ] as const
 
+export const EMAIL_STATUSES = ['new', 'queued', 'contacted', 'bounced'] as const
+
 export const leads = sqliteTable('leads', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   placeId: text('place_id').notNull().unique(),
@@ -89,6 +91,8 @@ export const leads = sqliteTable('leads', {
   /** Rating/summary lookup for leads saved before searches returned them. */
   detailsStatus: text('details_status', { enum: DETAILS_STATUSES }).notNull().default('done'),
   waStatus: text('wa_status', { enum: WA_STATUSES }).notNull().default('new'),
+  /** Email outreach, separate from WhatsApp: new, queued, contacted or bounced. */
+  emailStatus: text('email_status', { enum: EMAIL_STATUSES }).notNull().default('new'),
   intent: text('intent'),
   status: text('status', { enum: ['active', 'opted_out'] }).notNull().default('active'),
   sourceSearchId: integer('source_search_id').references(() => searches.id, {
@@ -164,6 +168,65 @@ export const messages = sqliteTable('messages', {
   status: text('status'),
   createdAt: createdAt(),
 })
+
+/** One email conversation per lead, kept apart from WhatsApp chats. */
+export const emailThreads = sqliteTable('email_threads', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  leadId: integer('lead_id')
+    .notNull()
+    .unique()
+    .references(() => leads.id, { onDelete: 'cascade' }),
+  subject: text('subject').notNull(),
+  /** Owner's brief for this lead's emails; the global brief is used when empty. */
+  instructions: text('instructions'),
+  mode: text('mode', { enum: ['ai', 'human'] }).notNull().default('ai'),
+  needsHuman: integer('needs_human', { mode: 'boolean' }).notNull().default(false),
+  aiReplyCount: integer('ai_reply_count').notNull().default(0),
+  lastInboundAt: integer('last_inbound_at', { mode: 'timestamp_ms' }),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+})
+
+export const emailMessages = sqliteTable('email_messages', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  threadId: integer('thread_id')
+    .notNull()
+    .references(() => emailThreads.id, { onDelete: 'cascade' }),
+  direction: text('direction', { enum: ['in', 'out'] }).notNull(),
+  author: text('author', { enum: ['lead', 'ai', 'human'] }).notNull(),
+  subject: text('subject'),
+  body: text('body').notNull(),
+  /** RFC 5322 Message-ID, used to thread replies and skip duplicates. */
+  messageId: text('message_id').unique(),
+  /** Outgoing: pending, sent or failed. Incoming: null until the AI has dealt with it, then handled. */
+  status: text('status'),
+  /** Incoming message sent by an autoresponder (out-of-office and the like). */
+  autoReply: integer('auto_reply', { mode: 'boolean' }).notNull().default(false),
+  createdAt: createdAt(),
+})
+
+export const emailOutbox = sqliteTable(
+  'email_outbox',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    leadId: integer('lead_id')
+      .notNull()
+      .references(() => leads.id, { onDelete: 'cascade' }),
+    instructions: text('instructions'),
+    status: text('status', { enum: ['pending', 'sending', 'sent', 'failed'] })
+      .notNull()
+      .default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    sendAfter: integer('send_after', { mode: 'timestamp_ms' }).notNull(),
+    lastError: text('last_error'),
+    sentAt: integer('sent_at', { mode: 'timestamp_ms' }),
+  },
+  (t) => [uniqueIndex('email_outbox_lead').on(t.leadId)],
+)
+
+export type EmailThread = typeof emailThreads.$inferSelect
+export type EmailMessage = typeof emailMessages.$inferSelect
 
 export const optOuts = sqliteTable('opt_outs', {
   phoneE164: text('phone_e164').primaryKey(),

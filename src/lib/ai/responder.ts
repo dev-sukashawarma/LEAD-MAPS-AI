@@ -39,9 +39,13 @@ export interface AiResponder {
     productInfo?: string
     instructions?: string
     messages: Array<{ role: 'user' | 'assistant'; content: string }>
+    /** Where the chat happens; email replies are written as email bodies. */
+    channel?: Channel
   }): Promise<AiDecision>
   /** First message to a lead that has never been contacted (linked WhatsApp, no template). */
   writeOpener?(context: OpenerContext): Promise<string>
+  /** First cold email to a lead: a subject and a plain-text body. */
+  writeEmailOpener?(context: OpenerContext): Promise<{ subject: string; body: string }>
   /** Short "Tentang" note about a lead for the Inbox, from known facts only. */
   describeLead?(facts: LeadFacts): Promise<string>
 }
@@ -180,8 +184,10 @@ export function replySystemPrompt(
   lead: ProspectProfile | undefined,
   productInfo: string | undefined,
   instructions: string | undefined,
+  channel: Channel = 'whatsapp',
 ): string {
-  return `You are the sender described in <owner_brief>, chatting on WhatsApp with a business or investor you contacted first. Whatever <owner_brief> offers (a product, a service, a partnership or an investment opportunity), write like a friendly, skilled person from that company, not a bot. If they ask directly whether you are a bot or AI, answer honestly.
+  const email = channel === 'email'
+  return `You are the sender described in <owner_brief>, ${email ? 'writing by email to' : 'chatting on WhatsApp with'} a business or investor you contacted first. Whatever <owner_brief> offers (a product, a service, a partnership or an investment opportunity), write like a friendly, skilled person from that company, not a bot. If they ask directly whether you are a bot or AI, answer honestly.
 
 <prospect>
 ${prospectLines(leadName, lead)}
@@ -212,7 +218,7 @@ MATCH THEIR STYLE
 
 ${HUMAN_TONE}
 - In a reply, a blank line between two short thoughts is fine; a one-line answer is fine too.
-
+${email ? `\n${EMAIL_REPLY_RULES}\n` : ''}
 FACTS
 Use only facts from <owner_brief> and <prospect>. Never invent prices, discounts, features, results, deadlines or promises.
 
@@ -232,7 +238,69 @@ INTENT (for their latest message)
 
 OUTPUT
 Only one JSON object, nothing else:
-{"reply": "<your WhatsApp message>", "intent": "<interested | question | not_interested | opt_out | needs_human | auto_reply>"}`
+{"reply": "<your ${email ? 'email body' : 'WhatsApp message'}>", "intent": "<interested | question | not_interested | opt_out | needs_human | auto_reply>"}`
+}
+
+export type Channel = 'whatsapp' | 'email'
+
+/** Overrides for replies in an email thread; the WhatsApp length limits do not apply. */
+const EMAIL_REPLY_RULES = `EMAIL FORMAT (this chat is an email thread, these rules win over the WhatsApp ones above)
+- "reply" is the email body only, no subject line: a short greeting line (for example "Halo Kak," or "Hi <their name>,"), one to three short paragraphs, then a sign-off with the sender's name and company from <owner_brief> on separate lines (for example "Salam,\\nMaulana\\nPantauReview").
+- Up to about 120 words, one question at most, plain text, no markdown.
+- Out-of-office or other autoresponder emails count as automated messages: intent "auto_reply", empty "reply".`
+
+/** The first cold email: subject plus a short, human body. */
+function emailOpenerPrompts(ctx: OpenerContext): { system: string; user: string } {
+  const indonesian = ctx.country === 'ID'
+  const system = `You write the first email from the sender to a business they have never contacted.
+Everything you know about the sender (who they are, what they offer, what they want and the tone to use) is in <owner_brief>.
+
+${HUMAN_TONE}
+
+Subject: under 60 characters, specific to their business, plain words. No clickbait, no ALL CAPS, no emoji, no exclamation marks.
+
+Body (plain text, about 80 to 120 words):
+1. A greeting line to their team by name (for example "Halo tim <business name>,").
+2. Who the sender is and where you found their address (their Google Maps profile or website), from <owner_brief>.
+3. The one benefit from <owner_brief> that fits their business best, said plainly.
+4. One simple, easy-to-answer question.
+5. A sign-off with the sender's name and company from <owner_brief> on separate lines (for example "Salam,\\nMaulana\\nPantauReview").
+
+Rules:
+- Use only facts from <owner_brief>. Never invent a company name, prices, discounts, results or promises; if the brief does not name the sender, do not name one.
+- Follow the goal and tone given in <owner_brief>. A link only if <owner_brief> gives one.
+- Do not add an unsubscribe line; it is appended automatically.
+- Output only one JSON object: {"subject": "...", "body": "..."}
+
+${ownerBrief(ctx.productInfo, ctx.instructions)}`
+  const target =
+    ctx.kind === 'investor'
+      ? 'This is an investor. Introduce the company briefly and ask whether they would be open to hearing about the investment opportunity.'
+      : 'This is a potential customer or partner. Introduce what the company offers that is relevant to them.'
+  const user = [
+    `Business name: ${ctx.leadName}`,
+    ctx.category ? `Category: ${ctx.category}` : null,
+    ctx.city ? `City: ${ctx.city}` : null,
+    target,
+    `Write the email in ${indonesian ? 'Bahasa Indonesia' : 'English'}.`,
+  ]
+    .filter(Boolean)
+    .join('\n')
+  return { system, user }
+}
+
+/** Cold email needs a way out; replies with "berhenti"/"stop" are honoured automatically. */
+export const EMAIL_OPT_OUT_FOOTER = {
+  id: 'Balas "berhenti" jika tidak ingin menerima email dari kami lagi.',
+  en: 'Reply "stop" if you would rather not hear from us again.',
+}
+
+const emailOpenerSchema = z.object({ subject: z.string().trim().min(1).max(150), body: z.string().trim().min(1) })
+
+export function parseEmailOpener(text: string): { subject: string; body: string } {
+  const match = text.match(/\{[\s\S]*\}/)
+  if (!match) throw new Error('No JSON object found in response')
+  return emailOpenerSchema.parse(JSON.parse(match[0]))
 }
 
 export function parseDecision(text: string): AiDecision {
@@ -326,9 +394,24 @@ export function createRouterResponder({
       return text
     },
 
-    async respond({ leadName, lead, productInfo, instructions, messages }): Promise<AiDecision> {
+    async writeEmailOpener(ctx) {
+      const { system, user } = emailOpenerPrompts(ctx)
+      const { subject, body } = parseEmailOpener(
+        await complete([
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ]),
+      )
+      const footer = ctx.country === 'ID' ? EMAIL_OPT_OUT_FOOTER.id : EMAIL_OPT_OUT_FOOTER.en
+      return { subject, body: `${body}\n\n--\n${footer}` }
+    },
+
+    async respond({ leadName, lead, productInfo, instructions, messages, channel }): Promise<AiDecision> {
       return parseDecision(
-        await complete([{ role: 'system', content: replySystemPrompt(leadName, lead, productInfo, instructions) }, ...messages]),
+        await complete([
+          { role: 'system', content: replySystemPrompt(leadName, lead, productInfo, instructions, channel) },
+          ...messages,
+        ]),
       )
     },
   }

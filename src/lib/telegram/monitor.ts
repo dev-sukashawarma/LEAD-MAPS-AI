@@ -1,6 +1,6 @@
 import { asc, eq, gt, max } from 'drizzle-orm'
 import type { Db } from '@/lib/db/client'
-import { conversations, leads, messages } from '@/lib/db/schema'
+import { conversations, emailMessages, emailThreads, leads, messages } from '@/lib/db/schema'
 import { getSettings, updateSettings } from '@/lib/settings/repo'
 import type { TelegramClient, TelegramUpdate } from './client'
 
@@ -52,10 +52,10 @@ export async function processTelegramUpdates(db: Db, tg: TelegramClient, appUrl?
         '✅ <b>Terhubung ke LeadMap-AI.</b>\nSetiap pesan antara AI dan lead akan muncul di sini. Kirim /stop untuk berhenti.',
       )
     } else if (msg.chat.id === telegramChatId && text === '/stop') {
-      updateSettings(db, { telegramChatId: null, telegramChatName: null, telegramCursor: null })
+      updateSettings(db, { telegramChatId: null, telegramChatName: null, telegramCursor: null, telegramEmailCursor: null })
       await tg.sendMessage(msg.chat.id, 'Pemantauan dimatikan. Hubungkan lagi lewat halaman Pengaturan LeadMap-AI.')
     } else if (msg.chat.id === telegramChatId) {
-      await tg.sendMessage(msg.chat.id, 'Bot ini hanya untuk memantau. Balas chat lead lewat Inbox LeadMap-AI. Kirim /stop untuk berhenti.')
+      await tg.sendMessage(msg.chat.id, 'Bot ini hanya untuk memantau. Balas chat lead lewat menu WhatsApp AI atau Email AI di LeadMap-AI. Kirim /stop untuk berhenti.')
     } else {
       const settingsPage = appUrl ? `<a href="${escapeHtml(appUrl)}/settings">Pengaturan</a>` : 'Pengaturan'
       await tg.sendMessage(
@@ -96,7 +96,7 @@ export function formatForTelegram(m: Forwardable, appUrl?: string): string {
   const body = m.body.length > MAX_BODY ? `${m.body.slice(0, MAX_BODY)}…` : m.body
   const lines = [header, escapeHtml(body)]
   if (m.needsHuman) {
-    lines.push(`\n⚠️ <b>Perlu dibalas manusia</b>${appUrl ? ` · <a href="${escapeHtml(appUrl)}/inbox">Buka Inbox</a>` : ''}`)
+    lines.push(`\n⚠️ <b>Perlu dibalas manusia</b>${appUrl ? ` · <a href="${escapeHtml(appUrl)}/inbox">Buka WhatsApp AI</a>` : ''}`)
   }
   return lines.join('\n')
 }
@@ -131,6 +131,58 @@ export async function forwardToTelegram(db: Db, tg: TelegramClient, appUrl?: str
   for (const row of rows) {
     await tg.sendMessage(telegramChatId, formatForTelegram(row, appUrl))
     updateSettings(db, { telegramCursor: row.id })
+  }
+  return rows.length
+}
+
+function lastEmailMessageId(db: Db): number {
+  return db.select({ id: max(emailMessages.id) }).from(emailMessages).get()?.id ?? 0
+}
+
+/** Same as forwardToTelegram, for Email AI threads (📧 lead email, ✉️ our email). */
+export async function forwardEmailsToTelegram(db: Db, tg: TelegramClient, appUrl?: string): Promise<number> {
+  const { telegramChatId, telegramEmailCursor } = getSettings(db)
+  if (telegramChatId == null) return 0
+  if (telegramEmailCursor == null) {
+    updateSettings(db, { telegramEmailCursor: lastEmailMessageId(db) })
+    return 0
+  }
+
+  const rows = db
+    .select({
+      id: emailMessages.id,
+      direction: emailMessages.direction,
+      author: emailMessages.author,
+      subject: emailMessages.subject,
+      body: emailMessages.body,
+      autoReply: emailMessages.autoReply,
+      leadName: leads.name,
+      email: leads.email,
+      needsHuman: emailThreads.needsHuman,
+    })
+    .from(emailMessages)
+    .innerJoin(emailThreads, eq(emailMessages.threadId, emailThreads.id))
+    .innerJoin(leads, eq(emailThreads.leadId, leads.id))
+    .where(gt(emailMessages.id, telegramEmailCursor))
+    .orderBy(asc(emailMessages.id))
+    .limit(FORWARD_LIMIT)
+    .all()
+
+  for (const row of rows) {
+    const who = escapeHtml(row.leadName)
+    const header =
+      row.direction === 'in'
+        ? `📧 <b>${who}</b>${row.email ? ` · ${escapeHtml(row.email)}` : ''}${row.autoReply ? ' · balasan otomatis' : ''}`
+        : row.author === 'human'
+          ? `✉️ <b>Kamu → ${who}</b> (email)`
+          : `✉️ <b>AI → ${who}</b> (email)`
+    const body = row.body.length > MAX_BODY ? `${row.body.slice(0, MAX_BODY)}…` : row.body
+    const lines = [header, row.subject ? `<i>${escapeHtml(row.subject)}</i>` : null, escapeHtml(body)].filter(Boolean)
+    if (row.needsHuman) {
+      lines.push(`\n⚠️ <b>Perlu dibalas manusia</b>${appUrl ? ` · <a href="${escapeHtml(appUrl)}/email">Buka Email AI</a>` : ''}`)
+    }
+    await tg.sendMessage(telegramChatId, lines.join('\n'))
+    updateSettings(db, { telegramEmailCursor: row.id })
   }
   return rows.length
 }

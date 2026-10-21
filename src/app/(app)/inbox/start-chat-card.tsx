@@ -34,6 +34,34 @@ type Status = {
 
 type KindFilter = 'all' | 'business' | 'investor'
 
+/** Endpoints and wording for each channel; the flow itself is the same. */
+const CHANNELS = {
+  whatsapp: {
+    candidates: '/api/outreach/candidates',
+    status: '/api/outreach/status',
+    pause: '/api/outreach/pause',
+    start: '/api/outreach/start',
+    preview: '/api/ai/preview',
+    title: 'Mulai chat AI',
+    opener: 'pesan pembuka',
+    notReady: 'Hubungkan WhatsApp dulu.',
+    noCandidates: 'Belum ada lead baru. Cari dan simpan lead di menu Cari Lead.',
+    queued: (n: number) => `${n} lead masuk antrian. AI mengirim pesan pembuka satu per satu; percakapan muncul di bawah begitu terkirim.`,
+  },
+  email: {
+    candidates: '/api/email/candidates',
+    status: '/api/email/status',
+    pause: '/api/email/pause',
+    start: '/api/email/start',
+    preview: '/api/email/preview',
+    title: 'Mulai email AI',
+    opener: 'email pembuka',
+    notReady: 'Pasang akun email dulu (lihat panel di atas).',
+    noCandidates: 'Belum ada lead dengan alamat email yang siap. Email diambil otomatis dari website lead.',
+    queued: (n: number) => `${n} lead masuk antrian. AI mengirim email pembuka satu per satu; email muncul di bawah begitu terkirim.`,
+  },
+} as const
+
 const BRIEF_PLACEHOLDER = `Contoh:
 Saya Budi dari PT Arang Nusantara, eksportir briket arang batok kelapa dari Indonesia
 (kubus 25mm untuk shisha & BBQ, MOQ 1 kontainer 20ft, sampel gratis).
@@ -70,30 +98,38 @@ function ProfileRow({ label, children }: { label: string; children: React.ReactN
   )
 }
 
-export function StartChatCard() {
+export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
+  const cfg = CHANNELS[channel]
   const [candidates, setCandidates] = useState<Candidate[]>([])
   const [status, setStatus] = useState<Status | null>(null)
-  const [waConnected, setWaConnected] = useState<boolean | null>(null)
+  // WhatsApp linked by QR, or an email account set up in the environment.
+  const [ready, setReady] = useState<boolean | null>(null)
   const [kind, setKind] = useState<KindFilter>('all')
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<number[]>([])
   const [brief, setBrief] = useState('')
-  const [preview, setPreview] = useState<{ lead: string; text: string } | null>(null)
+  const [preview, setPreview] = useState<{ lead: string; subject?: string; text: string } | null>(null)
   const [busy, setBusy] = useState<'preview' | 'start' | 'pause' | null>(null)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
   // 'Tentang' notes fetched for selected leads; null while the AI is writing one.
   const [abouts, setAbouts] = useState<Record<number, string | null>>({})
 
   const loadCandidates = useCallback(async () => {
-    const res = await fetch('/api/outreach/candidates')
+    const res = await fetch(cfg.candidates)
     if (res.ok) setCandidates(await res.json())
-  }, [])
+  }, [cfg])
 
   const loadStatus = useCallback(async () => {
-    const [s, wa] = await Promise.all([fetch('/api/outreach/status'), fetch('/api/wa-link')])
-    if (s.ok) setStatus(await s.json())
-    if (wa.ok) setWaConnected((await wa.json()).status === 'connected')
-  }, [])
+    const s = await fetch(cfg.status)
+    const data = s.ok ? ((await s.json()) as Status & { configured?: boolean }) : null
+    if (data) setStatus(data)
+    if (channel === 'email') {
+      setReady(Boolean(data?.configured))
+    } else {
+      const wa = await fetch('/api/wa-link')
+      if (wa.ok) setReady((await wa.json()).status === 'connected')
+    }
+  }, [cfg, channel])
 
   useEffect(() => {
     loadCandidates()
@@ -159,14 +195,14 @@ export function StartChatCard() {
     setMessage(null)
     setPreview(null)
     try {
-      const res = await fetch('/api/ai/preview', {
+      const res = await fetch(cfg.preview, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ leadId: lead.id, aiInstructions: brief }),
       })
-      const data = await readJson<{ message?: string }>(res)
+      const data = await readJson<{ message?: string; subject?: string }>(res)
       if (!res.ok || !data.message) setMessage({ ok: false, text: data.error ?? 'Gagal membuat contoh' })
-      else setPreview({ lead: lead.name, text: data.message })
+      else setPreview({ lead: lead.name, subject: data.subject, text: data.message })
     } catch {
       setMessage({ ok: false, text: 'Koneksi terputus, coba lagi.' })
     } finally {
@@ -178,7 +214,7 @@ export function StartChatCard() {
     setBusy('start')
     setMessage(null)
     try {
-      const res = await fetch('/api/outreach/start', {
+      const res = await fetch(cfg.start, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ leadIds: selected, instructions: brief }),
@@ -188,10 +224,7 @@ export function StartChatCard() {
         setMessage({ ok: false, text: data.error ?? 'Gagal memulai chat' })
         return
       }
-      setMessage({
-        ok: true,
-        text: `${data.queued} lead masuk antrian. AI mengirim pesan pembuka satu per satu; percakapan muncul di bawah begitu terkirim.`,
-      })
+      setMessage({ ok: true, text: cfg.queued(data.queued ?? 0) })
       setSelected([])
       setPreview(null)
       await Promise.all([loadCandidates(), loadStatus()])
@@ -205,7 +238,7 @@ export function StartChatCard() {
   async function togglePause() {
     if (!status) return
     setBusy('pause')
-    const res = await fetch('/api/outreach/pause', {
+    const res = await fetch(cfg.pause, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ paused: !status.paused }),
@@ -214,8 +247,8 @@ export function StartChatCard() {
     setBusy(null)
   }
 
-  const startBlocker = !waConnected
-    ? 'Hubungkan WhatsApp dulu.'
+  const startBlocker = !ready
+    ? cfg.notReady
     : !briefReady
       ? 'Tulis arahan untuk AI dulu.'
       : selected.length === 0
@@ -226,7 +259,7 @@ export function StartChatCard() {
     <section className="space-y-5 rounded-2xl bg-paper p-5 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="font-semibold">Mulai chat AI</h2>
+          <h2 className="font-semibold">{cfg.title}</h2>
           {status && (
             <p className="text-sm text-slate-500">
               <b className="text-slate-800">{status.pending}</b> menunggu · <b className="text-slate-800">{status.sentLast24h}</b>/
@@ -239,7 +272,7 @@ export function StartChatCard() {
               )}
               <span className="block text-xs">
                 Dikirim pukul {String(status.startHour).padStart(2, '0')}.00–{String(status.endHour).padStart(2, '0')}.00 waktu lokal
-                lead, jeda acak antar pesan.
+                lead, jeda acak antar {channel === 'email' ? 'email' : 'pesan'}.
               </span>
             </p>
           )}
@@ -314,7 +347,7 @@ export function StartChatCard() {
                       )}
                     </span>
                     <span className="block truncate text-xs text-slate-500">
-                      {[c.category, c.city].filter(Boolean).join(' · ') || '-'}
+                      {[channel === 'email' ? c.email : null, c.category, c.city].filter(Boolean).join(' · ') || '-'}
                     </span>
                   </span>
                   {c.rating != null ? (
@@ -332,7 +365,7 @@ export function StartChatCard() {
             ))}
             {visible.length === 0 && (
               <li className="px-4 py-8 text-center text-xs text-slate-500">
-                {candidates.length === 0 ? 'Belum ada lead baru. Cari dan simpan lead di menu Cari Lead.' : 'Tidak ada lead yang cocok.'}
+                {candidates.length === 0 ? cfg.noCandidates : 'Tidak ada lead yang cocok.'}
               </li>
             )}
           </ul>
@@ -399,8 +432,8 @@ export function StartChatCard() {
         <label className="block space-y-1.5">
           <span className="text-sm font-semibold">3. Arahan untuk AI</span>
           <span className="block text-xs text-slate-500">
-            Tulis siapa kamu, apa yang ditawarkan, tujuan chat, dan gaya bahasanya. AI hanya memakai fakta dari sini, untuk pesan
-            pembuka maupun balasan ke lead dalam batch ini.
+            Tulis siapa kamu, apa yang ditawarkan, tujuannya, dan gaya bahasanya. AI hanya memakai fakta dari sini, untuk {cfg.opener}{' '}
+            maupun balasan ke lead dalam batch ini.
           </span>
           <textarea
             value={brief}
@@ -416,14 +449,14 @@ export function StartChatCard() {
             disabled={busy !== null || selectedLeads.length === 0 || !briefReady}
             className="rounded-xl border border-amber-500 px-4 py-2.5 text-sm font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50"
           >
-            {busy === 'preview' ? 'AI menulis...' : 'Coba pesan pembuka'}
+            {busy === 'preview' ? 'AI menulis...' : `Coba ${cfg.opener}`}
           </button>
           <button
             onClick={start}
             disabled={busy !== null || startBlocker !== null}
             className="rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-amber-600 disabled:opacity-50"
           >
-            {busy === 'start' ? 'Memproses...' : `Mulai chat AI (${selected.length})`}
+            {busy === 'start' ? 'Memproses...' : `${cfg.title} (${selected.length})`}
           </button>
           {startBlocker && <span className="text-xs text-slate-500">{startBlocker}</span>}
         </div>
@@ -432,8 +465,13 @@ export function StartChatCard() {
 
         {preview && (
           <div className="max-w-xl space-y-1 pt-1">
-            <div className="text-xs font-semibold text-slate-500">Contoh pesan pembuka untuk {preview.lead} (tidak dikirim)</div>
-            <div className="rounded-2xl rounded-tl-sm bg-amber-100 px-4 py-3 text-sm whitespace-pre-wrap text-slate-800">{preview.text}</div>
+            <div className="text-xs font-semibold text-slate-500">
+              Contoh {cfg.opener} untuk {preview.lead} (tidak dikirim)
+            </div>
+            <div className="rounded-2xl rounded-tl-sm bg-amber-100 px-4 py-3 text-sm whitespace-pre-wrap text-slate-800">
+              {preview.subject && <div className="mb-2 border-b border-amber-200 pb-2 font-semibold">Subjek: {preview.subject}</div>}
+              {preview.text}
+            </div>
           </div>
         )}
       </div>

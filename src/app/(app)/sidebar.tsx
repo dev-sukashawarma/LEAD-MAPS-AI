@@ -12,6 +12,7 @@ import {
   MenuIcon,
   MoonIcon,
   SearchIcon,
+  MailIcon,
   SettingsIcon,
   SunIcon,
   UsersIcon,
@@ -23,7 +24,8 @@ const NAV: NavItem[] = [
   { href: '/', label: 'Dashboard', icon: DashboardIcon },
   { href: '/search', label: 'Cari Lead', icon: SearchIcon },
   { href: '/leads', label: 'Lead Tersimpan', icon: UsersIcon },
-  { href: '/inbox', label: 'Inbox', icon: ChatIcon },
+  { href: '/inbox', label: 'WhatsApp AI', icon: ChatIcon },
+  { href: '/email', label: 'Email AI', icon: MailIcon },
   { href: '/settings', label: 'Pengaturan', icon: SettingsIcon },
 ]
 

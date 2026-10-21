@@ -13,6 +13,9 @@ type Settings = {
   aiAutoReply: boolean
   maxAiReplies: number
   replyDelaySec: number
+  emailDailyCap: number
+  emailMinDelaySec: number
+  emailMaxDelaySec: number
   globalPause: boolean
   pauseReason: string | null
 }
@@ -28,6 +31,9 @@ const DEFAULTS: Form = {
   aiAutoReply: true,
   maxAiReplies: 10,
   replyDelaySec: 5,
+  emailDailyCap: 30,
+  emailMinDelaySec: 60,
+  emailMaxDelaySec: 180,
 }
 
 const inputClass =
@@ -81,6 +87,9 @@ export default function SettingsPage() {
           aiAutoReply: data.aiAutoReply ?? DEFAULTS.aiAutoReply,
           maxAiReplies: data.maxAiReplies ?? DEFAULTS.maxAiReplies,
           replyDelaySec: data.replyDelaySec ?? DEFAULTS.replyDelaySec,
+          emailDailyCap: data.emailDailyCap ?? DEFAULTS.emailDailyCap,
+          emailMinDelaySec: data.emailMinDelaySec ?? DEFAULTS.emailMinDelaySec,
+          emailMaxDelaySec: data.emailMaxDelaySec ?? DEFAULTS.emailMaxDelaySec,
         })
         setGlobalPause(Boolean(data.globalPause))
         setPauseReason(data.pauseReason ?? null)
@@ -206,14 +215,57 @@ export default function SettingsPage() {
         </Section>
 
         <Section
+          title="Pengiriman email pembuka"
+          description="Berlaku untuk email pertama dari Email AI, dengan jam kirim yang sama. Email penawaran yang terlalu banyak atau terlalu cepat mudah masuk spam."
+        >
+          <div className="grid gap-5 md:grid-cols-2">
+            <Field label="Batas harian email" hint="Email pembuka per 24 jam. Akun email baru aman di 20–50; naikkan pelan-pelan.">
+              <input
+                type="number"
+                min={1}
+                max={1000}
+                className={inputClass}
+                value={form.emailDailyCap}
+                onChange={(e) => set('emailDailyCap', Number(e.target.value))}
+                required
+              />
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Jeda min (detik)" hint="Jeda acak antar email.">
+                <input
+                  type="number"
+                  min={10}
+                  max={3600}
+                  className={inputClass}
+                  value={form.emailMinDelaySec}
+                  onChange={(e) => set('emailMinDelaySec', Number(e.target.value))}
+                  required
+                />
+              </Field>
+              <Field label="Jeda maks (detik)">
+                <input
+                  type="number"
+                  min={10}
+                  max={3600}
+                  className={inputClass}
+                  value={form.emailMaxDelaySec}
+                  onChange={(e) => set('emailMaxDelaySec', Number(e.target.value))}
+                  required
+                />
+              </Field>
+            </div>
+          </div>
+        </Section>
+
+        <Section
           title="Balasan AI"
-          description="Berlaku saat lead membalas. Balasan AI tidak dibatasi jam kirim maupun batas harian."
+          description="Berlaku saat lead membalas, di WhatsApp maupun email. Balasan AI tidak dibatasi jam kirim maupun batas harian."
         >
           <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-slate-200 p-4">
             <span>
               <span className="block text-sm font-semibold text-slate-800">AI membalas otomatis</span>
               <span className="mt-0.5 block text-[11px] leading-snug text-slate-500">
-                Matikan bila ingin membalas semua chat sendiri. Pesan lead tetap masuk Inbox dan ditandai Perlu dibalas manusia.
+                Matikan bila ingin membalas semua chat dan email sendiri. Pesan lead tetap masuk dan ditandai Perlu dibalas manusia.
               </span>
             </span>
             <input

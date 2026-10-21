@@ -1,4 +1,6 @@
 import { createRouterResponder, type AiResponder } from '@/lib/ai/responder'
+import { emailConfigFromEnv } from '@/lib/email/config'
+import { createSmtpSender, type EmailSender } from '@/lib/email/sender'
 import { createWhatsAppClient, type WhatsAppClient } from '@/lib/whatsapp/client'
 
 let cachedWa: WhatsAppClient | null = null
@@ -30,4 +32,14 @@ export function getAiResponder(): AiResponder {
     model,
   })
   return cachedAi
+}
+
+let cachedEmail: EmailSender | null | undefined
+
+/** SMTP sender for Email AI, or null until the SMTP_/IMAP_ variables are set. */
+export function getEmailSender(): EmailSender | null {
+  if (cachedEmail !== undefined) return cachedEmail
+  const config = emailConfigFromEnv()
+  cachedEmail = config ? createSmtpSender(config) : null
+  return cachedEmail
 }
