@@ -176,8 +176,8 @@ export async function sendManualReply(
     const { messageId } = await wa.sendText(detail.lead.phoneE164, body)
     addMessage(db, { conversationId: id, direction: 'out', author: 'human', body, waMessageId: messageId, status: 'sent' }, now)
   }
-  setConversationMode(db, id, 'human')
-  // Someone answered by hand, so the handoff is dealt with.
+  // Someone answered by hand, so the handoff is dealt with and the AI takes the lead's next
+  // message again. "Ambil Alih" is how to keep the AI out of the chat.
   db.update(conversations).set({ needsHuman: false }).where(eq(conversations.id, id)).run()
   return { ok: true }
 }

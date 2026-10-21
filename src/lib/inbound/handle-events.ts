@@ -92,6 +92,33 @@ export async function handleWaEvents(
         .run()
 
       count++
+    } else if (ev.kind === 'own_message') {
+      // The owner answered from the phone: show it in the chat and, if the AI had handed
+      // the chat over, the handoff is done, so the AI picks up the lead's next message.
+      const rawPhone = ev.to.replace(/\D/g, '')
+      const lead = db
+        .select({ id: leads.id })
+        .from(leads)
+        .where(or(eq(leads.phoneE164, `+${rawPhone}`), eq(leads.phoneE164, rawPhone)))
+        .get()
+      const conv = lead ? db.select().from(conversations).where(eq(conversations.leadId, lead.id)).get() : undefined
+      if (!conv) continue // only chats the AI is part of, never the owner's other chats
+      const inserted = db
+        .insert(messages)
+        .values({
+          conversationId: conv.id,
+          direction: 'out',
+          author: 'human',
+          body: ev.body,
+          waMessageId: ev.waMessageId,
+          status: 'sent',
+          createdAt: new Date(ev.timestamp),
+        })
+        .onConflictDoNothing()
+        .run()
+      if (inserted.changes === 0) continue // already recorded (sent by this app)
+      db.update(conversations).set({ needsHuman: false, updatedAt: now }).where(eq(conversations.id, conv.id)).run()
+      count++
     }
   }
 

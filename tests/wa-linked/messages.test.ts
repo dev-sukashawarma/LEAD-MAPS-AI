@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { messageText, phoneFromKey, toInboundEvents, type InboundMessage } from '@/lib/wa-linked/messages'
+import { messageText, phoneFromKey, toInboundEvents, type InboundMessage, toOwnMessageEvents } from '@/lib/wa-linked/messages'
 
 const msg = (over: Partial<InboundMessage> = {}): InboundMessage => ({
   key: { remoteJid: '971501234567@s.whatsapp.net', fromMe: false, id: 'ABC1' },
@@ -20,9 +20,10 @@ describe('messageText', () => {
   it('reads plain, extended, caption and button replies, else names the type', () => {
     expect(messageText({ conversation: 'hello' })).toBe('hello')
     expect(messageText({ extendedTextMessage: { text: 'link https://x' } })).toBe('link https://x')
-    expect(messageText({ imageMessage: { caption: 'our catalog' } })).toBe('our catalog')
+    expect(messageText({ imageMessage: { caption: 'our catalog' } })).toBe('[Foto] our catalog')
     expect(messageText({ buttonsResponseMessage: { selectedDisplayText: 'Interested' } })).toBe('Interested')
-    expect(messageText({ audioMessage: {} })).toBe('[audioMessage]')
+    expect(messageText({ audioMessage: {} })).toBe('[Pesan suara]')
+    expect(messageText({ reactionMessage: {} })).toBe('[reactionMessage]')
     expect(messageText(undefined)).toBeNull()
   })
 
@@ -60,6 +61,19 @@ describe('toInboundEvents', () => {
     ])
     expect(events).toEqual([
       { kind: 'message', from: '971501234567', waMessageId: 'ABC1', body: 'Hi, price?', timestamp: 1760860800000 },
+    ])
+  })
+})
+
+describe('toOwnMessageEvents', () => {
+  it('turns messages typed on the linked phone into own_message events, skipping groups', () => {
+    const events = toOwnMessageEvents([
+      { key: { remoteJid: '6285710303705@s.whatsapp.net', fromMe: true, id: 'OWN1' }, message: { imageMessage: { caption: 'Ini untuk model nya ka' } }, messageTimestamp: 1792555000 },
+      { key: { remoteJid: '6285710303705@s.whatsapp.net', fromMe: false, id: 'IN1' }, message: { conversation: 'halo' } },
+      { key: { remoteJid: '1203@g.us', fromMe: true, id: 'G1' }, message: { conversation: 'grup' } },
+    ])
+    expect(events).toEqual([
+      { kind: 'own_message', to: '6285710303705', waMessageId: 'OWN1', body: '[Foto] Ini untuk model nya ka', timestamp: 1792555000000 },
     ])
   })
 })

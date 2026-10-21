@@ -91,7 +91,9 @@ const COPY = {
 function waitingReason(d: ConversationDetail, channel: Channel): string {
   if (d.conversation.mode === 'human') return `Kamu sedang mengambil alih ${COPY[channel].item} ini dan lead menunggu balasanmu.`
   if (d.conversation.needsHuman) {
-    return `AI berhenti membalas ${COPY[channel].item} ini. Balas lewat kotak di bawah, lalu klik Serahkan ke AI bila ingin AI melanjutkan.`
+    return channel === 'whatsapp'
+      ? 'AI menunggu kamu di chat ini. Balas lewat kotak di bawah atau langsung dari HP (misalnya kirim foto); setelah kamu membalas, AI melanjutkan pesan berikutnya dari lead.'
+      : 'AI menunggu kamu di email ini. Balas lewat kotak di bawah; setelah kamu membalas, AI melanjutkan email berikutnya dari lead.'
   }
   return COPY[channel].automatic
 }

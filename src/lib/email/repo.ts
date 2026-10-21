@@ -205,7 +205,7 @@ export async function sendInThread(
   return addEmailMessage(db, { threadId, direction: 'out', author, subject, body, messageId, status: 'sent' }, now)
 }
 
-/** Manual reply from the Email AI page; the chat switches to manual like on WhatsApp. */
+/** Manual reply from the Email AI page. */
 export async function sendManualEmailReply(
   db: Db,
   sender: EmailSender | null,
@@ -219,7 +219,7 @@ export async function sendManualEmailReply(
   } catch (err) {
     return { ok: false, error: `Gagal mengirim email: ${err instanceof Error ? err.message : String(err)}` }
   }
-  setEmailThreadMode(db, threadId, 'human')
+  // The handoff is dealt with; the AI answers the lead's next email unless the thread was taken over.
   db.update(emailThreads).set({ needsHuman: false }).where(eq(emailThreads.id, threadId)).run()
   return { ok: true }
 }

@@ -283,7 +283,7 @@ describe('AI email replies', () => {
     expect(detail.needsReply).toBe(true)
 
     expect(await sendManualEmailReply(db, mail.sender, thread.id, 'Bisa 20% Kak.', LATER)).toEqual({ ok: true })
-    expect(getEmailThreadDetail(db, thread.id)).toMatchObject({ conversation: { mode: 'human', needsHuman: false }, needsReply: false })
+    expect(getEmailThreadDetail(db, thread.id)).toMatchObject({ conversation: { mode: 'ai', needsHuman: false }, needsReply: false })
     expect(await sendManualEmailReply(db, null, thread.id, 'x', LATER)).toEqual({ ok: false, error: 'Akun email belum dipasang' })
   })
 })

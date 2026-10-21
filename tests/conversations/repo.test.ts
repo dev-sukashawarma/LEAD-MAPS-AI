@@ -85,7 +85,7 @@ describe('conversations', () => {
     expect(await sendManualReply(db, wa.client, conv.id, 'Hi there', NOW)).toEqual({ ok: true })
     expect(wa.calls).toEqual([{ kind: 'text', to: lead.phoneE164, body: 'Hi there' }])
     const detail = getConversationDetail(db, conv.id, NOW)!
-    expect(detail.conversation.mode).toBe('human')
+    expect(detail.conversation.mode).toBe('ai')
     expect(detail.canReply).toBe(true)
     expect(detail.messages.at(-1)).toMatchObject({ author: 'human', body: 'Hi there', waMessageId: 'wamid.out1' })
   })

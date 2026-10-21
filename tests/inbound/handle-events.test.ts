@@ -84,3 +84,37 @@ describe('handleWaEvents', () => {
     expect(db.select().from(jobs).all()).toHaveLength(1)
   })
 })
+describe('handleWaEvents own messages', () => {
+  it('records a message typed on the phone in an AI chat and ends the handoff', async () => {
+    const db = testDb()
+    const lead = insertLead(db, { phoneE164: '+6285710303705' })
+    const conv = db.insert(conversations).values({ leadId: lead.id, needsHuman: true, updatedAt: NOW }).returning().get()
+    const res = await handleWaEvents(
+      db,
+      [{ kind: 'own_message', to: '6285710303705', waMessageId: 'OWN1', body: '[Foto] Ini untuk model nya ka', timestamp: NOW.getTime() }],
+      NOW,
+    )
+    expect(res.processed).toBe(1)
+    expect(db.select().from(messages).all()).toMatchObject([{ direction: 'out', author: 'human', body: '[Foto] Ini untuk model nya ka', status: 'sent' }])
+    expect(db.select().from(conversations).where(eq(conversations.id, conv.id)).get()!.needsHuman).toBe(false)
+    expect(db.select().from(jobs).all()).toEqual([]) // nothing for the AI to answer
+  })
+
+  it('skips messages the app already recorded and chats the AI is not part of', async () => {
+    const db = testDb()
+    const lead = insertLead(db, { phoneE164: '+6285710303705' })
+    const conv = db.insert(conversations).values({ leadId: lead.id, needsHuman: true, updatedAt: NOW }).returning().get()
+    db.insert(messages).values({ conversationId: conv.id, direction: 'out', author: 'ai', body: 'Halo', waMessageId: 'APP1', createdAt: NOW }).run()
+    const res = await handleWaEvents(
+      db,
+      [
+        { kind: 'own_message', to: '6285710303705', waMessageId: 'APP1', body: 'Halo', timestamp: NOW.getTime() },
+        { kind: 'own_message', to: '6281111111111', waMessageId: 'PRIV1', body: 'chat pribadi', timestamp: NOW.getTime() },
+      ],
+      NOW,
+    )
+    expect(res.processed).toBe(0)
+    expect(db.select().from(messages).all()).toHaveLength(1)
+    expect(db.select().from(conversations).where(eq(conversations.id, conv.id)).get()!.needsHuman).toBe(true)
+  })
+})
