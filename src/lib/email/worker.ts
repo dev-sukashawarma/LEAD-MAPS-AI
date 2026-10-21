@@ -133,8 +133,8 @@ export function storeIncomingEmails(db: Db, emails: IncomingEmail[], now: Date =
         subject: email.subject,
         body: email.text || '(email tanpa teks)',
         messageId: email.messageId,
-        // Autoresponder mail is filed but never answered.
-        status: email.autoReply ? 'handled' : null,
+        // Autoresponder mail is filed but never answered; an unsubscribe request is still acted on.
+        status: email.autoReply && !isOptOut(email.subject) ? 'handled' : null,
         autoReply: email.autoReply,
       },
       now,
@@ -188,6 +188,12 @@ export async function processEmailReplies(db: Db, sender: EmailSender, ai: AiRes
     const markHandled = () => db.update(emailMessages).set({ status: 'handled' }).where(eq(emailMessages.id, last.id)).run()
 
     if (!lead.email || lead.status !== 'active') {
+      markHandled()
+      continue
+    }
+    // Gmail's "Unsubscribe" link (List-Unsubscribe) sends a mail with that subject: stop quietly.
+    if (isOptOut(last.subject ?? '')) {
+      db.update(leads).set({ status: 'opted_out', intent: 'opt_out' }).where(eq(leads.id, lead.id)).run()
       markHandled()
       continue
     }

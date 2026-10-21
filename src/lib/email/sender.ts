@@ -16,6 +16,9 @@ export interface EmailSender {
   send(email: OutgoingEmail): Promise<{ messageId: string }>
 }
 
+/** Subject of the email a List-Unsubscribe click sends back to us. */
+export const UNSUBSCRIBE_SUBJECT = 'unsubscribe'
+
 /** Plain-text email over SMTP; plain text reads as personal and lands in the inbox more often. */
 export function createSmtpSender(config: EmailConfig, transport?: Transporter): EmailSender {
   const transporter =
@@ -30,6 +33,9 @@ export function createSmtpSender(config: EmailConfig, transport?: Transporter): 
         : { user: config.smtp.user, pass: config.smtp.pass },
     })
   const from = config.fromName ? { name: config.fromName, address: config.from } : config.from
+  // A standard unsubscribe header: Gmail shows its own "Unsubscribe" link and trusts the mail more.
+  // The request arrives as an email with this subject and is honoured as an opt-out.
+  const list = { unsubscribe: { url: `mailto:${config.from}?subject=${UNSUBSCRIBE_SUBJECT}`, comment: 'Unsubscribe' } }
 
   return {
     from: config.from,
@@ -41,6 +47,7 @@ export function createSmtpSender(config: EmailConfig, transport?: Transporter): 
         text: email.text,
         inReplyTo: email.inReplyTo ?? undefined,
         references: email.references?.length ? email.references : undefined,
+        list,
       })
       return { messageId: info.messageId }
     },

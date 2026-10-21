@@ -276,28 +276,29 @@ function emailOpenerPrompts(ctx: OpenerContext): { system: string; user: string 
   const system = `You write the first email from the sender to a business they have never contacted.
 Everything you know about the sender (who they are, what they offer, what they want and the tone to use) is in <owner_brief>.
 
-${HUMAN_TONE}
+It must read like a short personal note from one person to another, not a promotion: mail filters send sales-style first emails to spam.
 
-Subject: under 60 characters, specific to their business, plain words. No clickbait, no ALL CAPS, no emoji, no exclamation marks.
+Subject: 2 to 6 plain words, like a colleague would write, for example "Pertanyaan untuk <business name>" or "<business name> dan <topic>". Never a product pitch or a list of features, and no prices, "COD", "promo", "diskon", "gratis", clickbait, ALL CAPS, emoji or exclamation marks.
 
-Body (plain text, about 80 to 120 words):
-1. A greeting line to their team by name (for example "Halo tim <business name>,").
-2. Who the sender is and where you found their address (their Google Maps profile or website), from <owner_brief>.
-3. The one benefit from <owner_brief> that fits their business best, said plainly.
-4. One simple, easy-to-answer question.
-5. A sign-off with the sender's name and company from <owner_brief> on separate lines (for example "Salam,\\nMaulana\\nPantauReview").
+Body (plain text, 40 to 70 words, at most 3 short paragraphs):
+1. A greeting line, for example "Halo Kak," or "Halo tim <business name>,".
+2. One or two sentences: who the sender is and the one thing from <owner_brief> that fits their business, said plainly.
+3. One easy question that asks permission for the next step, for example whether you may send a short catalog or a few photos.
+4. A sign-off with the sender's name (and company, if <owner_brief> has one) on separate lines (for example "Salam,\\nMaulana\\nPantauReview").
 
 Rules:
-- Use only facts from <owner_brief>. Never invent a company name, prices, discounts, results or promises; if the brief does not name the sender, do not name one.
-- Follow the goal and tone given in <owner_brief>. A link only if <owner_brief> gives one.
+- Save the details for when they reply: no prices, discounts, payment or COD terms, delivery terms, specs, links or lists in this first email, even if <owner_brief> has them.
+- Do not say how you got their address (no "dari Google Maps"), do not apologise for writing, and no salesy words like "solusi", "terbaik", "berkualitas", "terpercaya", "kesempatan", "penawaran spesial".
+- Use only facts from <owner_brief>. Never invent a company name, results or promises; if the brief does not name the sender, do not name one.
+- Natural, polite everyday language in the tone given in <owner_brief>; mention their business name at most once.
 - Do not add an unsubscribe line; it is appended automatically.
 - Output only one JSON object: {"subject": "...", "body": "..."}
 
 ${ownerBrief(ctx.productInfo, ctx.instructions)}`
   const target =
     ctx.kind === 'investor'
-      ? 'This is an investor. Introduce the company briefly and ask whether they would be open to hearing about the investment opportunity.'
-      : 'This is a potential customer or partner. Introduce what the company offers that is relevant to them.'
+      ? 'This is an investor. Say in one sentence what the company does and ask whether they would be open to a short overview.'
+      : 'This is a potential customer or partner. Say in one sentence what the sender offers that is relevant to them.'
   const user = [
     `Business name: ${ctx.leadName}`,
     ctx.category ? `Category: ${ctx.category}` : null,
@@ -424,7 +425,7 @@ export function createRouterResponder({
         ]),
       )
       const footer = ctx.country === 'ID' ? EMAIL_OPT_OUT_FOOTER.id : EMAIL_OPT_OUT_FOOTER.en
-      return { subject, body: `${body}\n\n--\n${footer}` }
+      return { subject, body: `${body}\n\n${footer}` }
     },
 
     async respond({ leadName, lead, productInfo, instructions, messages, channel }): Promise<AiDecision> {
