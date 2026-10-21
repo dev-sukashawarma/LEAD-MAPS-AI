@@ -170,13 +170,18 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
   const [testName, setTestName] = useState('')
   const [testBusy, setTestBusy] = useState(false)
   const [testMessage, setTestMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  // The test lead stays on show after it is sent, although it leaves the list of new leads.
+  const [testLead, setTestLead] = useState<Candidate | null>(null)
   // WhatsApp: connected numbers, and the one chosen to send from when there are several.
   const [numbers, setNumbers] = useState<{ id: number; name: string }[]>([])
   const [fromId, setFromId] = useState<number | null>(null)
 
-  const loadCandidates = useCallback(async () => {
+  const loadCandidates = useCallback(async (): Promise<Candidate[]> => {
     const res = await fetch(cfg.candidates)
-    if (res.ok) setCandidates(await res.json())
+    if (!res.ok) return []
+    const list = (await res.json()) as Candidate[]
+    setCandidates(list)
+    return list
   }, [cfg])
 
   const loadStatus = useCallback(async () => {
@@ -319,7 +324,8 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
         setTestMessage({ ok: false, text: data.error ?? 'Gagal menambah lead uji' })
         return
       }
-      await loadCandidates()
+      const list = await loadCandidates()
+      setTestLead(list.find((c) => c.id === data.id) ?? null)
       setKind('all')
       setQuery('')
       setSelected([data.id])
@@ -529,13 +535,19 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
         <div className="space-y-3">
           <h3 className="text-sm font-semibold">2. Profil lead terpilih ({selectedLeads.length})</h3>
           <div className="max-h-[27.5rem] space-y-3 overflow-y-auto">
-            {selectedLeads.map((c) => (
+            {(selectedLeads.length > 0 ? selectedLeads : testLead ? [testLead] : []).map((c) => (
               <article key={c.id} className="rounded-xl border border-slate-200 p-3">
                 <div className="mb-2 flex items-start justify-between gap-2">
                   <h4 className="text-sm font-semibold">{c.name}</h4>
-                  <button onClick={() => toggle(c.id)} className="text-xs text-slate-400 hover:text-red-600" aria-label={`Hapus ${c.name} dari pilihan`}>
-                    Hapus
-                  </button>
+                  {selected.includes(c.id) ? (
+                    <button onClick={() => toggle(c.id)} className="text-xs text-slate-400 hover:text-red-600" aria-label={`Hapus ${c.name} dari pilihan`}>
+                      Hapus
+                    </button>
+                  ) : (
+                    <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                      Lead uji · sudah masuk antrian
+                    </span>
+                  )}
                 </div>
                 <dl className="space-y-1">
                   <ProfileRow label="Tentang">
@@ -574,7 +586,7 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
                 </dl>
               </article>
             ))}
-            {selectedLeads.length === 0 && (
+            {selectedLeads.length === 0 && !testLead && (
               <p className="rounded-xl border border-dashed border-slate-200 px-4 py-10 text-center text-xs text-slate-500">
                 Pilih lead di kiri untuk melihat profilnya sebelum menulis arahan.
               </p>
