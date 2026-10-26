@@ -9,6 +9,8 @@ export type SweepInput = {
   keywords?: string[] | null
   /** Google place types to drop, matched against primaryType and types. */
   excludeTypes?: string[]
+  /** Places whose name or Google category matches are skipped too. */
+  excludeNames?: RegExp
   country: string
   city?: City
   radiusM?: number | null
@@ -42,7 +44,8 @@ export function normalizePlace(p: PlaceResult, target: City): NormalizedPlace {
   }
 }
 
-function isExcluded(p: PlaceResult, excluded: Set<string>): boolean {
+function isExcluded(p: PlaceResult, excluded: Set<string>, names?: RegExp): boolean {
+  if (names && [p.displayName?.text, p.primaryTypeDisplayName?.text].some((text) => text && names.test(text))) return true
   if (excluded.size === 0) return false
   return (p.primaryType !== undefined && excluded.has(p.primaryType)) || (p.types ?? []).some((t) => excluded.has(t))
 }
@@ -78,7 +81,7 @@ export async function sweepSearch(input: SweepInput, deps: SweepDeps): Promise<{
         if (seen.size >= input.max) break
         if (seen.has(p.id)) continue
         if (p.businessStatus && p.businessStatus !== 'OPERATIONAL') continue
-        if (isExcluded(p, excluded)) continue
+        if (isExcluded(p, excluded, input.excludeNames)) continue
         seen.add(p.id)
         fresh.push(normalizePlace(p, target))
       }

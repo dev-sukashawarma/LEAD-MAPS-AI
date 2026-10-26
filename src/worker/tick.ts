@@ -9,6 +9,7 @@ import { readLeadPhotos } from '@/lib/inbound/photos'
 import { processLeadDetails } from '@/lib/places/details'
 import type { City, PlacesClient } from '@/lib/places/types'
 import { processOutbox } from '@/lib/queue/outbox'
+import { processInvestorChecks } from '@/lib/searches/investor-check'
 import { claimNextSearch, runSearchJob } from '@/lib/searches/run'
 import type { EmailInbox } from '@/lib/email/inbox'
 import type { EmailSender } from '@/lib/email/sender'
@@ -89,6 +90,11 @@ export async function tick(ctx: WorkerContext): Promise<void> {
     } catch (err) {
       console.error('Telegram monitoring failed:', err)
     }
+  }
+
+  // Check that places from investor searches are real investors
+  if (ctx.ai) {
+    await processInvestorChecks(ctx.db, ctx.ai, ctx.enrich)
   }
 
   // 3. Look up emails/LinkedIn for a few saved leads

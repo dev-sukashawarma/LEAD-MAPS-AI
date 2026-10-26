@@ -6,6 +6,7 @@ const createdAt = () =>
     .$defaultFn(() => new Date())
 
 export const LEAD_KINDS = ['business', 'investor'] as const
+export const INVESTOR_CHECKS = ['investor', 'not_investor', 'unsure'] as const
 export const ENRICH_STATUSES = ['none', 'pending', 'done', 'failed'] as const
 export const DETAILS_STATUSES = ['pending', 'done', 'failed'] as const
 
@@ -47,6 +48,9 @@ export const searchResults = sqliteTable(
     rating: real('rating'),
     ratingCount: integer('rating_count'),
     summary: text('summary'),
+    /** Investor searches: whether the AI judged this place a real investor, and why. */
+    investorCheck: text('investor_check', { enum: INVESTOR_CHECKS }),
+    investorReason: text('investor_reason'),
   },
   (t) => [uniqueIndex('search_results_search_place').on(t.searchId, t.placeId)],
 )
@@ -85,6 +89,9 @@ export const leads = sqliteTable('leads', {
   summary: text('summary'),
   /** The lead website's meta description, read during enrichment. */
   siteDescription: text('site_description'),
+  /** Investor leads: the AI's check that this is a real investor (see searchResults). */
+  investorCheck: text('investor_check', { enum: INVESTOR_CHECKS }),
+  investorReason: text('investor_reason'),
   /** Short AI-written 'Tentang' text shown in the Inbox, cached once generated. */
   about: text('about'),
   enrichStatus: text('enrich_status', { enum: ENRICH_STATUSES }).notNull().default('none'),

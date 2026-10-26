@@ -112,4 +112,19 @@ describe('investor search jobs', () => {
     expect(res.search).toMatchObject({ kind: 'investor', status: 'done', resultCount: 2 })
     expect(res.results.map((r) => r.placeId)).toEqual(['vc', 'fo'])
   })
+
+  it('drops brokers, trading classes, consultants and venues by name or category', async () => {
+    const db = testDb()
+    const id = createSearch(db, { kind: 'investor', keyword: 'Investor: F&B', keywords: ['franchise investment company'], country: 'ID', city: null, radiusM: null, maxResults: 20 })
+    const found = [
+      { id: 'futures', displayName: { text: 'PT Equityworld Futures Medan' } },
+      { id: 'class', displayName: { text: 'Belajar Saham Medan' } },
+      { id: 'consult', displayName: { text: 'CH Food Beverages' }, primaryTypeDisplayName: { text: 'Konsultan' } },
+      { id: 'venue', displayName: { text: 'Summarecon Mutiara Makassar Convention Center' } },
+      { id: 'pe', displayName: { text: 'Novae Capital Partners' } },
+    ]
+    const places: PlacesClient = { textSearch: async () => ({ places: found }) }
+    await runSearchJob(db, id, { places, loadCities: () => [{ name: 'Jakarta', lat: -6.2, lng: 106.8, population: 10_000_000 }] })
+    expect(getSearchWithResults(db, id)!.results.map((r) => r.placeId)).toEqual(['pe'])
+  })
 })

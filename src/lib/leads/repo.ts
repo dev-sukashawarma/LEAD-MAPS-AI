@@ -53,6 +53,8 @@ export function saveLeads(db: Db, searchId: number, placeIds: string[]): { saved
         ratingCount: r.ratingCount,
         summary: r.summary,
         kind: search.kind,
+        investorCheck: r.investorCheck,
+        investorReason: r.investorReason,
         enrichStatus: r.website && !isSocialProfile(r.website) ? 'pending' : 'none',
         waStatus,
         sourceSearchId: searchId,

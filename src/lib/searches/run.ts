@@ -5,7 +5,7 @@ import { describeSearchError } from '@/lib/places/errors'
 import { sweepSearch } from '@/lib/places/sweep'
 import type { City, PlacesClient } from '@/lib/places/types'
 import type { CreateSearchInput } from './input'
-import { INVESTOR_EXCLUDED_TYPES } from './investor'
+import { INVESTOR_EXCLUDED_NAMES, INVESTOR_EXCLUDED_TYPES } from './investor'
 
 type NewSearch = Omit<CreateSearchInput, 'kind' | 'keywords'> & Partial<Pick<CreateSearchInput, 'kind' | 'keywords'>>
 
@@ -64,6 +64,7 @@ export async function runSearchJob(
         keyword: search.keyword,
         keywords: search.keywords,
         excludeTypes: search.kind === 'investor' ? INVESTOR_EXCLUDED_TYPES : [],
+        excludeNames: search.kind === 'investor' ? INVESTOR_EXCLUDED_NAMES : undefined,
         country: search.country,
         city,
         radiusM: search.radiusM,

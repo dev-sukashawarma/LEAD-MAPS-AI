@@ -59,8 +59,27 @@ export const INVESTOR_EXCLUDED_TYPES = [
   'meal_delivery',
   'fast_food_restaurant',
   'lodging',
+  'hotel',
   'car_dealer',
+  // Consultants, venues and schools also answer "investment" and "F&B business" queries.
+  'consultant',
+  'convention_center',
+  'event_venue',
+  'wedding_venue',
+  'banquet_hall',
+  'school',
+  'university',
+  'shopping_mall',
+  'travel_agency',
 ]
+
+/**
+ * Names and Google categories of places that are not investors although they use the words:
+ * brokers and futures/forex/stock trading, trading classes and communities, consultants,
+ * lenders and insurers, venues and malls.
+ */
+export const INVESTOR_EXCLUDED_NAMES =
+  /\b(futures|berjangka|forex|pialang|broker|sekuritas|securities|trading|trader|saham|crypto|kripto|belajar|kursus|academy|akademi|sekolah|training|pelatihan|edukasi|komunitas|community|konsultan|consultant|consulting|konsultasi|asuransi|insurance|koperasi|leasing|pinjaman|pinjol|gadai|kredit|convention|konvensi|event|wedding|mall|apartemen|apartment)\b/i
 
 export function investorQueries(
   ids: readonly InvestorTypeId[],

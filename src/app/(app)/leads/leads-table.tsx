@@ -65,6 +65,20 @@ export function LeadsTable({ leads }: { leads: Lead[] }) {
                     >
                       {KIND_LABELS[l.kind]}
                     </span>
+                    {l.kind === 'investor' && l.investorCheck && l.investorCheck !== 'investor' && (
+                      <span
+                        title={l.investorReason ?? undefined}
+                        className={`mt-1 block max-w-40 text-[11px] leading-snug ${l.investorCheck === 'not_investor' ? 'text-red-600' : 'text-amber-700'}`}
+                      >
+                        {l.investorCheck === 'not_investor' ? '⚠ Bukan investor' : '? Belum pasti'}
+                        {l.investorReason && <span className="block text-slate-500">{l.investorReason}</span>}
+                      </span>
+                    )}
+                    {l.kind === 'investor' && l.investorCheck === 'investor' && (
+                      <span title={l.investorReason ?? undefined} className="mt-1 block text-[11px] text-emerald-700">
+                        ✓ Terverifikasi AI
+                      </span>
+                    )}
                   </td>
                   <td className="px-3 py-3">{l.city ?? '-'}</td>
                   <td className="px-3 py-3 whitespace-nowrap">

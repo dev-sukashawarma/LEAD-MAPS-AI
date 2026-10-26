@@ -19,8 +19,12 @@ type Result = {
   city: string | null
   phoneRaw: string | null
   website: string | null
+  /** Investor searches: the AI's verdict on whether this is a real investor. */
+  investorCheck?: 'investor' | 'not_investor' | 'unsure' | null
+  investorReason?: string | null
 }
 type SearchState = {
+  kind?: Mode
   status: 'queued' | 'running' | 'done' | 'failed'
   resultCount: number
   error: string | null
@@ -55,6 +59,24 @@ function hostOf(url: string): string {
   }
 }
 
+const BADGES = {
+  investor: ['bg-emerald-100 text-emerald-800', 'Investor'],
+  not_investor: ['bg-red-100 text-red-700', 'Bukan investor'],
+  unsure: ['bg-amber-100 text-amber-800', 'Belum pasti'],
+} as const
+
+/** The AI's verdict on one place from an investor search, with its reason. */
+function InvestorBadge({ check, reason }: { check: keyof typeof BADGES | null; reason: string | null }) {
+  if (!check) return <span className="text-xs text-slate-400 italic">sedang dicek...</span>
+  const [tone, label] = BADGES[check]
+  return (
+    <div className="max-w-56 space-y-0.5">
+      <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${tone}`}>{label}</span>
+      {reason && <div className="text-[11px] leading-snug text-slate-500">{reason}</div>}
+    </div>
+  )
+}
+
 export default function SearchPage() {
   const [countries, setCountries] = useState<Country[]>([])
   const [cities, setCities] = useState<CityOption[]>([])
@@ -74,6 +96,8 @@ export default function SearchPage() {
   const [results, setResults] = useState<Result[]>([])
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [message, setMessage] = useState<string | null>(null)
+  // Investor searches: places the AI judged not to be investors are hidden unless asked for.
+  const [showRejected, setShowRejected] = useState(false)
 
   useEffect(() => {
     fetch('/api/countries')
@@ -101,7 +125,8 @@ export default function SearchPage() {
       const data = (await res.json()) as { search: SearchState; results: Result[] }
       setSearch(data.search)
       setResults(data.results)
-      if (data.search.status === 'queued' || data.search.status === 'running') {
+      const checking = data.search.kind === 'investor' && data.results.some((r) => !r.investorCheck)
+      if (data.search.status === 'queued' || data.search.status === 'running' || checking) {
         setTimeout(poll, 2000)
       }
     }
@@ -179,7 +204,14 @@ export default function SearchPage() {
     })
   }
 
-  const allSelected = results.length > 0 && selected.size === results.length
+  const investorSearch = search?.kind === 'investor'
+  const rejected = investorSearch ? results.filter((r) => r.investorCheck === 'not_investor') : []
+  const confirmedCount = investorSearch ? results.filter((r) => r.investorCheck === 'investor').length : 0
+  const checkingCount = investorSearch ? results.filter((r) => !r.investorCheck).length : 0
+  const shown = investorSearch && !showRejected ? results.filter((r) => r.investorCheck !== 'not_investor') : results
+  // "Select all" never picks places the AI judged not to be investors.
+  const selectable = shown.filter((r) => r.investorCheck !== 'not_investor')
+  const allSelected = selectable.length > 0 && selectable.every((r) => selected.has(r.placeId))
   const running = search?.status === 'queued' || search?.status === 'running'
 
   return (
@@ -398,6 +430,20 @@ export default function SearchPage() {
                   : running
                     ? `Mencari... ${results.length} hasil sejauh ini.`
                     : `${results.length} hasil ditemukan. Pilih lead yang ingin disimpan.`}
+                {investorSearch && results.length > 0 && (
+                  <span className="mt-0.5 block text-xs text-slate-500">
+                    AI memeriksa tiap hasil: <b className="text-emerald-700">{confirmedCount} investor</b>
+                    {rejected.length > 0 && (
+                      <>
+                        {' · '}
+                        <button type="button" onClick={() => setShowRejected((v) => !v)} className="font-semibold text-red-600 hover:underline">
+                          {rejected.length} bukan investor ({showRejected ? 'sembunyikan' : 'tampilkan'})
+                        </button>
+                      </>
+                    )}
+                    {checkingCount > 0 && <> · {checkingCount} sedang dicek...</>}
+                  </span>
+                )}
               </span>
               <button onClick={save} disabled={selected.size === 0} className="rounded-xl bg-amber-500 px-4 py-2 font-medium text-white disabled:opacity-40">
                 Simpan {selected.size} lead terpilih
@@ -412,19 +458,20 @@ export default function SearchPage() {
                         type="checkbox"
                         aria-label="Pilih semua"
                         checked={allSelected}
-                        onChange={() => setSelected(allSelected ? new Set() : new Set(results.map((r) => r.placeId)))}
+                        onChange={() => setSelected(allSelected ? new Set() : new Set(selectable.map((r) => r.placeId)))}
                       />
                     </th>
                     <th className="px-2 py-2.5 font-medium">Bisnis</th>
                     <th className="px-2 py-2.5 font-medium">Kategori</th>
+                    {investorSearch && <th className="px-2 py-2.5 font-medium">Cek AI</th>}
                     <th className="px-2 py-2.5 font-medium">Kota</th>
                     <th className="px-2 py-2.5 font-medium">Telepon</th>
                     <th className="px-2 py-2.5 font-medium">Website</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {results.map((r) => (
-                    <tr key={r.placeId} className="border-t border-slate-100">
+                  {shown.map((r) => (
+                    <tr key={r.placeId} className={`border-t border-slate-100 ${r.investorCheck === 'not_investor' ? 'opacity-60' : ''}`}>
                       <td className="px-5 py-3">
                         <input type="checkbox" aria-label={`Pilih ${r.name}`} checked={selected.has(r.placeId)} onChange={() => toggle(r.placeId)} />
                       </td>
@@ -433,6 +480,11 @@ export default function SearchPage() {
                         <div className="text-xs text-slate-500">{r.address}</div>
                       </td>
                       <td className="px-2 py-3">{r.category ?? '-'}</td>
+                      {investorSearch && (
+                        <td className="px-2 py-3">
+                          <InvestorBadge check={r.investorCheck ?? null} reason={r.investorReason ?? null} />
+                        </td>
+                      )}
                       <td className="px-2 py-3">{r.city ?? '-'}</td>
                       <td className="px-2 py-3 whitespace-nowrap">{r.phoneRaw ?? '-'}</td>
                       <td className="px-2 py-3">

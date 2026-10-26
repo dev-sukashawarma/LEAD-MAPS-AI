@@ -206,6 +206,14 @@ export function extractDescription(html: string): string | null {
   return og
 }
 
+/** The homepage title and description, for judging what a place really is. */
+export async function fetchSiteSummary(website: string, deps: EnrichDeps = defaultEnrichDeps): Promise<string | null> {
+  const { html } = await fetchPage(website, deps)
+  const title = html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1]
+  const parts = [title ? decodeEntities(title).replace(/\s+/g, ' ').trim() : null, extractDescription(html)].filter(Boolean)
+  return parts.length ? parts.join(' - ').slice(0, MAX_DESCRIPTION + 120) : null
+}
+
 export async function enrichWebsite(
   website: string,
   deps: EnrichDeps = defaultEnrichDeps,
