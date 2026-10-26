@@ -1,6 +1,6 @@
 import type { Settings } from '@/lib/settings/repo'
 
-export type SendRules = Pick<Settings, 'minDelaySec' | 'maxDelaySec' | 'startHour' | 'endHour'>
+export type SendRules = Pick<Settings, 'minDelaySec' | 'maxDelaySec' | 'startHour' | 'endHour'> & { sendAnytime?: boolean }
 
 const SLOT_MS = 15 * 60_000
 const MAX_LOOKAHEAD_SLOTS = 4 * 48
@@ -11,7 +11,7 @@ export function localHour(date: Date, timeZone: string): number {
 }
 
 export function isWithinWorkingHours(now: Date, timeZone: string | null, rules: SendRules): boolean {
-  if (!timeZone) return true
+  if (rules.sendAnytime || !timeZone) return true
   const hour = localHour(now, timeZone)
   return hour >= rules.startHour && hour < rules.endHour
 }

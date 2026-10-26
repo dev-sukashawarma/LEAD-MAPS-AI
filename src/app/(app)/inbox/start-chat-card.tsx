@@ -39,6 +39,7 @@ type Status = {
   pauseReason: string | null
   nextSendAt: string | null
   startHour: number
+  sendAnytime?: boolean
   endHour: number
 }
 
@@ -383,8 +384,14 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
                 status.nextSendAt && <> · berikutnya ±{timeFormat.format(new Date(status.nextSendAt))}</>
               )}
               <span className="block text-xs">
+                {status.sendAnytime ? (
+                  <>Dikirim kapan saja (24 jam), jeda acak antar {channel === 'email' ? 'email' : 'pesan'}.</>
+                ) : (
+                  <>
                 Dikirim pukul {String(status.startHour).padStart(2, '0')}.00–{String(status.endHour).padStart(2, '0')}.00 waktu lokal
                 lead, jeda acak antar {channel === 'email' ? 'email' : 'pesan'}.
+                  </>
+                )}
               </span>
             </p>
           )}

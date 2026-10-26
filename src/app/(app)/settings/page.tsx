@@ -10,6 +10,7 @@ type Settings = {
   maxDelaySec: number
   startHour: number
   endHour: number
+  sendAnytime: boolean
   aiAutoReply: boolean
   aiHandoffOnInterest: boolean
   maxAiReplies: number
@@ -30,6 +31,7 @@ const DEFAULTS: Form = {
   maxDelaySec: 90,
   startHour: 9,
   endHour: 17,
+  sendAnytime: false,
   aiAutoReply: true,
   aiHandoffOnInterest: true,
   maxAiReplies: 10,
@@ -88,6 +90,7 @@ export default function SettingsPage() {
           maxDelaySec: data.maxDelaySec ?? DEFAULTS.maxDelaySec,
           startHour: data.startHour ?? DEFAULTS.startHour,
           endHour: data.endHour ?? DEFAULTS.endHour,
+          sendAnytime: data.sendAnytime ?? DEFAULTS.sendAnytime,
           aiAutoReply: data.aiAutoReply ?? DEFAULTS.aiAutoReply,
           aiHandoffOnInterest: data.aiHandoffOnInterest ?? DEFAULTS.aiHandoffOnInterest,
           maxAiReplies: data.maxAiReplies ?? DEFAULTS.maxAiReplies,
@@ -196,7 +199,30 @@ export default function SettingsPage() {
                 />
               </Field>
             </div>
-            <div className="grid grid-cols-2 gap-3 md:col-span-2 md:max-w-[calc(50%-0.625rem)]">
+            <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-slate-200 p-4 md:col-span-2">
+              <span>
+                <span className="block text-sm font-semibold text-slate-800">Kirim kapan saja (24 jam)</span>
+                <span className="mt-0.5 block text-[11px] leading-snug text-slate-500">
+                  Pesan dan email pembuka dikirim tanpa menunggu jam kerja lead, tetap dengan jeda dan batas harian di atas. Antrian yang
+                  sedang menunggu pagi langsung ikut terkirim setelah disimpan.
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                role="switch"
+                className="peer sr-only"
+                checked={form.sendAnytime}
+                onChange={(e) => set('sendAnytime', e.target.checked)}
+              />
+              <span
+                aria-hidden
+                className="relative mt-0.5 h-6 w-11 shrink-0 rounded-full bg-slate-300 transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:bg-amber-500 peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-amber-300"
+              />
+            </label>
+            <div
+              className={`grid grid-cols-2 gap-3 md:col-span-2 md:max-w-[calc(50%-0.625rem)] ${form.sendAnytime ? 'pointer-events-none opacity-50' : ''}`}
+              aria-disabled={form.sendAnytime}
+            >
               <div className="space-y-1.5 text-sm">
                 <span className="font-semibold text-slate-800">Jam mulai</span>
                 <Select
@@ -204,6 +230,7 @@ export default function SettingsPage() {
                   value={String(form.startHour)}
                   onChange={(v) => set('startHour', Number(v))}
                   options={START_HOURS}
+                  disabled={form.sendAnytime}
                 />
                 <span className="block text-[11px] text-slate-500">Waktu lokal lead.</span>
               </div>
@@ -214,6 +241,7 @@ export default function SettingsPage() {
                   value={String(form.endHour)}
                   onChange={(v) => set('endHour', Number(v))}
                   options={END_HOURS}
+                  disabled={form.sendAnytime}
                 />
               </div>
             </div>

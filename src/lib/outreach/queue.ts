@@ -53,6 +53,7 @@ export type OutreachStatus = OutreachQueue & {
   /** When the next first message may go out, or null when nothing is queued. */
   nextSendAt: Date | null
   startHour: number
+  sendAnytime: boolean
   endHour: number
 }
 
@@ -82,6 +83,7 @@ export function getOutreachStatus(db: Db, now: Date = new Date()): OutreachStatu
     pauseReason: s.pauseReason,
     nextSendAt,
     startHour: s.startHour,
+    sendAnytime: s.sendAnytime,
     endHour: s.endHour,
   }
 }

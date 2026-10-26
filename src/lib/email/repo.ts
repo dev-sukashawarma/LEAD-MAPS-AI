@@ -52,6 +52,7 @@ export type EmailQueueStatus = {
   paused: boolean
   nextSendAt: Date | null
   startHour: number
+  sendAnytime: boolean
   endHour: number
 }
 
@@ -85,6 +86,7 @@ export function getEmailQueueStatus(db: Db, now: Date = new Date()): EmailQueueS
         ? new Date(Math.max(now.getTime(), s.emailNextAllowedAt ?? 0, earliest ? new Date(earliest).getTime() : 0))
         : null,
     startHour: s.startHour,
+    sendAnytime: s.sendAnytime,
     endHour: s.endHour,
   }
 }
