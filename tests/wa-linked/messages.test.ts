@@ -23,7 +23,7 @@ describe('messageText', () => {
     expect(messageText({ imageMessage: { caption: 'our catalog' } })).toBe('[Foto] our catalog')
     expect(messageText({ buttonsResponseMessage: { selectedDisplayText: 'Interested' } })).toBe('Interested')
     expect(messageText({ audioMessage: {} })).toBe('[Pesan suara]')
-    expect(messageText({ reactionMessage: {} })).toBe('[reactionMessage]')
+    expect(messageText({ someFutureMessage: {} })).toBe('[someFutureMessage]')
     expect(messageText(undefined)).toBeNull()
   })
 
@@ -50,6 +50,13 @@ describe('messageText', () => {
 })
 
 describe('toInboundEvents', () => {
+  it('ignores WhatsApp system notices such as disappearing-message settings', () => {
+    expect(messageText({ protocolMessage: { type: 3 }, messageContextInfo: {} })).toBeNull()
+    expect(messageText({ senderKeyDistributionMessage: {} })).toBeNull()
+    expect(toInboundEvents([msg({ message: { protocolMessage: { type: 0 } } })])).toEqual([])
+    expect(messageText({ conversation: 'Halo', messageContextInfo: {} })).toBe('Halo')
+  })
+
   it('keeps only incoming one-to-one messages', () => {
     const events = toInboundEvents([
       msg(),

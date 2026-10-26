@@ -100,8 +100,27 @@ function mediaText(message: Record<string, unknown>): string | undefined {
   return undefined
 }
 
+/**
+ * WhatsApp bookkeeping that is not something the lead wrote: disappearing-message settings,
+ * deletions, edits of keys, reactions, encryption setup and the like.
+ */
+const SYSTEM_TYPES = new Set([
+  'messageContextInfo',
+  'protocolMessage',
+  'senderKeyDistributionMessage',
+  'reactionMessage',
+  'encReactionMessage',
+  'pollUpdateMessage',
+  'keepInChatMessage',
+  'pinInChatMessage',
+  'deviceSentMessage',
+  'callLogMesssage',
+  'call',
+])
+
 export function messageText(message: Record<string, unknown> | null | undefined): string | null {
   if (!message) return null
+  if (Object.keys(message).every((type) => SYSTEM_TYPES.has(type))) return null
   const m = message as AnyMessage
   const media = mediaText(message)
   if (media) return media
