@@ -162,3 +162,8 @@ export function countLeadsByKind(db: Db): Record<LeadKindFilter, number> {
 export function deleteLead(db: Db, id: number): boolean {
   return db.delete(leads).where(eq(leads.id, id)).run().changes > 0
 }
+
+/** Removes every lead in a tab and search (all leads when both are empty), like deleteLead. */
+export function deleteLeads(db: Db, kind: LeadKindFilter = 'all', q?: string): number {
+  return db.delete(leads).where(leadFilter(kind, q)).run().changes
+}

@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { getDb } from '@/lib/db/client'
 import { countLeadsByKind, countPendingEnrichment, pageLeads, type LeadKindFilter } from '@/lib/leads/repo'
 import { getOutreachQueue } from '@/lib/outreach/queue'
+import { DeleteAllLeadsButton } from './delete-all-button'
 import { LeadsTable } from './leads-table'
 
 export const dynamic = 'force-dynamic'
@@ -105,12 +106,22 @@ export default async function LeadsPage({
             {queue.failed > 0 && <> · {queue.failed} gagal</>}
           </p>
         </div>
-        <a
-          href={`/api/leads/export?${exportParams}`}
-          className="rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-amber-600"
-        >
-          Export CSV
-        </a>
+        <div className="flex flex-wrap items-center gap-2">
+          {result.total > 0 && (
+            <DeleteAllLeadsButton
+              kind={kind}
+              q={q}
+              total={result.total}
+              scope={`${q ? `hasil pencarian “${q}” di ` : ''}tab ${TABS.find((t) => t.kind === kind)!.label}`}
+            />
+          )}
+          <a
+            href={`/api/leads/export?${exportParams}`}
+            className="rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-amber-600"
+          >
+            Export CSV
+          </a>
+        </div>
       </div>
 
       <nav className="flex gap-1 border-b border-slate-200 text-sm" aria-label="Jenis lead">

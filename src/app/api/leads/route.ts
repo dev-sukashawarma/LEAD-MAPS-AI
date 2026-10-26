@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { getDb } from '@/lib/db/client'
-import { listLeads, saveLeads } from '@/lib/leads/repo'
+import { deleteLeads, listLeads, saveLeads, type LeadKindFilter } from '@/lib/leads/repo'
 
 const saveSchema = z.object({
   searchId: z.number().int().positive(),
@@ -18,4 +18,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Pilih minimal satu lead' }, { status: 400 })
   }
   return NextResponse.json(saveLeads(getDb(), parsed.data.searchId, parsed.data.placeIds))
+}
+const KINDS: LeadKindFilter[] = ['all', 'business', 'investor']
+
+/** Deletes the leads shown for a tab and search, e.g. DELETE /api/leads?kind=investor&q=jakarta. */
+export function DELETE(req: Request) {
+  const params = new URL(req.url).searchParams
+  const kind = KINDS.find((k) => k === params.get('kind')) ?? 'all'
+  const q = (params.get('q') ?? '').trim().slice(0, 100)
+  return NextResponse.json({ deleted: deleteLeads(getDb(), kind, q || undefined) })
 }
