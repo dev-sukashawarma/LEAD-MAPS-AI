@@ -20,7 +20,7 @@ export async function processOutbox(
   ai?: AiResponder,
 ): Promise<{ processed: boolean }> {
   const currentSettings = getSettings(db)
-  if (currentSettings.globalPause) return { processed: false }
+  if (currentSettings.globalPause || currentSettings.aiStopped) return { processed: false }
 
   // Each linked number has its own pace and daily cap; without one (Cloud API) the global ones apply.
   const connected = connectedAccounts(db)

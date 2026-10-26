@@ -22,7 +22,7 @@ const EMAIL_OPT_OUT_CONFIRMATION = {
 /** Sends at most one AI-written first email per call, within the daily cap, delay and hours. */
 export async function processEmailOutbox(db: Db, sender: EmailSender, ai: AiResponder, now: Date = new Date()): Promise<boolean> {
   const s = getSettings(db)
-  if (s.emailPaused) return false
+  if (s.emailPaused || s.aiStopped) return false
   if (s.emailNextAllowedAt !== null && now.getTime() < s.emailNextAllowedAt) return false
   const sentLast24h =
     db
@@ -200,12 +200,13 @@ export async function processEmailReplies(db: Db, sender: EmailSender, ai: AiRes
     if (isOptOut(last.body)) {
       db.update(leads).set({ status: 'opted_out', intent: 'opt_out' }).where(eq(leads.id, lead.id)).run()
       markHandled()
+      if (s.aiStopped) continue // the opt-out counts, but nothing is sent while the AI is stopped
       const goodbye = lead.country === 'ID' ? EMAIL_OPT_OUT_CONFIRMATION.id : EMAIL_OPT_OUT_CONFIRMATION.en
       await sendInThread(db, sender, thread.id, goodbye, 'ai', now).catch((err) => console.error('Email opt-out reply failed:', err))
       answered++
       continue
     }
-    if (thread.mode === 'human' || thread.needsHuman || !s.aiAutoReply) {
+    if (thread.mode === 'human' || thread.needsHuman || !s.aiAutoReply || s.aiStopped) {
       markHandled()
       continue
     }

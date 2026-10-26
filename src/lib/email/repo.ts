@@ -123,7 +123,8 @@ function lastMessage(db: Db, threadId: number): EmailMessage | undefined {
 
 /** Same shape as the WhatsApp conversation list, so the Inbox UI can show both. */
 export function listEmailThreads(db: Db) {
-  const { aiAutoReply } = getSettings(db)
+  const { aiAutoReply: autoReply, aiStopped } = getSettings(db)
+  const aiAutoReply = autoReply && !aiStopped
   return db
     .select({ thread: emailThreads, lead: leads })
     .from(emailThreads)
@@ -153,7 +154,8 @@ export function getEmailThreadDetail(db: Db, id: number) {
     .get()
   if (!row) return null
   const list = db.select().from(emailMessages).where(eq(emailMessages.threadId, id)).orderBy(asc(emailMessages.id)).all()
-  const { aiAutoReply } = getSettings(db)
+  const { aiAutoReply: autoReply, aiStopped } = getSettings(db)
+  const aiAutoReply = autoReply && !aiStopped
   return {
     conversation: row.thread,
     lead: { ...row.lead, contact: row.lead.email },

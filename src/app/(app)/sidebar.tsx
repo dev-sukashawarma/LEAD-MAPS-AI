@@ -17,6 +17,7 @@ import {
   SunIcon,
   UsersIcon,
 } from '@/components/icons'
+import { AiMasterSwitch } from './ai-master-switch'
 
 type NavItem = { href: string; label: string; icon: ComponentType<SVGProps<SVGSVGElement>> }
 
@@ -117,6 +118,7 @@ export function Sidebar({ username }: { username: string }) {
         </nav>
 
         <div className="space-y-3">
+          <AiMasterSwitch />
           <div className="flex items-center gap-3 rounded-xl border border-white/10 px-3 py-2.5">
             <span className="relative grid h-9 w-9 shrink-0 place-items-center rounded-full bg-amber-500 text-sm font-bold text-white uppercase">
               {username.slice(0, 1)}

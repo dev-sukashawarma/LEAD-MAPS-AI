@@ -29,7 +29,7 @@ export async function processAiJobs(
     .all()
 
   let count = 0
-  const { aiAutoReply, aiHandoffOnInterest, maxAiReplies, replyDelaySec } = getSettings(db)
+  const { aiAutoReply, aiStopped, aiHandoffOnInterest, maxAiReplies, replyDelaySec } = getSettings(db)
 
   for (const job of pending) {
     if (job.type !== 'ai_reply') continue
@@ -60,18 +60,21 @@ export async function processAiJobs(
         .where(eq(leads.id, lead.id))
         .run()
 
-      try {
-        const confirmation = optOutConfirmation(lead.country)
-        await wa.sendText(lead.phoneE164, confirmation, conv.waAccountId)
-        addMessage(db, {
-          conversationId: conv.id,
-          direction: 'out',
-          author: 'ai',
-          body: confirmation,
-          status: 'sent',
-        }, now)
-      } catch (err) {
-        // Ignored or logged
+      // The opt-out always counts; no confirmation is sent while the AI is stopped.
+      if (!aiStopped) {
+        try {
+          const confirmation = optOutConfirmation(lead.country)
+          await wa.sendText(lead.phoneE164, confirmation, conv.waAccountId)
+          addMessage(db, {
+            conversationId: conv.id,
+            direction: 'out',
+            author: 'ai',
+            body: confirmation,
+            status: 'sent',
+          }, now)
+        } catch (err) {
+          // Ignored or logged
+        }
       }
 
       db.update(jobs).set({ status: 'done' }).where(eq(jobs.id, job.id)).run()
@@ -112,7 +115,7 @@ export async function processAiJobs(
     }
 
     // Step 2: Check human mode, handoff, or AI replies switched off in Settings
-    if (conv.mode === 'human' || conv.needsHuman || !aiAutoReply) {
+    if (conv.mode === 'human' || conv.needsHuman || !aiAutoReply || aiStopped) {
       db.update(jobs).set({ status: 'done' }).where(eq(jobs.id, job.id)).run()
       continue
     }

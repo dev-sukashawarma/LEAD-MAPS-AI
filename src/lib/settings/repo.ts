@@ -15,6 +15,8 @@ export type Settings = {
   sendAnytime: boolean
   /** AI answers lead replies on its own; off means every reply waits for a person. */
   aiAutoReply: boolean
+  /** Master switch: the AI sends nothing at all (openers, emails, replies) until switched back on. */
+  aiStopped: boolean
   /** Once a lead responds well (interested, wants the product), the AI hands the chat to a person to close. */
   aiHandoffOnInterest: boolean
   /** AI replies per chat before it hands the chat to a person. */
@@ -84,6 +86,7 @@ export const DEFAULT_SETTINGS: Settings = {
   endHour: 17,
   sendAnytime: false,
   aiAutoReply: true,
+  aiStopped: false,
   aiHandoffOnInterest: true,
   maxAiReplies: 10,
   replyDelaySec: 5,
@@ -123,6 +126,7 @@ export const settingsPatchSchema = z
     endHour: z.number().int().min(1).max(24),
     sendAnytime: z.boolean(),
     aiAutoReply: z.boolean(),
+    aiStopped: z.boolean(),
     aiHandoffOnInterest: z.boolean(),
     maxAiReplies: z.number().int().min(1).max(50),
     replyDelaySec: z.number().int().min(3).max(600),
