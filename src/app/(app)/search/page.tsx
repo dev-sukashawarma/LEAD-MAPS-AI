@@ -77,6 +77,16 @@ function InvestorBadge({ check, reason }: { check: keyof typeof BADGES | null; r
   )
 }
 
+type VerdictFilter = 'investor' | 'unsure' | 'not_investor' | 'checking' | 'all'
+
+const VERDICT_FILTERS: { value: VerdictFilter; label: string }[] = [
+  { value: 'investor', label: '✓ Investor terverifikasi' },
+  { value: 'unsure', label: 'Belum pasti' },
+  { value: 'checking', label: 'Sedang dicek AI' },
+  { value: 'not_investor', label: 'Bukan investor' },
+  { value: 'all', label: 'Semua' },
+]
+
 export default function SearchPage() {
   const [countries, setCountries] = useState<Country[]>([])
   const [cities, setCities] = useState<CityOption[]>([])
@@ -97,7 +107,7 @@ export default function SearchPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [message, setMessage] = useState<string | null>(null)
   // Investor searches: places the AI judged not to be investors are hidden unless asked for.
-  const [showRejected, setShowRejected] = useState(false)
+  const [verdictFilter, setVerdictFilter] = useState<VerdictFilter>('investor')
 
   useEffect(() => {
     fetch('/api/countries')
@@ -175,6 +185,7 @@ export default function SearchPage() {
       return
     }
     setResults([])
+    setVerdictFilter('investor')
     setSelected(new Set())
     setSearch({ status: 'queued', resultCount: 0, error: null })
     setSearchId(data.id)
@@ -205,10 +216,12 @@ export default function SearchPage() {
   }
 
   const investorSearch = search?.kind === 'investor'
-  const rejected = investorSearch ? results.filter((r) => r.investorCheck === 'not_investor') : []
-  const confirmedCount = investorSearch ? results.filter((r) => r.investorCheck === 'investor').length : 0
-  const checkingCount = investorSearch ? results.filter((r) => !r.investorCheck).length : 0
-  const shown = investorSearch && !showRejected ? results.filter((r) => r.investorCheck !== 'not_investor') : results
+  const verdictOf = (r: Result): VerdictFilter => (r.investorCheck ?? 'checking') as VerdictFilter
+  const verdictCounts = Object.fromEntries(
+    VERDICT_FILTERS.map(({ value }) => [value, value === 'all' ? results.length : results.filter((r) => verdictOf(r) === value).length]),
+  ) as Record<VerdictFilter, number>
+  // Investor searches open on the places the AI confirmed; the rest are one click away.
+  const shown = investorSearch && verdictFilter !== 'all' ? results.filter((r) => verdictOf(r) === verdictFilter) : results
   // "Select all" never picks places the AI judged not to be investors.
   const selectable = shown.filter((r) => r.investorCheck !== 'not_investor')
   const allSelected = selectable.length > 0 && selectable.every((r) => selected.has(r.placeId))
@@ -431,17 +444,20 @@ export default function SearchPage() {
                     ? `Mencari... ${results.length} hasil sejauh ini.`
                     : `${results.length} hasil ditemukan. Pilih lead yang ingin disimpan.`}
                 {investorSearch && results.length > 0 && (
-                  <span className="mt-0.5 block text-xs text-slate-500">
-                    AI memeriksa tiap hasil: <b className="text-emerald-700">{confirmedCount} investor</b>
-                    {rejected.length > 0 && (
-                      <>
-                        {' · '}
-                        <button type="button" onClick={() => setShowRejected((v) => !v)} className="font-semibold text-red-600 hover:underline">
-                          {rejected.length} bukan investor ({showRejected ? 'sembunyikan' : 'tampilkan'})
-                        </button>
-                      </>
-                    )}
-                    {checkingCount > 0 && <> · {checkingCount} sedang dicek...</>}
+                  <span className="mt-2 flex flex-wrap items-center gap-1.5 text-xs" role="group" aria-label="Hasil cek AI">
+                    {VERDICT_FILTERS.filter(({ value }) => value === 'investor' || value === 'all' || verdictCounts[value] > 0).map(({ value, label }) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => setVerdictFilter(value)}
+                        aria-pressed={verdictFilter === value}
+                        className={`rounded-full px-3 py-1 font-semibold ${
+                          verdictFilter === value ? 'bg-amber-500 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {label} ({verdictCounts[value]})
+                      </button>
+                    ))}
                   </span>
                 )}
               </span>
@@ -462,7 +478,7 @@ export default function SearchPage() {
                       />
                     </th>
                     <th className="px-2 py-2.5 font-medium">Bisnis</th>
-                    <th className="px-2 py-2.5 font-medium">Kategori</th>
+                    <th className="px-2 py-2.5 font-medium">{investorSearch ? 'Kategori Google' : 'Kategori'}</th>
                     {investorSearch && <th className="px-2 py-2.5 font-medium">Cek AI</th>}
                     <th className="px-2 py-2.5 font-medium">Kota</th>
                     <th className="px-2 py-2.5 font-medium">Telepon</th>
@@ -470,6 +486,15 @@ export default function SearchPage() {
                   </tr>
                 </thead>
                 <tbody>
+                  {investorSearch && shown.length === 0 && results.length > 0 && (
+                    <tr>
+                      <td colSpan={7} className="px-5 py-8 text-center text-sm text-slate-500">
+                        {verdictCounts.checking > 0
+                          ? 'AI masih memeriksa hasil pencarian. Investor yang lolos muncul di sini.'
+                          : 'Tidak ada hasil di kelompok ini. Coba lihat kelompok lain di atas, atau cari dengan jenis investor lain.'}
+                      </td>
+                    </tr>
+                  )}
                   {shown.map((r) => (
                     <tr key={r.placeId} className={`border-t border-slate-100 ${r.investorCheck === 'not_investor' ? 'opacity-60' : ''}`}>
                       <td className="px-5 py-3">
