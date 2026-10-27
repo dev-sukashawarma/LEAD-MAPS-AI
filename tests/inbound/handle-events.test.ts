@@ -92,6 +92,17 @@ describe('handleWaEvents', () => {
     expect(db.select().from(jobs).all()).toHaveLength(1)
   })
 
+  it('ignores a chat that started with the contact writing first', async () => {
+    const db = testDb()
+    const lead = insertLead(db, { phoneE164: '+971501234567' })
+    const conv = db.insert(conversations).values({ leadId: lead.id, updatedAt: NOW }).returning().get()
+    db.insert(messages).values({ conversationId: conv.id, direction: 'in', author: 'lead', body: 'Pak, besok ketemu?', createdAt: NOW }).run()
+    db.insert(messages).values({ conversationId: conv.id, direction: 'out', author: 'ai', body: 'Siap Kak', createdAt: NOW }).run()
+    const res = await handleWaEvents(db, [{ kind: 'message', from: '971501234567', waMessageId: 'wamid.y', body: 'Oke', timestamp: NOW.getTime() }], NOW)
+    expect(res.processed).toBe(0)
+    expect(db.select().from(jobs).all()).toHaveLength(0)
+  })
+
   it('ignores leads the app never wrote to', async () => {
     const db = testDb()
     insertLead(db, { phoneE164: '+971501234567' })

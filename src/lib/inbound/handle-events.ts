@@ -1,4 +1,4 @@
-import { and, eq, inArray, or } from 'drizzle-orm'
+import { asc, eq, or } from 'drizzle-orm'
 import type { Db } from '@/lib/db/client'
 import {
   conversations,
@@ -21,12 +21,14 @@ const digits = (phone: string | null | undefined) => (phone ?? '').replace(/\D/g
 function openedChat(db: Db, leadId: number, accountId: number | undefined): Conversation | null {
   const conv = db.select().from(conversations).where(eq(conversations.leadId, leadId)).get()
   if (!conv) return null
-  const opened = db
-    .select({ id: messages.id })
+  // The app spoke first: the chat's first message is ours (an opener), not the contact's.
+  const first = db
+    .select({ direction: messages.direction, author: messages.author })
     .from(messages)
-    .where(and(eq(messages.conversationId, conv.id), eq(messages.direction, 'out'), inArray(messages.author, ['ai', 'template', 'human'])))
+    .where(eq(messages.conversationId, conv.id))
+    .orderBy(asc(messages.id))
     .get()
-  if (!opened) return null
+  if (first?.direction !== 'out' || !['ai', 'template', 'human'].includes(first.author)) return null
   if (accountId === undefined) return conv // Cloud API: a single number
   const phone = getWaAccount(db, accountId)?.phone ?? null
   if (conv.waFromPhone) return digits(conv.waFromPhone) === digits(phone) ? conv : null
