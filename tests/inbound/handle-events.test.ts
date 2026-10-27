@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { createCampaign } from '@/lib/campaigns/repo'
 import { conversations, jobs, messages, outbox } from '@/lib/db/schema'
@@ -7,6 +7,13 @@ import { testDb } from '../helpers/db'
 import { insertLead } from '../helpers/leads'
 
 const NOW = new Date('2026-10-19T10:00:00Z')
+
+/** A chat the app opened: its first message to the lead. */
+function openChat(db: ReturnType<typeof testDb>, leadId: number, extra: Partial<typeof conversations.$inferInsert> = {}) {
+  const conv = db.insert(conversations).values({ leadId, updatedAt: NOW, ...extra }).returning().get()
+  db.insert(messages).values({ conversationId: conv.id, direction: 'out', author: 'ai', body: 'Halo Kak', waMessageId: `open-${leadId}`, createdAt: NOW }).run()
+  return conv
+}
 
 describe('handleWaEvents', () => {
   it('updates message and outbox status from status event', async () => {
@@ -35,6 +42,7 @@ describe('handleWaEvents', () => {
   it('records inbound message, updates conversation lastInboundAt, and creates ai_reply job', async () => {
     const db = testDb()
     const lead = insertLead(db, { phoneE164: '+971501234567' })
+    openChat(db, lead.id)
 
     const res = await handleWaEvents(db, [
       {
@@ -51,7 +59,7 @@ describe('handleWaEvents', () => {
     const conv = db.select().from(conversations).where(eq(conversations.leadId, lead.id)).get()!
     expect(conv.lastInboundAt?.getTime()).toBe(NOW.getTime())
 
-    const msgs = db.select().from(messages).where(eq(messages.conversationId, conv.id)).all()
+    const msgs = db.select().from(messages).where(and(eq(messages.conversationId, conv.id), eq(messages.direction, 'in'))).all()
     expect(msgs).toHaveLength(1)
     expect(msgs[0]).toMatchObject({
       direction: 'in',
@@ -67,7 +75,7 @@ describe('handleWaEvents', () => {
 
   it('is idempotent for duplicated message ids', async () => {
     const db = testDb()
-    insertLead(db, { phoneE164: '+971501234567' })
+    openChat(db, insertLead(db, { phoneE164: '+971501234567' }).id)
 
     const ev = {
       kind: 'message' as const,
@@ -80,22 +88,31 @@ describe('handleWaEvents', () => {
     await handleWaEvents(db, [ev], NOW)
     await handleWaEvents(db, [ev], NOW)
 
-    expect(db.select().from(messages).all()).toHaveLength(1)
+    expect(db.select().from(messages).all()).toHaveLength(2) // the opener and one reply
     expect(db.select().from(jobs).all()).toHaveLength(1)
+  })
+
+  it('ignores leads the app never wrote to', async () => {
+    const db = testDb()
+    insertLead(db, { phoneE164: '+971501234567' })
+    const res = await handleWaEvents(db, [{ kind: 'message', from: '971501234567', waMessageId: 'wamid.x', body: 'Halo', timestamp: NOW.getTime() }], NOW)
+    expect(res.processed).toBe(0)
+    expect(db.select().from(conversations).all()).toHaveLength(0)
+    expect(db.select().from(jobs).all()).toHaveLength(0)
   })
 })
 describe('handleWaEvents own messages', () => {
   it('records a message typed on the phone in an AI chat and ends the handoff', async () => {
     const db = testDb()
     const lead = insertLead(db, { phoneE164: '+6285710303705' })
-    const conv = db.insert(conversations).values({ leadId: lead.id, needsHuman: true, updatedAt: NOW }).returning().get()
+    const conv = openChat(db, lead.id, { needsHuman: true })
     const res = await handleWaEvents(
       db,
       [{ kind: 'own_message', to: '6285710303705', waMessageId: 'OWN1', body: '[Foto] Ini untuk model nya ka', timestamp: NOW.getTime() }],
       NOW,
     )
     expect(res.processed).toBe(1)
-    expect(db.select().from(messages).all()).toMatchObject([{ direction: 'out', author: 'human', body: '[Foto] Ini untuk model nya ka', status: 'sent' }])
+    expect(db.select().from(messages).where(eq(messages.author, 'human')).all()).toMatchObject([{ direction: 'out', body: '[Foto] Ini untuk model nya ka', status: 'sent' }])
     expect(db.select().from(conversations).where(eq(conversations.id, conv.id)).get()!.needsHuman).toBe(false)
     expect(db.select().from(jobs).all()).toEqual([]) // nothing for the AI to answer
   })

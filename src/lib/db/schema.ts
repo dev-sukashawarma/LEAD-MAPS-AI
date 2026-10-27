@@ -180,6 +180,8 @@ export const conversations = sqliteTable('conversations', {
   aiReplyCount: integer('ai_reply_count').notNull().default(0),
   /** Number this chat happens on; replies go out from it. Empty means the first connected number. */
   waAccountId: integer('wa_account_id').references(() => waAccounts.id, { onDelete: 'set null' }),
+  /** Phone number of ours that opened this chat; messages reaching another number are not part of it. */
+  waFromPhone: text('wa_from_phone'),
   lastInboundAt: integer('last_inbound_at', { mode: 'timestamp_ms' }),
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
     .notNull()

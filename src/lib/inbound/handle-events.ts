@@ -1,5 +1,4 @@
-import { eq, or } from 'drizzle-orm'
-import { getOrCreateConversation } from '@/lib/conversations/repo'
+import { and, eq, inArray, or } from 'drizzle-orm'
 import type { Db } from '@/lib/db/client'
 import {
   conversations,
@@ -7,8 +6,35 @@ import {
   leads,
   messages,
   outbox,
+  type Conversation,
 } from '@/lib/db/schema'
+import { getWaAccount } from '@/lib/wa-accounts/repo'
 import type { WaEvent } from '@/lib/whatsapp/webhook'
+
+const digits = (phone: string | null | undefined) => (phone ?? '').replace(/\D/g, '')
+
+/**
+ * The AI chat a WhatsApp message belongs to: only leads this app has already written to, and
+ * only on the number of ours that opened that chat. Anything else (the owner's personal chats,
+ * a lead never contacted, a lead writing to another of our numbers) is not the AI's business.
+ */
+function openedChat(db: Db, leadId: number, accountId: number | undefined): Conversation | null {
+  const conv = db.select().from(conversations).where(eq(conversations.leadId, leadId)).get()
+  if (!conv) return null
+  const opened = db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(and(eq(messages.conversationId, conv.id), eq(messages.direction, 'out'), inArray(messages.author, ['ai', 'template', 'human'])))
+    .get()
+  if (!opened) return null
+  if (accountId === undefined) return conv // Cloud API: a single number
+  const phone = getWaAccount(db, accountId)?.phone ?? null
+  if (conv.waFromPhone) return digits(conv.waFromPhone) === digits(phone) ? conv : null
+  // Chats from before the number was remembered: the number on the chat, else the first one to answer.
+  if (conv.waAccountId !== null && conv.waAccountId !== accountId) return null
+  db.update(conversations).set({ waAccountId: accountId, waFromPhone: phone }).where(eq(conversations.id, conv.id)).run()
+  return { ...conv, waAccountId: accountId, waFromPhone: phone }
+}
 
 export async function handleWaEvents(
   db: Db,
@@ -57,13 +83,12 @@ export async function handleWaEvents(
         .get()
 
       if (!lead) continue
+      const conv = openedChat(db, lead.id, ev.accountId)
+      if (!conv) continue
 
       const msgTime = new Date(ev.timestamp)
-      const conv = getOrCreateConversation(db, lead.id, now)
-
-      // Update conversation; replies go out from the number the lead wrote to
       db.update(conversations)
-        .set({ lastInboundAt: msgTime, updatedAt: now, ...(ev.accountId ? { waAccountId: ev.accountId } : {}) })
+        .set({ lastInboundAt: msgTime, updatedAt: now })
         .where(eq(conversations.id, conv.id))
         .run()
 
@@ -101,7 +126,7 @@ export async function handleWaEvents(
         .from(leads)
         .where(or(eq(leads.phoneE164, `+${rawPhone}`), eq(leads.phoneE164, rawPhone)))
         .get()
-      const conv = lead ? db.select().from(conversations).where(eq(conversations.leadId, lead.id)).get() : undefined
+      const conv = lead ? openedChat(db, lead.id, ev.accountId) : null
       if (!conv) continue // only chats the AI is part of, never the owner's other chats
       const inserted = db
         .insert(messages)

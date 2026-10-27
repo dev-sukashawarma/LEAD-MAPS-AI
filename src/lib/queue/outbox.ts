@@ -121,7 +121,10 @@ export async function processOutbox(
 
       const conv = getOrCreateConversation(db, lead.id, now)
       // The chat stays on the number that opened it.
-      if (sender !== null) db.update(conversations).set({ waAccountId: sender }).where(eq(conversations.id, conv.id)).run()
+      if (sender !== null) {
+        const phone = connected.find((a) => a.id === sender)?.phone ?? null
+        db.update(conversations).set({ waAccountId: sender, waFromPhone: phone }).where(eq(conversations.id, conv.id)).run()
+      }
       addMessage(db, {
         conversationId: conv.id,
         direction: 'out',

@@ -77,20 +77,39 @@ describe('several WhatsApp numbers', () => {
     expect(db.select().from(outbox).where(eq(outbox.leadId, l1.id)).get()!.status).toBe('pending')
   })
 
-  it('answers a lead from the number they wrote to', async () => {
+  it('answers a lead only on the number that opened the chat', async () => {
     const db = testDb()
-    linkWhatsApp(db, '+628111')
+    const a = linkWhatsApp(db, '+628111')
     const b = linkWhatsApp(db, '+628222')
-    const lead = insertLead(db, { phoneE164: '+6281234500000' })
-    await handleWaEvents(db, [{ kind: 'message', from: '6281234500000', waMessageId: 'in1', body: 'Halo, ini jual apa?', timestamp: NOW.getTime(), accountId: b.id }], NOW)
+    const lead = insertLead(db, { phoneE164: '+6281234500000', timezone: 'Asia/Dubai' })
+    startAiOutreach(db, [lead.id], 'brief untuk AI', NOW, b.id)
+    await processOutbox(db, fakeNumbers().client, NOW, ai)
     const conv = db.select().from(conversations).where(eq(conversations.leadId, lead.id)).get()!
-    expect(conv.waAccountId).toBe(b.id)
+    expect(conv).toMatchObject({ waAccountId: b.id, waFromPhone: '+628222' })
+
+    // The same person writing to our other number (a personal chat) is not part of the AI chat.
+    await handleWaEvents(db, [{ kind: 'message', from: '6281234500000', waMessageId: 'in0', body: 'Pak, besok ketemu?', timestamp: NOW.getTime(), accountId: a.id }], NOW)
+    expect(db.select().from(jobs).all()).toHaveLength(0)
+
+    await handleWaEvents(db, [{ kind: 'message', from: '6281234500000', waMessageId: 'in1', body: 'Halo, ini jual apa?', timestamp: NOW.getTime(), accountId: b.id }], NOW)
     expect(db.select().from(jobs).all()).toHaveLength(1)
 
     const wa = fakeNumbers()
     await processAiJobs(db, wa.client, ai, new Date(NOW.getTime() + 60_000))
     expect(wa.sent).toEqual([{ to: '+6281234500000', from: b.id }])
     expect(listConversations(db)[0].waAccountName).toBe('+628222')
+  })
+
+  it('leaves a chat behind when its number is replaced by another phone', async () => {
+    const db = testDb()
+    const a = linkWhatsApp(db, '+628111')
+    const lead = insertLead(db, { phoneE164: '+6281234500000', timezone: 'Asia/Dubai' })
+    startAiOutreach(db, [lead.id], 'brief untuk AI', NOW, a.id)
+    await processOutbox(db, fakeNumbers().client, NOW, ai)
+    // Another phone is scanned into the same slot; the lead now chats that person privately.
+    db.update(waAccounts).set({ phone: '+628999' }).where(eq(waAccounts.id, a.id)).run()
+    await handleWaEvents(db, [{ kind: 'message', from: '6281234500000', waMessageId: 'priv', body: 'Pak, besok ketemu?', timestamp: NOW.getTime(), accountId: a.id }], NOW)
+    expect(db.select().from(jobs).all()).toHaveLength(0)
   })
 
   it('keeps one number to scan, finds our own numbers and moves chats off a removed number', () => {
