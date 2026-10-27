@@ -145,6 +145,7 @@ describe('normalizePlace', () => {
       address: '1 Main St',
       category: 'Pemasok batu bara',
       city: 'Brooklyn',
+      district: null,
       lat: 1,
       lng: 2,
       phoneRaw: '+1 650-253-0000',

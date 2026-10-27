@@ -85,6 +85,13 @@
       "when": 1793066438533,
       "tag": "0011_chat_from_phone",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1793086002876,
+      "tag": "0012_kecamatan",
+      "breakpoints": true
     }
   ]
 }

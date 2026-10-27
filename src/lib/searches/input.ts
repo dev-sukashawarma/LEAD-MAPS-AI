@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { loadKecamatan } from '@/lib/places/kecamatan'
 import type { City } from '@/lib/places/types'
 import { INVESTOR_TYPE_IDS, investorQueries } from './investor'
 
@@ -11,6 +12,8 @@ export type CreateSearchInput = {
   keywords: string[] | null
   country: string
   city: string | null
+  /** One kecamatan of the city; null searches the whole city. */
+  district: string | null
   radiusM: number | null
   maxResults: number
 }
@@ -21,6 +24,7 @@ const common = {
     .length(2)
     .transform((s) => s.toUpperCase()),
   city: z.string().trim().min(1).nullish(),
+  district: z.string().trim().min(1).max(80).nullish(),
   radiusKm: z.union([z.literal(5), z.literal(10), z.literal(25), z.literal(50)]).nullish(),
   maxResults: z.union([z.literal(20), z.literal(60), z.literal(100), z.literal(250), z.literal(500)]),
 }
@@ -51,10 +55,13 @@ export function parseSearchInput(
     return { ok: false, error: parsed.error.issues[0]?.message ?? 'Input tidak valid' }
   }
   const data = parsed.data
-  const { country, city, radiusKm, maxResults } = data
+  const { country, city, district, radiusKm, maxResults } = data
   if (radiusKm && !city) return { ok: false, error: 'Radius manual hanya untuk kota tertentu' }
   if (city && !loadCities(country).some((c) => c.name === city)) {
     return { ok: false, error: `Kota "${city}" tidak dikenal untuk ${country}` }
+  }
+  if (district && (!city || !loadKecamatan(country, city).includes(district))) {
+    return { ok: false, error: `Kecamatan "${district}" tidak dikenal untuk ${city ?? 'kota ini'}` }
   }
 
   if (data.kind === 'investor') {
@@ -72,6 +79,7 @@ export function parseSearchInput(
       ...terms,
       country,
       city: city ?? null,
+      district: district ?? null,
       radiusM: radiusKm ? radiusKm * 1000 : null,
       maxResults,
     },

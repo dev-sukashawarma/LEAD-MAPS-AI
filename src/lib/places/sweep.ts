@@ -1,4 +1,5 @@
 import { autoRadius } from './cities'
+import { inKecamatan, kecamatanFromAddress } from './kecamatan'
 import type { City, NormalizedPlace, PlaceResult, PlacesClient } from './types'
 
 const MAX_PAGES = 3
@@ -13,6 +14,8 @@ export type SweepInput = {
   excludeNames?: RegExp
   country: string
   city?: City
+  /** One kecamatan of `city`: searched by name, and places named in another kecamatan are dropped. */
+  district?: string | null
   radiusM?: number | null
   max: number
   cursor: number
@@ -26,7 +29,7 @@ export type SweepDeps = {
   checkpoint: (cursor: number, count: number) => void
 }
 
-export function normalizePlace(p: PlaceResult, target: City): NormalizedPlace {
+export function normalizePlace(p: PlaceResult, target: City, district: string | null = null): NormalizedPlace {
   const locality = p.addressComponents?.find((c) => c.types?.includes('locality'))
   return {
     placeId: p.id,
@@ -34,6 +37,7 @@ export function normalizePlace(p: PlaceResult, target: City): NormalizedPlace {
     address: p.formattedAddress ?? null,
     category: p.primaryTypeDisplayName?.text ?? null,
     city: locality?.longText ?? target.name,
+    district: district ?? kecamatanFromAddress(p.formattedAddress ?? null),
     lat: p.location?.latitude ?? null,
     lng: p.location?.longitude ?? null,
     phoneRaw: p.internationalPhoneNumber ?? p.nationalPhoneNumber ?? null,
@@ -66,7 +70,7 @@ export async function sweepSearch(input: SweepInput, deps: SweepDeps): Promise<{
 
     for (let page = 0; page < MAX_PAGES; page++) {
       const res = await deps.places.textSearch({
-        textQuery: `${query} in ${target.name}`,
+        textQuery: input.district ? `${query} in Kecamatan ${input.district}, ${target.name}` : `${query} in ${target.name}`,
         regionCode: input.country,
         languageCode: 'id',
         pageSize: 20,
@@ -82,8 +86,9 @@ export async function sweepSearch(input: SweepInput, deps: SweepDeps): Promise<{
         if (seen.has(p.id)) continue
         if (p.businessStatus && p.businessStatus !== 'OPERATIONAL') continue
         if (isExcluded(p, excluded, input.excludeNames)) continue
+        if (input.district && !inKecamatan(p.formattedAddress ?? null, input.district)) continue
         seen.add(p.id)
-        fresh.push(normalizePlace(p, target))
+        fresh.push(normalizePlace(p, target, input.district ?? null))
       }
       if (fresh.length > 0) deps.save(fresh)
 

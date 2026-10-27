@@ -15,6 +15,8 @@ export const searches = sqliteTable('searches', {
   keyword: text('keyword').notNull(),
   country: text('country').notNull(),
   city: text('city'),
+  /** One kecamatan of the city to search instead of the whole city. */
+  district: text('district'),
   radiusM: integer('radius_m'),
   maxResults: integer('max_results').notNull(),
   kind: text('kind', { enum: LEAD_KINDS }).notNull().default('business'),
@@ -41,6 +43,8 @@ export const searchResults = sqliteTable(
     address: text('address'),
     category: text('category'),
     city: text('city'),
+    /** Kecamatan, from the search or from "Kec. ..." in the address. */
+    district: text('district'),
     lat: real('lat'),
     lng: real('lng'),
     phoneRaw: text('phone_raw'),
@@ -73,6 +77,8 @@ export const leads = sqliteTable('leads', {
   address: text('address'),
   category: text('category'),
   city: text('city'),
+  /** Kecamatan, for promotions per kecamatan. */
+  district: text('district'),
   country: text('country').notNull(),
   lat: real('lat'),
   lng: real('lng'),

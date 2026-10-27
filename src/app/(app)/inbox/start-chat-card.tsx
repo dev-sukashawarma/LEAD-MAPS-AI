@@ -10,6 +10,7 @@ type Candidate = {
   category: string | null
   address: string | null
   city: string | null
+  district: string | null
   country: string
   phone: string | null
   website: string | null
@@ -222,7 +223,7 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
     return candidates.filter(
       (c) =>
         (kind === 'all' || c.kind === kind) &&
-        (!q || [c.name, c.city, c.category].some((v) => v?.toLowerCase().includes(q))),
+        (!q || [c.name, c.city, c.district, c.category].some((v) => v?.toLowerCase().includes(q))),
     )
   }, [candidates, kind, query])
 
@@ -437,7 +438,7 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Cari nama, kota, kategori..."
+                placeholder="Cari nama, kecamatan, kota..."
                 aria-label="Cari lead"
                 className="w-full rounded-xl border border-slate-200 bg-paper py-2.5 pr-3.5 pl-10 text-sm outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-amber-400 focus:ring-4 focus:ring-amber-100"
               />
@@ -466,7 +467,7 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
                       )}
                     </span>
                     <span className="block truncate text-xs text-slate-500">
-                      {[channel === 'email' ? c.email : null, c.category, c.city].filter(Boolean).join(' · ') || '-'}
+                      {[channel === 'email' ? c.email : null, c.category, c.district ? `Kec. ${c.district}` : null, c.city].filter(Boolean).join(' · ') || '-'}
                     </span>
                   </span>
                   {c.rating != null ? (

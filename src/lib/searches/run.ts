@@ -7,7 +7,8 @@ import type { City, PlacesClient } from '@/lib/places/types'
 import type { CreateSearchInput } from './input'
 import { INVESTOR_EXCLUDED_NAMES, INVESTOR_EXCLUDED_TYPES } from './investor'
 
-type NewSearch = Omit<CreateSearchInput, 'kind' | 'keywords'> & Partial<Pick<CreateSearchInput, 'kind' | 'keywords'>>
+type NewSearch = Omit<CreateSearchInput, 'kind' | 'keywords' | 'district'> &
+  Partial<Pick<CreateSearchInput, 'kind' | 'keywords' | 'district'>>
 
 export function createSearch(db: Db, input: NewSearch): number {
   return db
@@ -18,6 +19,7 @@ export function createSearch(db: Db, input: NewSearch): number {
       keywords: input.keywords ?? null,
       country: input.country,
       city: input.city,
+      district: input.district ?? null,
       radiusM: input.radiusM,
       maxResults: input.maxResults,
     })
@@ -67,6 +69,7 @@ export async function runSearchJob(
         excludeNames: search.kind === 'investor' ? INVESTOR_EXCLUDED_NAMES : undefined,
         country: search.country,
         city,
+        district: search.district,
         radiusM: search.radiusM,
         max: search.maxResults,
         cursor: search.cursor,

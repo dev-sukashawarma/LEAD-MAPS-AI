@@ -9,7 +9,7 @@ describe('parseSearchInput', () => {
   it('accepts a country-wide search', () => {
     expect(parseSearchInput({ keyword: ' charcoal ', country: 'us', maxResults: 500 }, cities)).toEqual({
       ok: true,
-      value: { kind: 'business', keyword: 'charcoal', keywords: null, country: 'US', city: null, radiusM: null, maxResults: 500 },
+      value: { kind: 'business', keyword: 'charcoal', keywords: null, country: 'US', city: null, district: null, radiusM: null, maxResults: 500 },
     })
   })
 
@@ -20,7 +20,7 @@ describe('parseSearchInput', () => {
     )
     expect(res).toEqual({
       ok: true,
-      value: { kind: 'business', keyword: 'charcoal', keywords: null, country: 'US', city: 'Chicago', radiusM: 10_000, maxResults: 60 },
+      value: { kind: 'business', keyword: 'charcoal', keywords: null, country: 'US', city: 'Chicago', district: null, radiusM: 10_000, maxResults: 60 },
     })
   })
 
@@ -44,6 +44,7 @@ describe('parseSearchInput investor mode', () => {
         keywords: ['venture capital firm', 'family office'],
         country: 'US',
         city: null,
+        district: null,
         radiusM: null,
         maxResults: 100,
       },
@@ -74,6 +75,7 @@ describe('parseSearchInput custom investor types', () => {
         keywords: ['angel investor network', 'investor properti', 'modal ventura syariah'],
         country: 'ID',
         city: null,
+        district: null,
         radiusM: null,
         maxResults: 20,
       },

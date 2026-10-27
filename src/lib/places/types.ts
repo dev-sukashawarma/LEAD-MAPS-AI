@@ -45,6 +45,7 @@ export type NormalizedPlace = {
   address: string | null
   category: string | null
   city: string | null
+  district: string | null
   lat: number | null
   lng: number | null
   phoneRaw: string | null

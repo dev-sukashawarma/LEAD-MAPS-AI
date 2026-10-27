@@ -80,7 +80,10 @@ export function LeadsTable({ leads }: { leads: Lead[] }) {
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-3">{l.city ?? '-'}</td>
+                  <td className="px-3 py-3">
+                    {l.city ?? '-'}
+                    {l.district && <div className="text-xs text-slate-500">Kec. {l.district}</div>}
+                  </td>
                   <td className="px-3 py-3 whitespace-nowrap">
                     {l.rating != null ? (
                       <>

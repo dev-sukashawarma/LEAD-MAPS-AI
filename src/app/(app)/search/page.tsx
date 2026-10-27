@@ -99,6 +99,9 @@ export default function SearchPage() {
   const [customDraft, setCustomDraft] = useState('')
   const [country, setCountry] = useState('ID')
   const [city, setCity] = useState('')
+  // Kecamatan of the chosen city, for searching (and later promoting) one kecamatan at a time.
+  const [kecamatanList, setKecamatanList] = useState<string[]>([])
+  const [district, setDistrict] = useState('')
   const [radiusKm, setRadiusKm] = useState('')
   const [maxResults, setMaxResults] = useState(100)
   const [searchId, setSearchId] = useState<number | null>(null)
@@ -125,6 +128,20 @@ export default function SearchPage() {
         setCoverageKm(data.coverageKm)
       })
   }, [country])
+
+  useEffect(() => {
+    setDistrict('')
+    setKecamatanList([])
+    if (!city) return
+    let stale = false
+    fetch(`/api/kecamatan?country=${country}&city=${encodeURIComponent(city)}`)
+      .then((r) => r.json())
+      .then((data: { kecamatan: string[] }) => !stale && setKecamatanList(data.kecamatan))
+      .catch(() => {})
+    return () => {
+      stale = true
+    }
+  }, [country, city])
 
   useEffect(() => {
     if (searchId === null) return
@@ -175,6 +192,7 @@ export default function SearchPage() {
         ...target,
         country,
         city: city || null,
+        district: city && district ? district : null,
         radiusKm: radiusKm ? Number(radiusKm) : null,
         maxResults,
       }),
@@ -346,7 +364,7 @@ export default function SearchPage() {
           </fieldset>
         )}
 
-        <div className="grid gap-4 md:grid-cols-4">
+        <div className={`grid gap-4 ${kecamatanList.length ? 'md:grid-cols-3 xl:grid-cols-5' : 'md:grid-cols-4'}`}>
           <div className="space-y-1.5 text-sm">
             <span className="font-medium">Negara</span>
             <Select
@@ -369,6 +387,19 @@ export default function SearchPage() {
               options={[{ value: '', label: 'Semua kota' }, ...cities.map((c) => ({ value: c.name, label: c.name }))]}
             />
           </div>
+          {kecamatanList.length > 0 && (
+            <div className="space-y-1.5 text-sm">
+              <span className="font-medium">Kecamatan</span>
+              <Select
+                ariaLabel="Kecamatan"
+                value={district}
+                onChange={setDistrict}
+                searchable
+                options={[{ value: '', label: `Semua kecamatan (${kecamatanList.length})` }, ...kecamatanList.map((k) => ({ value: k, label: k }))]}
+              />
+              <p className="text-xs text-slate-500">Cari di satu kecamatan saja, misalnya untuk promosi per kecamatan.</p>
+            </div>
+          )}
           <div className="space-y-1.5 text-sm">
             <span className="font-medium">Radius</span>
             <Select
