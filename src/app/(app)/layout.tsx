@@ -1,9 +1,13 @@
-import { getCurrentUser } from '@/lib/auth/current-user'
+import { redirect } from 'next/navigation'
+import { getCurrentUser, workspaceOf } from '@/lib/auth/current-user'
 import { PauseBanner } from './pause-banner'
 import { Sidebar } from './sidebar'
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const username = (await getCurrentUser()) ?? 'Pengguna'
+  const user = await getCurrentUser()
+  // A login removed in Pengaturan still has a signed cookie: send it back to the login page.
+  if (user && !workspaceOf(user)) redirect('/login')
+  const username = user ?? 'Pengguna'
   return (
     <div className="min-h-screen">
       <Sidebar username={username} />

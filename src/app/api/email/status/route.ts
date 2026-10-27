@@ -6,8 +6,8 @@ import { getEmailQueueStatus } from '@/lib/email/repo'
 import { getSettings } from '@/lib/settings/repo'
 
 /** Mailbox, queue and last inbox check for the Email AI page. Never returns passwords. */
-export function GET() {
-  const db = getDb()
+export async function GET() {
+  const db = await getDb()
   const config = resolveEmailConfig(db)
   const s = getSettings(db)
   return NextResponse.json({

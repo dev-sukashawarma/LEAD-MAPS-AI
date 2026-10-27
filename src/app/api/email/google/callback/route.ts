@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const grant = await exchangeGoogleCode(app, code)
-    const result = await connectGoogleAccount(getDb(), grant, secret)
+    const result = await connectGoogleAccount((await getDb()), grant, secret)
     return result.ok ? back(req) : back(req, result.error)
   } catch (err) {
     return back(req, err instanceof Error ? err.message : String(err))

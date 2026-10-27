@@ -1,5 +1,8 @@
-// Applies database migrations once, before the web app and the worker start.
-import { getDb } from '@/lib/db/client'
+// Applies database migrations once, before the web app and the worker start: the main
+// workspace and every workspace of the extra logins.
+import { listWorkspaces, workspaceDb, workspaceDbPath } from '@/lib/workspaces'
 
-getDb()
-console.log('Database ready:', process.env.DATABASE_PATH ?? './data/leadmap.db')
+for (const slug of listWorkspaces()) {
+  workspaceDb(slug)
+  console.log(`Database ready (${slug}):`, workspaceDbPath(slug))
+}

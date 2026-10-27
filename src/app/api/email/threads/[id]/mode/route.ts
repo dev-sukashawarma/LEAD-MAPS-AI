@@ -9,6 +9,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params
   const parsed = modeSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) return NextResponse.json({ error: 'Mode tidak valid' }, { status: 400 })
-  setEmailThreadMode(getDb(), Number(id), parsed.data.mode)
+  setEmailThreadMode((await getDb()), Number(id), parsed.data.mode)
   return NextResponse.json({ ok: true })
 }

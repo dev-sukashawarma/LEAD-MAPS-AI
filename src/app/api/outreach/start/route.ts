@@ -17,7 +17,7 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Input tidak valid' }, { status: 400 })
   }
-  const db = getDb()
+  const db = await getDb()
   const waAccountId = parsed.data.waAccountId ?? null
   if (waAccountId !== null && getWaAccount(db, waAccountId)?.status !== 'connected') {
     return NextResponse.json({ error: 'Nomor WhatsApp yang dipilih belum terhubung' }, { status: 400 })

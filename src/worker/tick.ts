@@ -16,7 +16,7 @@ import type { EmailSender } from '@/lib/email/sender'
 import { pollEmailInbox, processEmailOutbox, processEmailReplies } from '@/lib/email/worker'
 import { getSettings } from '@/lib/settings/repo'
 import type { TelegramClient } from '@/lib/telegram/client'
-import { forwardEmailsToTelegram, forwardToTelegram, processTelegramUpdates } from '@/lib/telegram/monitor'
+import { forwardEmailsToTelegram, forwardToTelegram } from '@/lib/telegram/monitor'
 import type { WhatsAppClient } from '@/lib/whatsapp/client'
 
 export type WorkerContext = {
@@ -82,9 +82,9 @@ export async function tick(ctx: WorkerContext): Promise<void> {
   }
 
   // Telegram monitoring is best effort: a Telegram outage must not stop sending or replies.
+  // Messages to the bot are read once for all workspaces by the worker loop (one bot, one inbox).
   if (ctx.telegram) {
     try {
-      await processTelegramUpdates(ctx.db, ctx.telegram, ctx.appUrl)
       await forwardToTelegram(ctx.db, ctx.telegram, ctx.appUrl)
       await forwardEmailsToTelegram(ctx.db, ctx.telegram, ctx.appUrl)
     } catch (err) {

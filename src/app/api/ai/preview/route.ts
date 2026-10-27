@@ -14,7 +14,7 @@ const schema = z.object({
 export async function POST(req: Request) {
   const parsed = schema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) return NextResponse.json({ error: 'Pilih lead contoh dulu' }, { status: 400 })
-  const lead = getDb().select().from(leads).where(eq(leads.id, parsed.data.leadId)).get()
+  const lead = (await getDb()).select().from(leads).where(eq(leads.id, parsed.data.leadId)).get()
   if (!lead) return NextResponse.json({ error: 'Lead tidak ditemukan' }, { status: 404 })
 
   const ai = getAiResponder()

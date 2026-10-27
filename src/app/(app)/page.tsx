@@ -92,7 +92,7 @@ function ActivitySection({ title, href, empty, children }: { title: string; href
 
 export default async function DashboardPage() {
   const username = (await getCurrentUser()) ?? 'Pengguna'
-  const db = getDb()
+  const db = await getDb()
   const data = getDashboardData(db)
   const queue = getOutreachQueue(db)
   const waiting = data.totals.waiting

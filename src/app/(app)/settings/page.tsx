@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Select } from '@/components/select'
 import { TelegramCard } from './telegram-card'
+import { UsersCard } from './users-card'
 
 type Settings = {
   dailyCap: number
@@ -417,6 +418,29 @@ export default function SettingsPage() {
           <TelegramCard />
         </Section>
       </div>
+
+      <AdminUsersSection />
+    </div>
+  )
+}
+
+/** Logins for other businesses; the section only renders for the admin (the card hides itself otherwise). */
+function AdminUsersSection() {
+  const [admin, setAdmin] = useState<boolean | null>(null)
+  useEffect(() => {
+    fetch('/api/users')
+      .then((r) => setAdmin(r.ok))
+      .catch(() => setAdmin(false))
+  }, [])
+  if (!admin) return null
+  return (
+    <div className="border-t border-slate-200 pt-6">
+      <Section
+        title="Akun pengguna"
+        description="Login untuk usaha lain, misalnya Suka Shawarma. Setiap akun punya data sendiri: lead, nomor WhatsApp, chat, email, Telegram, dan pengaturan, terpisah dari akun admin."
+      >
+        <UsersCard />
+      </Section>
     </div>
   )
 }

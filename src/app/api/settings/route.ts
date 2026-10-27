@@ -5,8 +5,8 @@ import { releaseDeferredSends } from '@/lib/queue/release'
 import { getSettings, settingsConflict, settingsPatchSchema, updateSettings } from '@/lib/settings/repo'
 import { accountWithPhone } from '@/lib/wa-accounts/repo'
 
-export function GET() {
-  return NextResponse.json(getSettings(getDb()))
+export async function GET() {
+  return NextResponse.json(getSettings(await getDb()))
 }
 
 export async function PATCH(req: Request) {
@@ -15,7 +15,7 @@ export async function PATCH(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: 'Data pengaturan tidak valid' }, { status: 400 })
   }
-  const db = getDb()
+  const db = await getDb()
   if (parsed.data.ownerAlertPhone !== undefined) {
     const raw = parsed.data.ownerAlertPhone?.trim()
     if (!raw) {

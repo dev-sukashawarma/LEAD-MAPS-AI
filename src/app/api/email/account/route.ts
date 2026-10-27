@@ -25,13 +25,13 @@ export async function POST(req: Request) {
   }
   const secret = getAuthConfig()?.secret
   if (!secret) return NextResponse.json({ error: 'Login aplikasi belum dikonfigurasi' }, { status: 500 })
-  const result = await connectEmailAccount(getDb(), parsed.data, secret)
+  const result = await connectEmailAccount((await getDb()), parsed.data, secret)
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 })
   return NextResponse.json(result.account)
 }
 
 export async function DELETE() {
-  const db = getDb()
+  const db = await getDb()
   const account = getSettings(db).emailAccount
   const secret = getAuthConfig()?.secret
   if (account?.authType === 'google' && account.refreshTokenEnc && secret) {

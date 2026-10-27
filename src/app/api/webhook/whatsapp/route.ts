@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { getDb } from '@/lib/db/client'
+import { MAIN_WORKSPACE, workspaceDb } from '@/lib/workspaces'
 import { handleWaEvents } from '@/lib/inbound/handle-events'
 import { parseWebhook, verifyChallenge, verifySignature } from '@/lib/whatsapp/webhook'
 
@@ -33,7 +33,7 @@ export async function POST(req: Request) {
   }
 
   const events = parseWebhook(payload)
-  await handleWaEvents(getDb(), events)
+  await handleWaEvents(workspaceDb(MAIN_WORKSPACE), events)
 
   return NextResponse.json({ success: true })
 }

@@ -15,7 +15,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Pesan tidak valid' }, { status: 400 })
   }
-  const result = await sendManualReply(getDb(), getWhatsAppClient(), Number(id), parsed.data.body)
+  const result = await sendManualReply((await getDb()), getWhatsAppClient(), Number(id), parsed.data.body)
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: 400 })
   }

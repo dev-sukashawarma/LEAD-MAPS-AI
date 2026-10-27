@@ -3,9 +3,9 @@ import { getDb } from '@/lib/db/client'
 import { listEmailCandidates } from '@/lib/email/repo'
 
 /** Leads with an email address that have not been emailed yet, with their profile fields. */
-export function GET() {
+export async function GET() {
   return NextResponse.json(
-    listEmailCandidates(getDb()).map((l) => ({
+    listEmailCandidates(await getDb()).map((l) => ({
       id: l.id,
       name: l.name,
       kind: l.kind,

@@ -14,6 +14,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!parsed.success) {
     return NextResponse.json({ error: 'Mode tidak valid' }, { status: 400 })
   }
-  setConversationMode(getDb(), Number(id), parsed.data.mode)
+  setConversationMode((await getDb()), Number(id), parsed.data.mode)
   return NextResponse.json({ ok: true })
 }

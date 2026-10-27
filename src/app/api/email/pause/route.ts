@@ -9,7 +9,7 @@ const schema = z.object({ paused: z.boolean() })
 export async function POST(req: Request) {
   const parsed = schema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) return NextResponse.json({ error: 'Input tidak valid' }, { status: 400 })
-  const db = getDb()
+  const db = await getDb()
   updateSettings(db, { emailPaused: parsed.data.paused })
   return NextResponse.json(getEmailQueueStatus(db))
 }

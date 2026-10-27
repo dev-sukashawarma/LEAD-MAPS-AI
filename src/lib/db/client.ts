@@ -18,9 +18,22 @@ export function createDb(file: string): Db {
   return db
 }
 
-const globalForDb = globalThis as unknown as { __leadmapDb?: Db }
+/**
+ * The database of the logged-in user's workspace. Web requests use this; the worker and the
+ * WhatsApp webhook pick a workspace explicitly (see lib/workspaces).
+ */
+export async function getDb(): Promise<Db> {
+  // Imported lazily: next/headers only exists inside a Next.js request.
+  const { requestWorkspace } = await import('@/lib/auth/current-user')
+  const { workspaceDb } = await import('@/lib/workspaces')
+  const slug = await requestWorkspace()
+  if (!slug) throw new UnauthorizedError()
+  return workspaceDb(slug)
+}
 
-export function getDb(): Db {
-  globalForDb.__leadmapDb ??= createDb(process.env.DATABASE_PATH ?? './data/leadmap.db')
-  return globalForDb.__leadmapDb
+export class UnauthorizedError extends Error {
+  constructor() {
+    super('Belum login')
+    this.name = 'UnauthorizedError'
+  }
 }

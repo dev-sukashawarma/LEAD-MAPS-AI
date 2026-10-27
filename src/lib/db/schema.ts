@@ -283,6 +283,20 @@ export const jobs = sqliteTable('jobs', {
   createdAt: createdAt(),
 })
 
+/**
+ * Extra logins, each with its own workspace (a separate database). Kept in the main database;
+ * the admin from APP_USERNAME/APP_PASSWORD owns the main workspace.
+ */
+export const appUsers = sqliteTable('app_users', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  username: text('username').notNull().unique(),
+  /** scrypt$<salt>$<hash>, never the password itself. */
+  passwordHash: text('password_hash').notNull(),
+  /** Folder name of this user's workspace under storage/workspaces/. */
+  workspace: text('workspace').notNull().unique(),
+  createdAt: createdAt(),
+})
+
 /** Telegram chats that get notifications from the bot: the owner, team members or a group. */
 export const telegramRecipients = sqliteTable('telegram_recipients', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -300,6 +314,7 @@ export const settings = sqliteTable('settings', {
 
 export type Campaign = typeof campaigns.$inferSelect
 export type WaAccount = typeof waAccounts.$inferSelect
+export type AppUser = typeof appUsers.$inferSelect
 export type TelegramRecipient = typeof telegramRecipients.$inferSelect
 export type OutboxItem = typeof outbox.$inferSelect
 export type Conversation = typeof conversations.$inferSelect

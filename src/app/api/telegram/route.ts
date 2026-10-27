@@ -16,8 +16,8 @@ function status(db: Db) {
   }
 }
 
-export function GET() {
-  return NextResponse.json(status(getDb()))
+export async function GET() {
+  return NextResponse.json(status(await getDb()))
 }
 
 const actionSchema = z.discriminatedUnion('action', [
@@ -31,7 +31,7 @@ const actionSchema = z.discriminatedUnion('action', [
 export async function POST(req: Request) {
   const parsed = actionSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) return NextResponse.json({ error: 'Aksi tidak valid' }, { status: 400 })
-  const db = getDb()
+  const db = await getDb()
   const body = parsed.data
   if (body.action === 'link') updateSettings(db, { telegramLinkCode: String(randomInt(100_000, 1_000_000)) })
   if (body.action === 'cancel') updateSettings(db, { telegramLinkCode: null })

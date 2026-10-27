@@ -17,6 +17,8 @@ export class WhatsAppAccounts implements WhatsAppClient {
   constructor(
     private readonly db: Db,
     private readonly cloud?: WhatsAppClient,
+    /** First login folder of this workspace; other numbers get folders next to it. */
+    private readonly sessionBase?: string,
   ) {}
 
   /** Starts sockets for new numbers, applies connect/logout requests and drops removed numbers. */
@@ -24,7 +26,7 @@ export class WhatsAppAccounts implements WhatsAppClient {
     const rows = listWaAccounts(this.db)
     for (const row of rows) {
       if (this.linked.has(row.id)) continue
-      const account = new LinkedWhatsApp(this.db, sessionPath(row), row.id)
+      const account = new LinkedWhatsApp(this.db, sessionPath(row, this.sessionBase), row.id)
       this.linked.set(row.id, account)
       if (account.hasSession()) {
         await account.start().catch((err) => console.error(`Linked WhatsApp ${row.id} start failed:`, err))

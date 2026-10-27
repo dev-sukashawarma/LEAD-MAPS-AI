@@ -14,7 +14,7 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Input tidak valid' }, { status: 400 })
   }
-  const db = getDb()
+  const db = await getDb()
   // Remember the latest brief so both AI pages can prefill it next time.
   updateSettings(db, { aiInstructions: parsed.data.instructions })
   return NextResponse.json(startEmailOutreach(db, parsed.data.leadIds, parsed.data.instructions), { status: 201 })

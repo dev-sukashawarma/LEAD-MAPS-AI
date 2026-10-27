@@ -24,41 +24,50 @@ function chatName(chat: NonNullable<TelegramUpdate['message']>['chat']): string 
  * Reads messages sent to the bot: adds the chat that sends the code from Settings (as
  * "/start CODE", "/start@bot CODE" in a group, or the bare code) as a recipient, removes a
  * recipient on /stop, and turns everyone else away.
+ *
+ * One bot serves every workspace, so its messages are read once (the position is kept in
+ * the first, main workspace) and each one goes to the workspace whose invite code or
+ * recipient it concerns.
  */
-export async function processTelegramUpdates(db: Db, tg: TelegramClient, appUrl?: string): Promise<void> {
-  const settings = getSettings(db)
+export async function processTelegramUpdates(workspaces: Db | Db[], tg: TelegramClient, appUrl?: string): Promise<void> {
+  const dbs = Array.isArray(workspaces) ? workspaces : [workspaces]
+  const main = dbs[0]
+  const settings = getSettings(main)
   if (!settings.telegramBotUsername) {
     const me = await tg.getMe()
-    updateSettings(db, { telegramBotUsername: me.username })
+    for (const db of dbs) updateSettings(db, { telegramBotUsername: me.username })
   }
 
   const updates = await tg.getUpdates(settings.telegramUpdateOffset)
   for (const update of updates) {
-    updateSettings(db, { telegramUpdateOffset: update.update_id + 1 })
+    updateSettings(main, { telegramUpdateOffset: update.update_id + 1 })
     const msg = update.message
     if (!msg?.text) continue
     const text = msg.text.trim()
-    const { telegramLinkCode } = getSettings(db)
-    const recipients = listTelegramRecipients(db)
-    const isRecipient = recipients.some((r) => r.chatId === msg.chat.id)
     const code = text.replace(/^\/start(?:@\w+)?\s*/, '').trim()
     const command = text.replace(/@\w+$/, '')
+    const invited = dbs.find((db) => {
+      const { telegramLinkCode } = getSettings(db)
+      return telegramLinkCode && code === telegramLinkCode
+    })
+    const memberOf = dbs.filter((db) => listTelegramRecipients(db).some((r) => r.chatId === msg.chat.id))
 
-    if (telegramLinkCode && code === telegramLinkCode) {
-      addTelegramRecipient(db, msg.chat.id, chatName(msg.chat))
-      updateSettings(db, {
+    if (invited) {
+      const first = listTelegramRecipients(invited).length === 0
+      addTelegramRecipient(invited, msg.chat.id, chatName(msg.chat))
+      updateSettings(invited, {
         telegramLinkCode: null,
         // The first recipient starts from new activity, not the whole history.
-        ...(recipients.length === 0 ? { telegramCursor: lastMessageId(db), telegramEmailCursor: lastEmailMessageId(db) } : {}),
+        ...(first ? { telegramCursor: lastMessageId(invited), telegramEmailCursor: lastEmailMessageId(invited) } : {}),
       })
       await tg.sendMessage(
         msg.chat.id,
         '✅ <b>Terhubung ke LeadMap-AI.</b>\nNotifikasi chat AI dengan lead akan muncul di sini. Kirim /stop untuk berhenti.',
       )
-    } else if (isRecipient && command === '/stop') {
-      removeTelegramRecipient(db, { chatId: msg.chat.id })
+    } else if (memberOf.length > 0 && command === '/stop') {
+      for (const db of memberOf) removeTelegramRecipient(db, { chatId: msg.chat.id })
       await tg.sendMessage(msg.chat.id, 'Notifikasi dimatikan untuk chat ini. Hubungkan lagi lewat halaman Pengaturan LeadMap-AI.')
-    } else if (isRecipient) {
+    } else if (memberOf.length > 0) {
       if (!command.startsWith('/start')) {
         await tg.sendMessage(msg.chat.id, 'Bot ini hanya untuk memantau. Balas chat lead lewat menu WhatsApp AI atau Email AI di LeadMap-AI. Kirim /stop untuk berhenti.')
       }

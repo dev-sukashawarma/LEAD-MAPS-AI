@@ -1,4 +1,4 @@
-import { getDb } from '../src/lib/db/client'
+import { MAIN_WORKSPACE, workspaceDb } from '../src/lib/workspaces'
 import { leads } from '../src/lib/db/schema'
 import { normalizePhone } from '../src/lib/phone/normalize'
 
@@ -20,7 +20,7 @@ async function main() {
     process.exit(1)
   }
 
-  const db = getDb()
+  const db = workspaceDb(MAIN_WORKSPACE)
   const placeId = `test-${Date.now()}`
   const inserted = db
     .insert(leads)

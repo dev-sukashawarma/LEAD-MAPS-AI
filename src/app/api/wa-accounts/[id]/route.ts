@@ -14,7 +14,7 @@ export async function POST(req: Request, { params }: Params) {
   const id = Number((await params).id)
   const parsed = actionSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) return NextResponse.json({ error: 'Aksi tidak valid' }, { status: 400 })
-  const db = getDb()
+  const db = await getDb()
   if (!getWaAccount(db, id)) return NextResponse.json({ error: 'Nomor tidak ditemukan' }, { status: 404 })
   updateWaAccount(db, id, {
     command: parsed.data.action,
@@ -28,7 +28,7 @@ export async function PATCH(req: Request, { params }: Params) {
   const id = Number((await params).id)
   const parsed = labelSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) return NextResponse.json({ error: 'Nama nomor maksimal 40 karakter' }, { status: 400 })
-  const db = getDb()
+  const db = await getDb()
   if (!getWaAccount(db, id)) return NextResponse.json({ error: 'Nomor tidak ditemukan' }, { status: 404 })
   updateWaAccount(db, id, { label: parsed.data.label || null })
   return NextResponse.json(await accountView(getWaAccount(db, id)!))
@@ -37,7 +37,7 @@ export async function PATCH(req: Request, { params }: Params) {
 /** Removes a number; the worker logs it out. The last number stays so there is always one to scan. */
 export async function DELETE(_req: Request, { params }: Params) {
   const id = Number((await params).id)
-  const db = getDb()
+  const db = await getDb()
   if (listWaAccounts(db).length <= 1) {
     return NextResponse.json({ error: 'Nomor terakhir tidak bisa dihapus. Pakai Putuskan.' }, { status: 400 })
   }

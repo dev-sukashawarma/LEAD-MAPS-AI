@@ -83,7 +83,7 @@ export default async function LeadsPage({
   const { kind: requested, q: rawQuery, page: rawPage } = await searchParams
   const kind: LeadKindFilter = TABS.some((t) => t.kind === requested) ? (requested as LeadKindFilter) : 'all'
   const q = (rawQuery ?? '').trim().slice(0, 100)
-  const db = getDb()
+  const db = await getDb()
   const result = pageLeads(db, { kind, q, page: Number(rawPage) || 1, pageSize: PAGE_SIZE })
   const counts = countLeadsByKind(db)
   const pending = countPendingEnrichment(db)
