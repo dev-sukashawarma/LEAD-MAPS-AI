@@ -32,6 +32,7 @@ type QueueItem = {
 
 type Status = {
   recent: QueueItem[]
+  failedItems?: QueueItem[]
   pending: number
   sentLast24h: number
   failed: number
@@ -107,7 +108,13 @@ const clockFormat = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: 
 
 /** Where each recently started lead is: waiting, being written and sent, sent, or failed. */
 function QueueProgress({ status, channel }: { status: Status; channel: 'whatsapp' | 'email' }) {
-  if (status.recent.length === 0) return null
+  const [showFailed, setShowFailed] = useState(false)
+  if (status.recent.length === 0 && (!status.failedItems || status.failedItems.length === 0)) return null
+  const isNoWa = (err: string | null) =>
+    err?.toLowerCase().includes('tidak terdaftar') ||
+    err?.toLowerCase().includes('bukan') ||
+    err?.toLowerCase().includes('no phone') ||
+    err?.toLowerCase().includes('131026')
   const item = channel === 'email' ? 'Email' : 'Pesan'
   const nextAt = status.nextSendAt ? new Date(status.nextSendAt).getTime() : 0
   return (
@@ -119,15 +126,19 @@ function QueueProgress({ status, channel }: { status: Status; channel: 'whatsapp
       <ul className="space-y-1.5">
         {status.recent.map((q) => {
           const at = clockFormat.format(new Date(Math.max(new Date(q.sendAfter).getTime(), nextAt, Date.now())))
+          const notRegistered = isNoWa(q.lastError)
+          const failureText = notRegistered
+            ? 'Nomor tidak terdaftar di aplikasi WhatsApp'
+            : (q.lastError ?? 'tidak diketahui')
           const [tone, label] =
             q.status === 'sent'
               ? ['bg-emerald-500', `${item} terkirim ${q.sentAt ? clockFormat.format(new Date(q.sentAt)) : ''}`]
               : q.status === 'sending'
                 ? ['animate-pulse bg-amber-500', `AI sedang menulis dan mengirim ${item.toLowerCase()}...`]
                 : q.status === 'failed'
-                  ? ['bg-red-500', `Gagal: ${q.lastError ?? 'tidak diketahui'}`]
+                  ? ['bg-rose-500', `Gagal: ${failureText}`]
                   : q.lastError
-                    ? ['bg-amber-400', `Dicoba lagi ±${at} (${q.lastError})`]
+                    ? ['bg-amber-400', `Dicoba lagi ±${at} (${notRegistered ? 'Tidak terdaftar di WA' : q.lastError})`]
                     : ['bg-slate-300', `Menunggu giliran, dikirim ±${at}`]
           return (
             <li key={q.id} className="flex items-start gap-2 text-xs">
@@ -140,6 +151,34 @@ function QueueProgress({ status, channel }: { status: Status; channel: 'whatsapp
           )
         })}
       </ul>
+      {status.failedItems && status.failedItems.length > 0 && (
+        <div className="mt-2.5 rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-xs">
+          <div className="flex items-center justify-between font-semibold text-rose-800">
+            <span>
+              {status.failedItems.length} lead {channel === 'whatsapp' ? 'tidak ada di aplikasi WhatsApp' : 'gagal dikirim'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowFailed((prev) => !prev)}
+              className="font-medium text-rose-700 underline hover:text-rose-900"
+            >
+              {showFailed ? 'Tutup' : 'Lihat daftar'}
+            </button>
+          </div>
+          {showFailed && (
+            <ul className="mt-2 max-h-48 space-y-1.5 overflow-y-auto divide-y divide-rose-100 text-slate-700">
+              {status.failedItems.map((f) => (
+                <li key={f.id} className="flex items-center justify-between pt-1.5">
+                  <span className="font-medium text-slate-800">{f.leadName}</span>
+                  <span className="rounded bg-rose-100 px-2 py-0.5 text-[11px] font-medium text-rose-700">
+                    {channel === 'whatsapp' ? 'Bukan nomor WA' : 'Gagal'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -387,7 +426,14 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
             <p className="text-sm text-slate-500">
               <b className="text-slate-800">{status.pending}</b> menunggu · <b className="text-slate-800">{status.sentLast24h}</b>
               {status.unlimited ? ' terkirim 24 jam (tanpa batas harian)' : <>/{status.dailyCap} terkirim 24 jam</>}
-              {status.failed > 0 && <> · {status.failed} gagal</>}
+              {status.failed > 0 && (
+                <>
+                  {' · '}
+                  <span className="font-semibold text-rose-600">
+                    {status.failed} gagal ({channel === 'whatsapp' ? 'nomor bukan WA' : 'gagal kirim'})
+                  </span>
+                </>
+              )}
               {status.paused ? (
                 <span className="font-semibold text-red-600"> · Dijeda</span>
               ) : (

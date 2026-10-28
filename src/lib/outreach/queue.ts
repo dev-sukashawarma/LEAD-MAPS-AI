@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, inArray, min, type SQL } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gte, inArray, min, type SQL } from 'drizzle-orm'
 import type { Db } from '@/lib/db/client'
 import { leads, outbox } from '@/lib/db/schema'
 import { getSettings } from '@/lib/settings/repo'
@@ -31,6 +31,57 @@ export type QueueItem = {
 export const RECENT_QUEUE_ITEMS = 8
 
 function recentOutbox(db: Db): QueueItem[] {
+  const sending = db
+    .select({
+      id: outbox.id,
+      leadName: leads.name,
+      status: outbox.status,
+      sendAfter: outbox.sendAfter,
+      sentAt: outbox.sentAt,
+      lastError: outbox.lastError,
+    })
+    .from(outbox)
+    .innerJoin(leads, eq(outbox.leadId, leads.id))
+    .where(eq(outbox.status, 'sending'))
+    .all()
+
+  const finished = db
+    .select({
+      id: outbox.id,
+      leadName: leads.name,
+      status: outbox.status,
+      sendAfter: outbox.sendAfter,
+      sentAt: outbox.sentAt,
+      lastError: outbox.lastError,
+    })
+    .from(outbox)
+    .innerJoin(leads, eq(outbox.leadId, leads.id))
+    .where(inArray(outbox.status, ['sent', 'failed']))
+    .orderBy(desc(outbox.id))
+    .limit(6)
+    .all()
+
+  const remaining = Math.max(2, RECENT_QUEUE_ITEMS + 4 - sending.length - finished.length)
+  const nextPending = db
+    .select({
+      id: outbox.id,
+      leadName: leads.name,
+      status: outbox.status,
+      sendAfter: outbox.sendAfter,
+      sentAt: outbox.sentAt,
+      lastError: outbox.lastError,
+    })
+    .from(outbox)
+    .innerJoin(leads, eq(outbox.leadId, leads.id))
+    .where(eq(outbox.status, 'pending'))
+    .orderBy(asc(outbox.sendAfter), asc(outbox.id))
+    .limit(remaining)
+    .all()
+
+  return [...sending, ...finished, ...nextPending]
+}
+
+function failedOutbox(db: Db): QueueItem[] {
   return db
     .select({
       id: outbox.id,
@@ -42,13 +93,15 @@ function recentOutbox(db: Db): QueueItem[] {
     })
     .from(outbox)
     .innerJoin(leads, eq(outbox.leadId, leads.id))
+    .where(eq(outbox.status, 'failed'))
     .orderBy(desc(outbox.id))
-    .limit(RECENT_QUEUE_ITEMS)
+    .limit(30)
     .all()
 }
 
 export type OutreachStatus = OutreachQueue & {
   recent: QueueItem[]
+  failedItems: QueueItem[]
   dailyCap: number
   paused: boolean
   pauseReason: string | null
@@ -115,6 +168,7 @@ export function getOutreachStatus(db: Db, now: Date = new Date()): OutreachStatu
   return {
     ...queue,
     recent: recentOutbox(db),
+    failedItems: failedOutbox(db),
     dailyCap: s.dailyCap * Math.max(1, accounts.length),
     paused: s.globalPause,
     pauseReason: s.pauseReason,

@@ -62,7 +62,11 @@ export function ChannelHeader({ channel, onOpen }: { channel: 'whatsapp' | 'emai
             <>
               <b className="text-slate-800">{summary.pending}</b> menunggu dikirim · <b className="text-slate-800">{summary.sentLast24h}</b>{' '}
               {copy.item} pembuka terkirim 24 jam
-              {summary.failed > 0 && <span className="text-red-600"> · {summary.failed} gagal</span>}
+              {summary.failed > 0 && (
+                <span className="text-red-600 font-medium">
+                  {' '}· {summary.failed} gagal ({channel === 'whatsapp' ? 'nomor bukan WA' : 'gagal kirim'})
+                </span>
+              )}
             </>
           ) : (
             'Memuat...'
