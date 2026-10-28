@@ -26,10 +26,17 @@ export async function processOutbox(
   const connected = connectedAccounts(db)
   const fallback = connected[0]?.id ?? null
   const since = new Date(now.getTime() - DAY_MS)
+  // Readiness is asked once per number per call, however long the queue is.
+  const readiness = new Map<number | null, boolean>()
   const senderReady = (sender: number | null): boolean => {
+    if (!readiness.has(sender)) readiness.set(sender, computeReady(sender))
+    return readiness.get(sender)!
+  }
+  const computeReady = (sender: number | null): boolean => {
     const nextAllowedAt =
       sender === null ? currentSettings.nextAllowedAt : (connected.find((a) => a.id === sender)?.nextAllowedAt?.getTime() ?? null)
     if (nextAllowedAt !== null && now.getTime() < nextAllowedAt) return false
+    if (currentSettings.unlimitedDaily) return true
     const fromSender =
       sender === null ? undefined : sender === fallback ? or(eq(outbox.waAccountId, sender), isNull(outbox.waAccountId)) : eq(outbox.waAccountId, sender)
     const sentLast24h =

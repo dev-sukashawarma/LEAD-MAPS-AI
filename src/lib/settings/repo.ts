@@ -13,6 +13,8 @@ export type Settings = {
   endHour: number
   /** Send first messages at any hour, ignoring startHour/endHour. */
   sendAnytime: boolean
+  /** WhatsApp openers have no daily cap; only the delay between messages paces them. */
+  unlimitedDaily: boolean
   /** AI answers lead replies on its own; off means every reply waits for a person. */
   aiAutoReply: boolean
   /** Master switch: the AI sends nothing at all (openers, emails, replies) until switched back on. */
@@ -85,6 +87,7 @@ export const DEFAULT_SETTINGS: Settings = {
   startHour: 9,
   endHour: 17,
   sendAnytime: false,
+  unlimitedDaily: false,
   aiAutoReply: true,
   aiStopped: false,
   aiHandoffOnInterest: true,
@@ -125,6 +128,7 @@ export const settingsPatchSchema = z
     startHour: z.number().int().min(0).max(23),
     endHour: z.number().int().min(1).max(24),
     sendAnytime: z.boolean(),
+    unlimitedDaily: z.boolean(),
     aiAutoReply: z.boolean(),
     aiStopped: z.boolean(),
     aiHandoffOnInterest: z.boolean(),

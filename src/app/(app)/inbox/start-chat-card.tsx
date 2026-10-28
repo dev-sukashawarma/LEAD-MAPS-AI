@@ -41,6 +41,8 @@ type Status = {
   nextSendAt: string | null
   startHour: number
   sendAnytime?: boolean
+  unlimited?: boolean
+  estimatedDoneAt?: string | null
   endHour: number
 }
 
@@ -176,7 +178,8 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
   const [testLead, setTestLead] = useState<Candidate | null>(null)
   // WhatsApp: connected numbers, and the one chosen to send from when there are several.
   const [numbers, setNumbers] = useState<{ id: number; name: string }[]>([])
-  const [fromId, setFromId] = useState<number | null>(null)
+  // A number's id, or 'all' for every connected number in turn (the default with several numbers).
+  const [fromId, setFromId] = useState<number | 'all' | null>(null)
 
   const loadCandidates = useCallback(async (): Promise<Candidate[]> => {
     const res = await fetch(cfg.candidates)
@@ -198,7 +201,13 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
         const connected = ((await wa.json()) as { id: number; name: string; status: string }[]).filter((a) => a.status === 'connected')
         setReady(connected.length > 0)
         setNumbers(connected.map(({ id, name }) => ({ id, name })))
-        setFromId((current) => (current !== null && connected.some((a) => a.id === current) ? current : (connected[0]?.id ?? null)))
+        setFromId((current) =>
+          current === 'all' || (current !== null && connected.some((a) => a.id === current))
+            ? current
+            : connected.length > 1
+              ? 'all'
+              : (connected[0]?.id ?? null),
+        )
       }
     }
   }, [cfg, channel])
@@ -376,17 +385,20 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
           <h2 className="font-semibold">{cfg.title}</h2>
           {status && (
             <p className="text-sm text-slate-500">
-              <b className="text-slate-800">{status.pending}</b> menunggu · <b className="text-slate-800">{status.sentLast24h}</b>/
-              {status.dailyCap} terkirim 24 jam
+              <b className="text-slate-800">{status.pending}</b> menunggu · <b className="text-slate-800">{status.sentLast24h}</b>
+              {status.unlimited ? ' terkirim 24 jam (tanpa batas harian)' : <>/{status.dailyCap} terkirim 24 jam</>}
               {status.failed > 0 && <> · {status.failed} gagal</>}
               {status.paused ? (
                 <span className="font-semibold text-red-600"> · Dijeda</span>
               ) : (
                 status.nextSendAt && <> · berikutnya ±{timeFormat.format(new Date(status.nextSendAt))}</>
               )}
+              {!status.paused && status.estimatedDoneAt && (
+                <> · semua selesai ±<b className="text-slate-800">{timeFormat.format(new Date(status.estimatedDoneAt))}</b></>
+              )}
               <span className="block text-xs">
                 {status.sendAnytime ? (
-                  <>Dikirim kapan saja (24 jam), jeda acak antar {channel === 'email' ? 'email' : 'pesan'}.</>
+                  <>Dikirim kapan saja (24 jam), jeda antar {channel === 'email' ? 'email' : 'pesan'} sesuai Pengaturan.</>
                 ) : (
                   <>
                 Dikirim pukul {String(status.startHour).padStart(2, '0')}.00–{String(status.endHour).padStart(2, '0')}.00 waktu lokal
@@ -622,12 +634,15 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
           {channel === 'whatsapp' && numbers.length > 1 && (
             <label className="flex items-center gap-2 text-sm">
               <span className="font-semibold">Kirim dari</span>
-              <span className="w-48">
+              <span className="w-64">
                 <Select
                   ariaLabel="Nomor WhatsApp pengirim"
                   value={String(fromId ?? '')}
-                  onChange={(value) => setFromId(Number(value))}
-                  options={numbers.map((n) => ({ value: String(n.id), label: n.name }))}
+                  onChange={(value) => setFromId(value === 'all' ? 'all' : Number(value))}
+                  options={[
+                    { value: 'all', label: `Semua nomor (${numbers.length}, bergantian)` },
+                    ...numbers.map((n) => ({ value: String(n.id), label: n.name })),
+                  ]}
                 />
               </span>
             </label>

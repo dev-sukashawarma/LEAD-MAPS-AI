@@ -1,5 +1,5 @@
 import { createCampaign } from '@/lib/campaigns/repo'
-import { desc, eq } from 'drizzle-orm'
+import { asc, desc, eq } from 'drizzle-orm'
 import type { Db } from '@/lib/db/client'
 import { campaigns, outbox } from '@/lib/db/schema'
 
@@ -10,14 +10,15 @@ const dateLabel = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'sho
 
 /**
  * Queues the chosen leads for an AI-written first message; ineligible leads are skipped.
- * `waAccountId` picks the number that sends them (and keeps their chats); empty means the first connected one.
+ * `waAccountId` picks the number that sends them (and keeps their chats): one number, several
+ * numbers taking turns (so the batch finishes sooner), or empty for the first connected one.
  */
 export function startAiOutreach(
   db: Db,
   leadIds: number[],
   instructions: string | null = null,
   now: Date = new Date(),
-  waAccountId: number | null = null,
+  waAccountId: number | number[] | null = null,
 ) {
   const result = createCampaign(
     db,
@@ -31,7 +32,13 @@ export function startAiOutreach(
     },
     now,
   )
-  if (waAccountId !== null) db.update(outbox).set({ waAccountId }).where(eq(outbox.campaignId, result.campaignId)).run()
+  const senders = waAccountId === null ? [] : Array.isArray(waAccountId) ? waAccountId : [waAccountId]
+  if (senders.length > 0) {
+    const rows = db.select({ id: outbox.id }).from(outbox).where(eq(outbox.campaignId, result.campaignId)).orderBy(asc(outbox.id)).all()
+    rows.forEach((row, i) => {
+      db.update(outbox).set({ waAccountId: senders[i % senders.length] }).where(eq(outbox.id, row.id)).run()
+    })
+  }
   return result
 }
 

@@ -47,7 +47,7 @@ async function main() {
       runners.set(slug, {
         slug,
         db,
-        ctx: { db, ...shared, wa: cloud },
+        ctx: { db, ...shared, wa: cloud, background: new Map() },
         whatsapp: new WhatsAppAccounts(db, cloud, sessionBase),
         emailKey: '',
       })

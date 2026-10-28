@@ -4,6 +4,8 @@ import { leads, outbox } from '@/lib/db/schema'
 import { getSettings } from '@/lib/settings/repo'
 import { connectedAccounts } from '@/lib/wa-accounts/repo'
 
+const DAY_MS = 24 * 60 * 60_000
+
 export type OutreachQueue = { pending: number; sentLast24h: number; failed: number }
 
 export function getOutreachQueue(db: Db, now: Date = new Date()): OutreachQueue {
@@ -55,6 +57,41 @@ export type OutreachStatus = OutreachQueue & {
   startHour: number
   sendAnytime: boolean
   endHour: number
+  /** No daily cap: only the delay between messages paces them. */
+  unlimited: boolean
+  /** When the last queued opener should go out, if sending runs around the clock; else null. */
+  estimatedDoneAt: Date | null
+}
+
+/**
+ * When the queue should be empty: each number sends its share one delay apart, starting
+ * when it is next free. A daily cap adds a day for every full day's worth of messages.
+ */
+function estimateDone(db: Db, now: Date): Date | null {
+  const s = getSettings(db)
+  if (!s.sendAnytime) return null
+  const accounts = connectedAccounts(db)
+  const fallback = accounts[0]?.id ?? null
+  const pending = db
+    .select({ waAccountId: outbox.waAccountId, n: count() })
+    .from(outbox)
+    .where(eq(outbox.status, 'pending'))
+    .groupBy(outbox.waAccountId)
+    .all()
+  if (pending.length === 0) return null
+  const perSender = new Map<number | null, number>()
+  for (const row of pending) {
+    const sender = row.waAccountId ?? fallback
+    perSender.set(sender, (perSender.get(sender) ?? 0) + row.n)
+  }
+  const delayMs = ((s.minDelaySec + s.maxDelaySec) / 2) * 1000
+  let done = now.getTime()
+  for (const [sender, n] of perSender) {
+    const freeAt = sender === null ? (s.nextAllowedAt ?? 0) : (accounts.find((a) => a.id === sender)?.nextAllowedAt?.getTime() ?? 0)
+    const extraDays = s.unlimitedDaily ? 0 : Math.floor((n - 1) / Math.max(1, s.dailyCap))
+    done = Math.max(done, Math.max(now.getTime(), freeAt) + (n - 1) * delayMs + extraDays * DAY_MS)
+  }
+  return new Date(done)
 }
 
 export function getOutreachStatus(db: Db, now: Date = new Date()): OutreachStatus {
@@ -85,5 +122,7 @@ export function getOutreachStatus(db: Db, now: Date = new Date()): OutreachStatu
     startHour: s.startHour,
     sendAnytime: s.sendAnytime,
     endHour: s.endHour,
+    unlimited: s.unlimitedDaily,
+    estimatedDoneAt: queue.pending > 0 ? estimateDone(db, now) : null,
   }
 }

@@ -12,6 +12,7 @@ type Settings = {
   startHour: number
   endHour: number
   sendAnytime: boolean
+  unlimitedDaily: boolean
   aiAutoReply: boolean
   aiHandoffOnInterest: boolean
   maxAiReplies: number
@@ -33,6 +34,7 @@ const DEFAULTS: Form = {
   startHour: 9,
   endHour: 17,
   sendAnytime: false,
+  unlimitedDaily: false,
   aiAutoReply: true,
   aiHandoffOnInterest: true,
   maxAiReplies: 10,
@@ -92,6 +94,7 @@ export default function SettingsPage() {
           startHour: data.startHour ?? DEFAULTS.startHour,
           endHour: data.endHour ?? DEFAULTS.endHour,
           sendAnytime: data.sendAnytime ?? DEFAULTS.sendAnytime,
+          unlimitedDaily: data.unlimitedDaily ?? DEFAULTS.unlimitedDaily,
           aiAutoReply: data.aiAutoReply ?? DEFAULTS.aiAutoReply,
           aiHandoffOnInterest: data.aiHandoffOnInterest ?? DEFAULTS.aiHandoffOnInterest,
           maxAiReplies: data.maxAiReplies ?? DEFAULTS.maxAiReplies,
@@ -165,7 +168,10 @@ export default function SettingsPage() {
           description="Berlaku untuk pesan pertama ke lead baru. Mengirim terlalu banyak atau terlalu cepat bisa membuat nomor WhatsApp diblokir."
         >
           <div className="grid gap-5 md:grid-cols-2">
-            <Field label="Batas harian" hint="Pesan pembuka per 24 jam. Nomor biasa aman di 20–30; naikkan pelan-pelan.">
+            <Field
+              label="Batas harian per nomor"
+              hint={form.unlimitedDaily ? 'Tanpa batas: hanya jeda antar pesan yang mengatur kecepatan.' : 'Pesan pembuka per 24 jam per nomor. Nomor biasa aman di 20–30; naikkan pelan-pelan.'}
+            >
               <input
                 type="number"
                 min={1}
@@ -173,11 +179,16 @@ export default function SettingsPage() {
                 className={inputClass}
                 value={form.dailyCap}
                 onChange={(e) => set('dailyCap', Number(e.target.value))}
+                disabled={form.unlimitedDaily}
                 required
               />
+              <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+                <input type="checkbox" className="accent-amber-500" checked={form.unlimitedDaily} onChange={(e) => set('unlimitedDaily', e.target.checked)} />
+                Tanpa batas harian
+              </label>
             </Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Jeda min (detik)" hint="Jeda acak antar pesan.">
+              <Field label="Jeda min (detik)" hint="Isi sama dengan maks (mis. 60 dan 60) untuk jeda tetap.">
                 <input
                   type="number"
                   min={5}

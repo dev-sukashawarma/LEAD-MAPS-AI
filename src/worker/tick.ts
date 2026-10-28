@@ -34,6 +34,21 @@ export type WorkerContext = {
   /** Public address of the web app, for links in Telegram alerts. */
   appUrl?: string
   now?: () => Date
+  /**
+   * Slow jobs (Google searches, reading websites, investor checks) run here in the background,
+   * one of each kind at a time, so they never hold up sending and replies. Without it (tests)
+   * they run inline.
+   */
+  background?: Map<string, Promise<void>>
+}
+
+/** Runs a slow job without waiting for it, unless one of the same kind is still running. */
+async function slow(ctx: WorkerContext, kind: string, job: () => Promise<unknown>): Promise<void> {
+  const run = () => job().then(() => undefined, (err) => console.error(`${kind} failed:`, err))
+  if (!ctx.background) return run()
+  if (ctx.background.has(kind)) return
+  const running = run().finally(() => ctx.background!.delete(kind))
+  ctx.background.set(kind, running)
 }
 
 const EMAIL_POLL_MS = 60_000
@@ -92,22 +107,21 @@ export async function tick(ctx: WorkerContext): Promise<void> {
     }
   }
 
+  // Slow work below runs in the background so openers keep their exact pace.
   // Check that places from investor searches are real investors
-  if (ctx.ai) {
-    await processInvestorChecks(ctx.db, ctx.ai, ctx.enrich)
-  }
+  const ai = ctx.ai
+  if (ai) await slow(ctx, 'Investor check', () => processInvestorChecks(ctx.db, ai, ctx.enrich))
 
   // 3. Look up emails/LinkedIn for a few saved leads
-  if (ctx.enrich) {
-    await processEnrichment(ctx.db, ctx.enrich)
-  }
+  const enrich = ctx.enrich
+  if (enrich) await slow(ctx, 'Enrichment', () => processEnrichment(ctx.db, enrich))
 
   // 4. Fill in ratings for leads saved before searches returned them
-  await processLeadDetails(ctx.db, ctx.places)
+  await slow(ctx, 'Lead details', () => processLeadDetails(ctx.db, ctx.places))
 
   // 5. Process search jobs
-  const searchId = claimNextSearch(ctx.db)
-  if (searchId !== null) {
-    await runSearchJob(ctx.db, searchId, ctx)
+  if (!ctx.background?.has('Search')) {
+    const searchId = claimNextSearch(ctx.db)
+    if (searchId !== null) await slow(ctx, 'Search', () => runSearchJob(ctx.db, searchId, ctx))
   }
 }
