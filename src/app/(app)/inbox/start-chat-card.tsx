@@ -94,6 +94,8 @@ type AttachedImage = {
   file?: File
   preview: string
   url?: string
+  status?: 'uploading' | 'ready' | 'error'
+  error?: string
   name: string
   size: number
 }
@@ -102,6 +104,66 @@ function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+async function compressImage(file: File, maxDim = 1600, quality = 0.85): Promise<File> {
+  if (file.size <= 250 * 1024 || typeof window === 'undefined') return file
+  return new Promise((resolve) => {
+    const img = new Image()
+    const url = URL.createObjectURL(file)
+    img.onload = () => {
+      URL.revokeObjectURL(url)
+      let { width, height } = img
+      if (width > maxDim || height > maxDim) {
+        if (width > height) {
+          height = Math.round((height * maxDim) / width)
+          width = maxDim
+        } else {
+          width = Math.round((width * maxDim) / height)
+          height = maxDim
+        }
+      }
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return resolve(file)
+      ctx.drawImage(img, 0, 0, width, height)
+      canvas.toBlob(
+        (blob) => {
+          if (!blob || blob.size >= file.size) return resolve(file)
+          const newName = file.name.replace(/\.[^.]+$/, '.jpg')
+          resolve(new File([blob], newName, { type: 'image/jpeg' }))
+        },
+        'image/jpeg',
+        quality,
+      )
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      resolve(file)
+    }
+    img.src = url
+  })
+}
+
+async function uploadSingleImage(file: File): Promise<string> {
+  const compressed = await compressImage(file).catch(() => file)
+  const formData = new FormData()
+  formData.append('file', compressed)
+  const res = await fetch('/api/upload', {
+    method: 'POST',
+    body: formData,
+  })
+  if (!res.ok) {
+    const data = await readJson<{ error?: string }>(res)
+    throw new Error(data.error ?? `Upload "${file.name}" gagal (kode ${res.status})`)
+  }
+  const data = await readJson<{ files?: Array<{ url: string }> }>(res)
+  if (!data.files?.[0]?.url) {
+    throw new Error(data.error ?? `Upload "${file.name}" gagal`)
+  }
+  return data.files[0].url
 }
 
 async function readJson<T>(res: Response): Promise<T & { error?: string }> {
@@ -251,7 +313,7 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
   const [isDragging, setIsDragging] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  function handleFiles(selectedFiles: FileList | File[]) {
+  async function handleFiles(selectedFiles: FileList | File[]) {
     const list = Array.from(selectedFiles).filter((f) => f.type.startsWith('image/'))
     if (list.length === 0) return
     const newItems: AttachedImage[] = list.map((file) => ({
@@ -260,9 +322,49 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
       preview: URL.createObjectURL(file),
       name: file.name,
       size: file.size,
+      status: 'uploading' as const,
     }))
     setImages((prev) => [...prev, ...newItems])
     if (fileInputRef.current) fileInputRef.current.value = ''
+
+    // Upload each image individually in background with compression
+    for (const item of newItems) {
+      if (!item.file) continue
+      try {
+        const url = await uploadSingleImage(item.file)
+        setImages((prev) =>
+          prev.map((img) => (img.id === item.id ? { ...img, url, status: 'ready' } : img)),
+        )
+      } catch (err) {
+        const isFailedFetch = err instanceof Error && err.message.toLowerCase().includes('failed to fetch')
+        const errorMsg = isFailedFetch
+          ? 'Gagal terhubung ke server (melebihi batas ukuran proxy/Nginx)'
+          : err instanceof Error
+            ? err.message
+            : 'Gagal mengupload'
+        setImages((prev) =>
+          prev.map((img) => (img.id === item.id ? { ...img, status: 'error', error: errorMsg } : img)),
+        )
+      }
+    }
+  }
+
+  async function retryUpload(id: string) {
+    const item = images.find((x) => x.id === id)
+    if (!item || !item.file) return
+    setImages((prev) => prev.map((img) => (img.id === id ? { ...img, status: 'uploading', error: undefined } : img)))
+    try {
+      const url = await uploadSingleImage(item.file)
+      setImages((prev) => prev.map((img) => (img.id === id ? { ...img, url, status: 'ready' } : img)))
+    } catch (err) {
+      const isFailedFetch = err instanceof Error && err.message.toLowerCase().includes('failed to fetch')
+      const errorMsg = isFailedFetch
+        ? 'Gagal terhubung ke server (melebihi batas ukuran proxy/Nginx)'
+        : err instanceof Error
+          ? err.message
+          : 'Gagal mengupload'
+      setImages((prev) => prev.map((img) => (img.id === id ? { ...img, status: 'error', error: errorMsg } : img)))
+    }
   }
 
   function removeImage(id: string) {
@@ -275,25 +377,27 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
     })
   }
 
-  async function uploadImages(): Promise<string[]> {
-    const pending = images.filter((img) => !img.url && img.file)
-    const readyUrls = images.filter((img) => img.url).map((img) => img.url!)
-    if (pending.length === 0) return readyUrls
-
-    const formData = new FormData()
-    pending.forEach((img) => {
-      if (img.file) formData.append('files', img.file)
-    })
-
-    const res = await fetch('/api/upload', {
-      method: 'POST',
-      body: formData,
-    })
-    const data = await readJson<{ files?: Array<{ url: string; filename: string }> }>(res)
-    if (!res.ok || !data.files) {
-      throw new Error(data.error ?? 'Gagal mengupload foto produk/promosi')
+  async function ensureImagesUploaded(): Promise<string[]> {
+    if (images.length === 0) return []
+    if (images.some((img) => img.status === 'uploading')) {
+      throw new Error('Foto masih dalam proses diunggah, mohon tunggu sebentar.')
     }
-    return [...readyUrls, ...data.files.map((f) => f.url)]
+    const failed = images.find((img) => img.status === 'error')
+    if (failed) {
+      throw new Error(`Foto "${failed.name}" gagal diunggah: ${failed.error ?? 'Error'}`)
+    }
+    const urls: string[] = []
+    for (const img of images) {
+      if (img.url) {
+        urls.push(img.url)
+      } else if (img.file) {
+        const url = await uploadSingleImage(img.file)
+        img.url = url
+        img.status = 'ready'
+        urls.push(url)
+      }
+    }
+    return urls
   }
 
   const loadCandidates = useCallback(async (): Promise<Candidate[]> => {
@@ -414,7 +518,7 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
     try {
       let imageUrls: string[] = []
       if (channel === 'whatsapp' && images.length > 0) {
-        imageUrls = await uploadImages()
+        imageUrls = await ensureImagesUploaded()
       }
 
       const res = await fetch(cfg.start, {
@@ -439,7 +543,8 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
       await Promise.all([loadCandidates(), loadStatus()])
       return true
     } catch (err) {
-      setMessage({ ok: false, text: err instanceof Error ? err.message : 'Koneksi terputus, coba lagi.' })
+      const errMsg = err instanceof Error ? err.message : 'Koneksi terputus, coba lagi.'
+      setMessage({ ok: false, text: errMsg })
       return false
     } finally {
       setBusy(null)
@@ -496,13 +601,20 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
     setBusy(null)
   }
 
+  const hasUploading = images.some((img) => img.status === 'uploading')
+  const hasUploadError = images.some((img) => img.status === 'error')
+
   const startBlocker = !ready
     ? cfg.notReady
     : !briefReady
       ? 'Tulis arahan untuk AI dulu.'
       : selected.length === 0
         ? 'Pilih minimal satu lead.'
-        : null
+        : hasUploading
+          ? 'Mohon tunggu foto selesai diunggah...'
+          : hasUploadError
+            ? 'Ada foto yang gagal diunggah. Hapus atau coba lagi.'
+            : null
 
   return (
     <section className="space-y-5 rounded-2xl bg-paper p-5 shadow-sm">
@@ -846,6 +958,39 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
                           className="h-full w-full object-cover transition group-hover:scale-105"
                         />
                       </div>
+
+                      {/* Status indicator */}
+                      {img.status === 'uploading' && (
+                        <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 p-2 text-center text-white">
+                          <svg className="h-5 w-5 animate-spin text-amber-400" viewBox="0 0 24 24" fill="none">
+                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+                          </svg>
+                          <span className="mt-1 text-[10px] font-medium">Mengunggah...</span>
+                        </div>
+                      )}
+
+                      {img.status === 'ready' && (
+                        <span className="absolute top-1.5 left-1.5 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[9px] font-semibold text-white shadow-xs">
+                          ✓ Siap
+                        </span>
+                      )}
+
+                      {img.status === 'error' && (
+                        <div className="absolute inset-x-0 bottom-8 flex flex-col items-center bg-rose-600/90 p-1 text-center text-[10px] text-white">
+                          <span className="truncate px-1" title={img.error}>
+                            Gagal upload
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => retryUpload(img.id)}
+                            className="mt-0.5 underline font-bold hover:text-rose-100"
+                          >
+                            Coba lagi
+                          </button>
+                        </div>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => removeImage(img.id)}

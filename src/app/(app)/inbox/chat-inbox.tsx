@@ -101,6 +101,47 @@ function waitingReason(d: ConversationDetail, channel: Channel): string {
   return COPY[channel].automatic
 }
 
+async function compressImage(file: File, maxDim = 1600, quality = 0.85): Promise<File> {
+  if (file.size <= 250 * 1024 || typeof window === 'undefined') return file
+  return new Promise((resolve) => {
+    const img = new Image()
+    const url = URL.createObjectURL(file)
+    img.onload = () => {
+      URL.revokeObjectURL(url)
+      let { width, height } = img
+      if (width > maxDim || height > maxDim) {
+        if (width > height) {
+          height = Math.round((height * maxDim) / width)
+          width = maxDim
+        } else {
+          width = Math.round((width * maxDim) / height)
+          height = maxDim
+        }
+      }
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return resolve(file)
+      ctx.drawImage(img, 0, 0, width, height)
+      canvas.toBlob(
+        (blob) => {
+          if (!blob || blob.size >= file.size) return resolve(file)
+          const newName = file.name.replace(/\.[^.]+$/, '.jpg')
+          resolve(new File([blob], newName, { type: 'image/jpeg' }))
+        },
+        'image/jpeg',
+        quality,
+      )
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      resolve(file)
+    }
+    img.src = url
+  })
+}
+
 /** Conversation list and thread, shared by WhatsApp AI and Email AI. */
 export function ChatInbox({ channel }: { channel: Channel }) {
   const copy = COPY[channel]
@@ -195,10 +236,11 @@ export function ChatInbox({ channel }: { channel: Channel }) {
     try {
       let mediaUrl: string | undefined = undefined
       if (replyImage) {
+        const compressed = await compressImage(replyImage.file).catch(() => replyImage.file)
         const formData = new FormData()
-        formData.append('file', replyImage.file)
+        formData.append('file', compressed)
         const uploadRes = await fetch('/api/upload', { method: 'POST', body: formData })
-        const uploadData = await uploadRes.json()
+        const uploadData = await uploadRes.json().catch(() => ({}))
         if (uploadRes.ok && uploadData.files?.[0]?.url) {
           mediaUrl = uploadData.files[0].url
         } else {
