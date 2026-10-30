@@ -33,11 +33,13 @@ export async function PATCH(req: Request) {
   const conflict = settingsConflict({ ...before, ...parsed.data })
   if (conflict) return NextResponse.json({ error: conflict }, { status: 400 })
   const updated = updateSettings(db, parsed.data)
-  // New sending hours apply to what is already queued, not only to new batches.
+  // New sending hours or daily cap settings apply to what is already queued, not only to new batches.
   if (
     updated.sendAnytime !== before.sendAnytime ||
     updated.startHour !== before.startHour ||
-    updated.endHour !== before.endHour
+    updated.endHour !== before.endHour ||
+    updated.unlimitedDaily !== before.unlimitedDaily ||
+    updated.dailyCap !== before.dailyCap
   ) {
     releaseDeferredSends(db)
   }

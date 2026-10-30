@@ -185,8 +185,17 @@ function hostOf(url: string): string {
 const clockFormat = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit' })
 
 /** Where each recently started lead is: waiting, being written and sent, sent, or failed. */
-function QueueProgress({ status, channel }: { status: Status; channel: 'whatsapp' | 'email' }) {
+function QueueProgress({
+  status,
+  channel,
+  onReload,
+}: {
+  status: Status
+  channel: 'whatsapp' | 'email'
+  onReload?: () => Promise<void>
+}) {
   const [showFailed, setShowFailed] = useState(false)
+  const [resumingNow, setResumingNow] = useState(false)
   if (status.recent.length === 0 && (!status.failedItems || status.failedItems.length === 0)) return null
   const isNoWa = (err: string | null) =>
     err?.toLowerCase().includes('tidak terdaftar') ||
@@ -198,6 +207,23 @@ function QueueProgress({ status, channel }: { status: Status; channel: 'whatsapp
   const pendingShown = status.recent.filter((q) => q.status === 'pending').length
   const hiddenPending = Math.max(0, status.pending - pendingShown)
 
+  let pendingIndex = 0
+  const avgDelayMs = 65_000
+
+  async function handleResumeNow() {
+    setResumingNow(true)
+    try {
+      await fetch('/api/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ unlimitedDaily: true, globalPause: false }),
+      })
+      await onReload?.()
+    } finally {
+      setResumingNow(false)
+    }
+  }
+
   return (
     <div className="space-y-2 rounded-xl border border-slate-200 p-3">
       <div className="flex items-center justify-between text-xs">
@@ -206,9 +232,45 @@ function QueueProgress({ status, channel }: { status: Status; channel: 'whatsapp
         </span>
         {status.paused && <span className="font-semibold text-red-600">Dijeda: lanjutkan pengiriman di atas</span>}
       </div>
+
+      {status.cappedUntil && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs">
+          <div className="min-w-0">
+            <p className="font-semibold text-amber-900">
+              Batas harian tercapai ({status.dailyCap} pesan/24 jam)
+            </p>
+            <p className="text-[11px] text-amber-700">
+              Antrian dijadwalkan lanjut besok ±{clockFormat.format(new Date(status.cappedUntil))}. Ingin kirim sekarang di jam saat ini?
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleResumeNow}
+            disabled={resumingNow}
+            className="rounded-lg bg-amber-500 px-3 py-1.5 font-semibold text-white shadow-xs hover:bg-amber-600 disabled:opacity-50"
+          >
+            {resumingNow ? 'Menjalankan...' : 'Kirim Sekarang (Tanpa Batas)'}
+          </button>
+        </div>
+      )}
+
       <ul className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
         {status.recent.map((q) => {
-          const at = clockFormat.format(new Date(Math.max(new Date(q.sendAfter).getTime(), nextAt, Date.now())))
+          let estimatedTime: Date
+          if (q.status === 'pending') {
+            const baseTime = Math.max(new Date(q.sendAfter).getTime(), nextAt, Date.now())
+            estimatedTime = new Date(baseTime + pendingIndex * avgDelayMs)
+            pendingIndex++
+          } else {
+            estimatedTime = new Date(Math.max(new Date(q.sendAfter).getTime(), nextAt, Date.now()))
+          }
+
+          const isTomorrow =
+            estimatedTime.getDate() !== new Date().getDate() ||
+            estimatedTime.getMonth() !== new Date().getMonth() ||
+            estimatedTime.getTime() - Date.now() > 14 * 60 * 60_000
+
+          const at = (isTomorrow ? 'Besok ±' : '±') + clockFormat.format(estimatedTime)
           const notRegistered = isNoWa(q.lastError)
           const failureText = notRegistered
             ? 'Nomor tidak terdaftar di aplikasi WhatsApp'
@@ -221,8 +283,8 @@ function QueueProgress({ status, channel }: { status: Status; channel: 'whatsapp
                 : q.status === 'failed'
                   ? ['bg-rose-500', `Gagal: ${failureText}`]
                   : q.lastError
-                    ? ['bg-amber-400', `Dicoba lagi ±${at} (${notRegistered ? 'Tidak terdaftar di WA' : q.lastError})`]
-                    : ['bg-slate-300', `Menunggu giliran, dikirim ±${at}`]
+                    ? ['bg-amber-400', `Dicoba lagi ${at} (${notRegistered ? 'Tidak terdaftar di WA' : q.lastError})`]
+                    : ['bg-slate-300', `Menunggu giliran, dikirim ${at}`]
           return (
             <li key={q.id} className="flex items-start gap-2 text-xs">
               <span aria-hidden className={`mt-1 h-2 w-2 shrink-0 rounded-full ${tone}`} />
@@ -1079,7 +1141,7 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
 
         {message && <p className={`text-sm ${message.ok ? 'text-emerald-600' : 'text-red-600'}`}>{message.text}</p>}
 
-        {status && <QueueProgress status={status} channel={channel} />}
+        {status && <QueueProgress status={status} channel={channel} onReload={loadStatus} />}
 
         {preview && (
           <div className="max-w-xl space-y-2 pt-1">
