@@ -133,13 +133,18 @@ function QueueProgress({ status, channel }: { status: Status; channel: 'whatsapp
     err?.toLowerCase().includes('131026')
   const item = channel === 'email' ? 'Email' : 'Pesan'
   const nextAt = Math.max(status.nextSendAt ? new Date(status.nextSendAt).getTime() : 0, status.cappedUntil ? new Date(status.cappedUntil).getTime() : 0)
+  const pendingShown = status.recent.filter((q) => q.status === 'pending').length
+  const hiddenPending = Math.max(0, status.pending - pendingShown)
+
   return (
     <div className="space-y-2 rounded-xl border border-slate-200 p-3">
       <div className="flex items-center justify-between text-xs">
-        <span className="font-semibold text-slate-800">Progres pengiriman</span>
+        <span className="font-semibold text-slate-800">
+          Progres pengiriman {status.pending > 0 && <span className="font-normal text-slate-500">({status.pending} antrian)</span>}
+        </span>
         {status.paused && <span className="font-semibold text-red-600">Dijeda: lanjutkan pengiriman di atas</span>}
       </div>
-      <ul className="space-y-1.5">
+      <ul className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
         {status.recent.map((q) => {
           const at = clockFormat.format(new Date(Math.max(new Date(q.sendAfter).getTime(), nextAt, Date.now())))
           const notRegistered = isNoWa(q.lastError)
@@ -167,6 +172,11 @@ function QueueProgress({ status, channel }: { status: Status; channel: 'whatsapp
           )
         })}
       </ul>
+      {hiddenPending > 0 && (
+        <div className="rounded-lg border border-slate-200 bg-slate-50 py-1.5 px-2.5 text-center text-[11px] text-slate-500">
+          + <b className="text-slate-700">{hiddenPending} lead lainnya</b> masih menunggu antrian di belakang (AI mengirim satu per satu secara berurutan)
+        </div>
+      )}
       {status.failedItems && status.failedItems.length > 0 && (
         <div className="mt-2.5 rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-xs">
           <div className="flex items-center justify-between font-semibold text-rose-800">

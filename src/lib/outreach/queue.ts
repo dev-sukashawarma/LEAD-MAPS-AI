@@ -28,7 +28,7 @@ export type QueueItem = {
 }
 
 /** How many recent queue items the progress list shows. */
-export const RECENT_QUEUE_ITEMS = 8
+export const RECENT_QUEUE_ITEMS = 50
 
 function recentOutbox(db: Db): QueueItem[] {
   const sending = db
