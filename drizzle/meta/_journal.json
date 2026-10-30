@@ -99,6 +99,13 @@
       "when": 1793086302880,
       "tag": "0013_app_users",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1793325600000,
+      "tag": "0014_campaign_images",
+      "breakpoints": true
     }
   ]
 }

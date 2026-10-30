@@ -101,4 +101,34 @@ describe('processOutbox', () => {
     expect(s.globalPause).toBe(true)
     expect(s.pauseReason).toContain('Spam rate limit')
   })
+
+  it('sends attached campaign promo photos after opener', async () => {
+    const db = testDb()
+    const lead = insertLead(db, { timezone: 'Asia/Dubai' })
+    createCampaign(db, {
+      name: 'Camp with Photos',
+      templateName: 'ai_opener',
+      templateLang: 'auto',
+      variables: [],
+      leadIds: [lead.id],
+      instructions: 'Halo dari toko kami',
+      images: ['/api/media/uploads/promo1.jpg', '/api/media/uploads/promo2.jpg'],
+    }, NOW)
+
+    const wa = fakeWa()
+    const ai = {
+      writeOpener: async () => 'Halo, ini pesan pembuka dari kami!',
+    }
+    const res = await processOutbox(db, wa.client, NOW, ai as any)
+    expect(res.processed).toBe(true)
+    expect(wa.calls).toHaveLength(3) // 1 text + 2 images
+    expect(wa.calls[0]).toMatchObject({ kind: 'text', to: lead.phoneE164, body: 'Halo, ini pesan pembuka dari kami!' })
+    expect(wa.calls[1]).toMatchObject({ kind: 'image', to: lead.phoneE164, image: '/api/media/uploads/promo1.jpg' })
+    expect(wa.calls[2]).toMatchObject({ kind: 'image', to: lead.phoneE164, image: '/api/media/uploads/promo2.jpg' })
+
+    const msgs = db.select().from(messages).all()
+    expect(msgs).toHaveLength(3)
+    expect(msgs[1].mediaUrl).toBe('/api/media/uploads/promo1.jpg')
+    expect(msgs[2].mediaUrl).toBe('/api/media/uploads/promo2.jpg')
+  })
 })

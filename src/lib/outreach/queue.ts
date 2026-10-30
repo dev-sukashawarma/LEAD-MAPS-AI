@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, inArray, min, type SQL } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gte, inArray, isNull, min, or, type SQL } from 'drizzle-orm'
 import type { Db } from '@/lib/db/client'
 import { leads, outbox } from '@/lib/db/schema'
 import { getSettings } from '@/lib/settings/repo'
@@ -114,6 +114,44 @@ export type OutreachStatus = OutreachQueue & {
   unlimited: boolean
   /** When the last queued opener should go out, if sending runs around the clock; else null. */
   estimatedDoneAt: Date | null
+  /** Every number with queued openers has reached its daily cap: sending resumes then. */
+  cappedUntil: Date | null
+}
+
+/**
+ * When the daily cap holds every number that still has openers queued, the earliest moment
+ * one of them may send again (24 hours after its oldest send in the window); else null.
+ */
+function cappedUntil(db: Db, now: Date): Date | null {
+  const s = getSettings(db)
+  if (s.unlimitedDaily) return null
+  const accounts = connectedAccounts(db)
+  const fallback = accounts[0]?.id ?? null
+  const senders = new Set(
+    db
+      .selectDistinct({ waAccountId: outbox.waAccountId })
+      .from(outbox)
+      .where(eq(outbox.status, 'pending'))
+      .all()
+      .map((r) => r.waAccountId ?? fallback),
+  )
+  if (senders.size === 0) return null
+  const since = new Date(now.getTime() - DAY_MS)
+  let resume: number | null = null
+  for (const sender of senders) {
+    const fromSender =
+      sender === null ? undefined : sender === fallback ? or(eq(outbox.waAccountId, sender), isNull(outbox.waAccountId)) : eq(outbox.waAccountId, sender)
+    const sent = db
+      .select({ sentAt: outbox.sentAt })
+      .from(outbox)
+      .where(and(eq(outbox.status, 'sent'), gte(outbox.sentAt, since), fromSender))
+      .orderBy(asc(outbox.sentAt))
+      .all()
+    if (sent.length < s.dailyCap) return null // this number can still send today
+    const at = sent[sent.length - s.dailyCap].sentAt!.getTime() + DAY_MS
+    resume = resume === null ? at : Math.min(resume, at)
+  }
+  return resume === null ? null : new Date(resume)
 }
 
 /**
@@ -178,5 +216,6 @@ export function getOutreachStatus(db: Db, now: Date = new Date()): OutreachStatu
     endHour: s.endHour,
     unlimited: s.unlimitedDaily,
     estimatedDoneAt: queue.pending > 0 ? estimateDone(db, now) : null,
+    cappedUntil: queue.pending > 0 ? cappedUntil(db, now) : null,
   }
 }

@@ -141,6 +141,31 @@ export async function processOutbox(
         status: 'sent',
       }, now)
 
+      // Send promo / product photos attached to this campaign
+      if (campaign.images && campaign.images.length > 0 && wa.sendImage) {
+        for (const imgUrl of campaign.images) {
+          try {
+            await new Promise((r) => setTimeout(r, 600))
+            const imgRes = await wa.sendImage(lead.phoneE164, imgUrl, undefined, sender)
+            addMessage(
+              db,
+              {
+                conversationId: conv.id,
+                direction: 'out',
+                author,
+                body: '[Foto]',
+                mediaUrl: imgUrl,
+                waMessageId: imgRes.messageId,
+                status: 'sent',
+              },
+              new Date(),
+            )
+          } catch (imgErr) {
+            console.error(`Gagal mengirim foto promo ${imgUrl} ke ${lead.phoneE164}:`, imgErr)
+          }
+        }
+      }
+
       const nextAllowedAt = now.getTime() + pickDelayMs(currentSettings)
       if (sender === null) updateSettings(db, { nextAllowedAt })
       else updateWaAccount(db, sender, { nextAllowedAt: new Date(nextAllowedAt) })

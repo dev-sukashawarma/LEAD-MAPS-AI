@@ -16,6 +16,8 @@ export interface WhatsAppClient {
   ): Promise<{ messageId: string }>
   /** `from` picks which linked number sends it; empty means the first connected number. */
   sendText(to: string, body: string, from?: number | null): Promise<{ messageId: string }>
+  /** Sends an image (promo/product photo) to the recipient. */
+  sendImage?(to: string, image: Buffer | string, caption?: string, from?: number | null): Promise<{ messageId: string }>
   /** Shows "typing..." to the lead while a reply is being written (linked WhatsApp only). */
   sendTyping?(to: string, from?: number | null): Promise<void>
 }
@@ -73,5 +75,13 @@ export function createWhatsAppClient({
       }),
     sendText: (to, body) =>
       send({ to: digits(to), type: 'text', text: { body, preview_url: false } }),
+    sendImage: (to, image, caption) => {
+      const link = typeof image === 'string' ? image : ''
+      return send({
+        to: digits(to),
+        type: 'image',
+        image: { link, ...(caption ? { caption } : {}) },
+      })
+    },
   }
 }

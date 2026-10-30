@@ -1,4 +1,4 @@
-﻿node_modules/
+node_modules/
 .next/
 next-env.d.ts
 *.tsbuildinfo
@@ -7,3 +7,5 @@ data/*.db
 data/*.db-*
 data/raw/
 data/wa-session/
+data/uploads/
+data/media/

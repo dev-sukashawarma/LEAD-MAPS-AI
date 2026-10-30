@@ -6,7 +6,7 @@ import type { Db } from '@/lib/db/client'
 import { handleWaEvents } from '@/lib/inbound/handle-events'
 import type { WaAccount } from '@/lib/db/schema'
 import { getWaAccount, updateWaAccount } from '@/lib/wa-accounts/repo'
-import { MAX_IMAGE_BYTES, saveImage } from '@/lib/media/store'
+import { MAX_IMAGE_BYTES, resolveImagePath, saveImage } from '@/lib/media/store'
 import { hasImage, toInboundEvents, toOwnMessageEvents, type InboundMessage } from '@/lib/wa-linked/messages'
 
 /** How long to wait before recording a message typed on the linked phone. */
@@ -230,6 +230,42 @@ export class LinkedWhatsApp implements WhatsAppClient {
     await sock.sendPresenceUpdate('paused', found.jid).catch(() => {})
 
     const sent = await sock.sendMessage(found.jid, { text: body })
+    const messageId = sent?.key.id ?? `linked-${Date.now()}`
+    this.rememberAppSent(messageId)
+    return { messageId }
+  }
+
+  async sendImage(to: string, image: Buffer | string, caption?: string): Promise<{ messageId: string }> {
+    const sock = this.sock
+    if (!sock || !this.connected) throw new Error('WhatsApp tertaut belum terhubung')
+    const [found] = (await sock.onWhatsApp(to.replace(/\D/g, ''))) ?? []
+    if (!found?.exists) throw new WaApiError(400, 131026, 'Nomor tidak terdaftar di WhatsApp')
+
+    let imageBuffer: Buffer
+    if (Buffer.isBuffer(image)) {
+      imageBuffer = image
+    } else {
+      const resolved = resolveImagePath(image)
+      if (existsSync(resolved)) {
+        imageBuffer = readFileSync(resolved)
+      } else if (image.startsWith('http://') || image.startsWith('https://')) {
+        const res = await fetch(image)
+        if (!res.ok) throw new Error(`Gagal mengunduh gambar: ${res.statusText}`)
+        imageBuffer = Buffer.from(await res.arrayBuffer())
+      } else {
+        throw new Error(`File gambar tidak ditemukan: ${image}`)
+      }
+    }
+
+    await sock.presenceSubscribe(found.jid).catch(() => {})
+    await sock.sendPresenceUpdate('composing', found.jid).catch(() => {})
+    await sleep(600 + Math.random() * 800)
+    await sock.sendPresenceUpdate('paused', found.jid).catch(() => {})
+
+    const sent = await sock.sendMessage(found.jid, {
+      image: imageBuffer,
+      ...(caption ? { caption } : {}),
+    })
     const messageId = sent?.key.id ?? `linked-${Date.now()}`
     this.rememberAppSent(messageId)
     return { messageId }

@@ -19,6 +19,7 @@ export type NewMessage = {
   direction: 'in' | 'out'
   author: 'lead' | 'ai' | 'human' | 'template'
   body: string
+  mediaUrl?: string | null
   waMessageId?: string | null
   status?: string | null
 }
@@ -70,6 +71,7 @@ export function addMessage(db: Db, msg: NewMessage, now: Date = new Date()): Mes
       direction: msg.direction,
       author: msg.author,
       body: msg.body,
+      mediaUrl: msg.mediaUrl ?? null,
       waMessageId: msg.waMessageId ?? null,
       status: msg.status ?? null,
       createdAt: now,
@@ -171,6 +173,7 @@ export async function sendManualReply(
   id: number,
   body: string,
   now: Date = new Date(),
+  mediaUrl?: string | null,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const detail = getConversationDetail(db, id, now)
   if (!detail) return { ok: false, error: 'Percakapan tidak ditemukan' }
@@ -180,10 +183,17 @@ export async function sendManualReply(
   }
   if (usesLinkedWhatsApp(db)) {
     // The QR-linked account lives in the worker, which sends this on its next tick.
-    addMessage(db, { conversationId: id, direction: 'out', author: 'human', body, status: 'pending' }, now)
+    addMessage(db, { conversationId: id, direction: 'out', author: 'human', body, mediaUrl, status: 'pending' }, now)
   } else {
-    const { messageId } = await wa.sendText(detail.lead.phoneE164, body, detail.conversation.waAccountId)
-    addMessage(db, { conversationId: id, direction: 'out', author: 'human', body, waMessageId: messageId, status: 'sent' }, now)
+    let messageId: string
+    if (mediaUrl && wa.sendImage) {
+      const res = await wa.sendImage(detail.lead.phoneE164, mediaUrl, body === '[Foto]' ? undefined : body, detail.conversation.waAccountId)
+      messageId = res.messageId
+    } else {
+      const res = await wa.sendText(detail.lead.phoneE164, body, detail.conversation.waAccountId)
+      messageId = res.messageId
+    }
+    addMessage(db, { conversationId: id, direction: 'out', author: 'human', body, mediaUrl, waMessageId: messageId, status: 'sent' }, now)
   }
   // Someone answered by hand, so the handoff is dealt with and the AI takes the lead's next
   // message again. "Ambil Alih" is how to keep the AI out of the chat.
@@ -196,7 +206,7 @@ export { usesLinkedWhatsApp }
 /** Sends manual replies queued from the Inbox through the worker's WhatsApp account. */
 export async function processManualReplies(db: Db, wa: WhatsAppClient): Promise<number> {
   const pending = db
-    .select({ id: messages.id, body: messages.body, phone: leads.phoneE164, waAccountId: conversations.waAccountId })
+    .select({ id: messages.id, body: messages.body, mediaUrl: messages.mediaUrl, phone: leads.phoneE164, waAccountId: conversations.waAccountId })
     .from(messages)
     .innerJoin(conversations, eq(messages.conversationId, conversations.id))
     .innerJoin(leads, eq(conversations.leadId, leads.id))
@@ -206,7 +216,14 @@ export async function processManualReplies(db: Db, wa: WhatsAppClient): Promise<
   for (const m of pending) {
     try {
       if (!m.phone) throw new Error('Lead has no phone number')
-      const { messageId } = await wa.sendText(m.phone, m.body, m.waAccountId)
+      let messageId: string
+      if (m.mediaUrl && wa.sendImage) {
+        const res = await wa.sendImage(m.phone, m.mediaUrl, m.body === '[Foto]' ? undefined : m.body, m.waAccountId)
+        messageId = res.messageId
+      } else {
+        const res = await wa.sendText(m.phone, m.body, m.waAccountId)
+        messageId = res.messageId
+      }
       db.update(messages).set({ status: 'sent', waMessageId: messageId }).where(eq(messages.id, m.id)).run()
     } catch (err) {
       console.error(`Manual reply ${m.id} failed:`, err)

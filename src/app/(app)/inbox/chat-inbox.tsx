@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 
 export type Channel = 'whatsapp' | 'email'
 
@@ -28,6 +28,7 @@ type Message = {
   direction: 'in' | 'out'
   author: 'lead' | 'ai' | 'human' | 'template'
   body: string
+  mediaUrl?: string | null
   subject?: string | null
   autoReply?: boolean
   status: string | null
@@ -108,6 +109,9 @@ export function ChatInbox({ channel }: { channel: Channel }) {
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [detail, setDetail] = useState<ConversationDetail | null>(null)
   const [replyText, setReplyText] = useState('')
+  const [replyImage, setReplyImage] = useState<{ file: File; preview: string } | null>(null)
+  const [lightboxImage, setLightboxImage] = useState<string | null>(null)
+  const replyFileRef = useRef<HTMLInputElement>(null)
   const [sending, setSending] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
 
@@ -185,14 +189,28 @@ export function ChatInbox({ channel }: { channel: Channel }) {
 
   const sendReply = async (e: FormEvent) => {
     e.preventDefault()
-    if (!selectedId || !replyText.trim()) return
+    if (!selectedId || (!replyText.trim() && !replyImage)) return
     setSending(true)
     setMessage(null)
     try {
+      let mediaUrl: string | undefined = undefined
+      if (replyImage) {
+        const formData = new FormData()
+        formData.append('file', replyImage.file)
+        const uploadRes = await fetch('/api/upload', { method: 'POST', body: formData })
+        const uploadData = await uploadRes.json()
+        if (uploadRes.ok && uploadData.files?.[0]?.url) {
+          mediaUrl = uploadData.files[0].url
+        } else {
+          setMessage(uploadData.error || 'Gagal mengupload foto')
+          return
+        }
+      }
+
       const res = await fetch(`${copy.api}/${selectedId}/reply`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ body: replyText }),
+        body: JSON.stringify({ body: replyText.trim(), mediaUrl }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
@@ -200,6 +218,7 @@ export function ChatInbox({ channel }: { channel: Channel }) {
         return
       }
       setReplyText('')
+      setReplyImage(null)
       loadDetail(selectedId)
       loadList()
     } finally {
@@ -390,7 +409,19 @@ export function ChatInbox({ channel }: { channel: Channel }) {
                     {channel === 'email' && m.subject && (
                       <span className={`mb-1 text-xs font-semibold ${isOut ? 'text-emerald-50' : 'text-slate-600'}`}>{m.subject}</span>
                     )}
-                    <p className="leading-relaxed whitespace-pre-wrap">{m.body}</p>
+                    {m.mediaUrl && (
+                      <div className="mb-2 max-w-sm overflow-hidden rounded-xl bg-black/5">
+                        <img
+                          src={m.mediaUrl}
+                          alt="Foto"
+                          className="max-h-60 w-full cursor-pointer rounded-xl object-contain transition hover:opacity-90"
+                          onClick={() => setLightboxImage(m.mediaUrl!)}
+                        />
+                      </div>
+                    )}
+                    {(!m.mediaUrl || m.body !== '[Foto]') && (
+                      <p className="leading-relaxed whitespace-pre-wrap">{m.body}</p>
+                    )}
                     <span className={`mt-1 self-end text-[9px] ${isOut ? 'text-emerald-200' : 'text-slate-400'}`}>
                       {m.status === 'pending' ? 'Mengirim... · ' : m.status === 'failed' ? 'Gagal terkirim · ' : ''}
                       {new Date(m.createdAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
@@ -405,7 +436,56 @@ export function ChatInbox({ channel }: { channel: Channel }) {
                 <p className="text-center text-xs text-slate-400 italic">{copy.cannotReply}</p>
               ) : (
                 <form onSubmit={sendReply} className="space-y-2">
+                  {replyImage && (
+                    <div className="relative inline-block overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-1">
+                      <img src={replyImage.preview} alt="Upload" className="h-16 w-16 rounded-lg object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          URL.revokeObjectURL(replyImage.preview)
+                          setReplyImage(null)
+                        }}
+                        className="absolute top-0 right-0 flex h-5 w-5 items-center justify-center rounded-full bg-slate-900/80 text-[10px] text-white hover:bg-rose-600"
+                        title="Hapus foto"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  )}
+                  {channel === 'whatsapp' && (
+                    <input
+                      ref={replyFileRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        if (file && file.type.startsWith('image/')) {
+                          setReplyImage({ file, preview: URL.createObjectURL(file) })
+                        }
+                        e.target.value = ''
+                      }}
+                    />
+                  )}
                   <div className="flex items-end gap-2">
+                    {channel === 'whatsapp' && (
+                      <button
+                        type="button"
+                        onClick={() => replyFileRef.current?.click()}
+                        disabled={sending}
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:border-amber-400 hover:bg-amber-50 hover:text-amber-700 disabled:opacity-50"
+                        title="Upload foto produk/promosi"
+                      >
+                        <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth={1.75}
+                            d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
+                          />
+                        </svg>
+                      </button>
+                    )}
                     {channel === 'email' ? (
                       <textarea
                         rows={4}
@@ -426,7 +506,7 @@ export function ChatInbox({ channel }: { channel: Channel }) {
                     )}
                     <button
                       type="submit"
-                      disabled={sending || !replyText.trim()}
+                      disabled={sending || (!replyText.trim() && !replyImage)}
                       className="rounded-xl bg-amber-500 px-5 py-2 text-sm font-semibold text-white shadow hover:bg-amber-600 disabled:opacity-50"
                     >
                       {sending ? 'Mengirim...' : 'Kirim'}
@@ -439,6 +519,23 @@ export function ChatInbox({ channel }: { channel: Channel }) {
           </>
         )}
       </div>
+      {lightboxImage && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          onClick={() => setLightboxImage(null)}
+        >
+          <div className="relative max-h-[90vh] max-w-[90vw]" onClick={(e) => e.stopPropagation()}>
+            <img src={lightboxImage} alt="Preview" className="max-h-[85vh] max-w-[85vw] rounded-xl object-contain shadow-2xl" />
+            <button
+              type="button"
+              onClick={() => setLightboxImage(null)}
+              className="absolute -top-3 -right-3 flex h-8 w-8 items-center justify-center rounded-full bg-white text-slate-800 shadow-lg hover:bg-slate-200"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

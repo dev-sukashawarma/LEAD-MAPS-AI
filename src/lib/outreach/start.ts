@@ -19,6 +19,7 @@ export function startAiOutreach(
   instructions: string | null = null,
   now: Date = new Date(),
   waAccountId: number | number[] | null = null,
+  images?: string[],
 ) {
   const result = createCampaign(
     db,
@@ -29,6 +30,7 @@ export function startAiOutreach(
       variables: [],
       leadIds,
       instructions,
+      images,
     },
     now,
   )

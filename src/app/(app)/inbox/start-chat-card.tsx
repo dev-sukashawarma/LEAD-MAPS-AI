@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Select } from '@/components/select'
 
 type Candidate = {
@@ -44,6 +44,7 @@ type Status = {
   sendAnytime?: boolean
   unlimited?: boolean
   estimatedDoneAt?: string | null
+  cappedUntil?: string | null
   endHour: number
 }
 
@@ -88,6 +89,21 @@ const countryNames = new Intl.DisplayNames(['id'], { type: 'region' })
 const ratingFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 })
 const countFormat = new Intl.NumberFormat('id-ID')
 
+type AttachedImage = {
+  id: string
+  file?: File
+  preview: string
+  url?: string
+  name: string
+  size: number
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
 async function readJson<T>(res: Response): Promise<T & { error?: string }> {
   try {
     return await res.json()
@@ -116,7 +132,7 @@ function QueueProgress({ status, channel }: { status: Status; channel: 'whatsapp
     err?.toLowerCase().includes('no phone') ||
     err?.toLowerCase().includes('131026')
   const item = channel === 'email' ? 'Email' : 'Pesan'
-  const nextAt = status.nextSendAt ? new Date(status.nextSendAt).getTime() : 0
+  const nextAt = Math.max(status.nextSendAt ? new Date(status.nextSendAt).getTime() : 0, status.cappedUntil ? new Date(status.cappedUntil).getTime() : 0)
   return (
     <div className="space-y-2 rounded-xl border border-slate-200 p-3">
       <div className="flex items-center justify-between text-xs">
@@ -219,6 +235,56 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
   const [numbers, setNumbers] = useState<{ id: number; name: string }[]>([])
   // A number's id, or 'all' for every connected number in turn (the default with several numbers).
   const [fromId, setFromId] = useState<number | 'all' | null>(null)
+  // Promotional / product photos to send after the first message
+  const [images, setImages] = useState<AttachedImage[]>([])
+  const [zoomImage, setZoomImage] = useState<string | null>(null)
+  const [isDragging, setIsDragging] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  function handleFiles(selectedFiles: FileList | File[]) {
+    const list = Array.from(selectedFiles).filter((f) => f.type.startsWith('image/'))
+    if (list.length === 0) return
+    const newItems: AttachedImage[] = list.map((file) => ({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      file,
+      preview: URL.createObjectURL(file),
+      name: file.name,
+      size: file.size,
+    }))
+    setImages((prev) => [...prev, ...newItems])
+    if (fileInputRef.current) fileInputRef.current.value = ''
+  }
+
+  function removeImage(id: string) {
+    setImages((prev) => {
+      const item = prev.find((x) => x.id === id)
+      if (item?.preview && item.preview.startsWith('blob:')) {
+        URL.revokeObjectURL(item.preview)
+      }
+      return prev.filter((x) => x.id !== id)
+    })
+  }
+
+  async function uploadImages(): Promise<string[]> {
+    const pending = images.filter((img) => !img.url && img.file)
+    const readyUrls = images.filter((img) => img.url).map((img) => img.url!)
+    if (pending.length === 0) return readyUrls
+
+    const formData = new FormData()
+    pending.forEach((img) => {
+      if (img.file) formData.append('files', img.file)
+    })
+
+    const res = await fetch('/api/upload', {
+      method: 'POST',
+      body: formData,
+    })
+    const data = await readJson<{ files?: Array<{ url: string; filename: string }> }>(res)
+    if (!res.ok || !data.files) {
+      throw new Error(data.error ?? 'Gagal mengupload foto produk/promosi')
+    }
+    return [...readyUrls, ...data.files.map((f) => f.url)]
+  }
 
   const loadCandidates = useCallback(async (): Promise<Candidate[]> => {
     const res = await fetch(cfg.candidates)
@@ -336,10 +402,20 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
     setBusy('start')
     setMessage(null)
     try {
+      let imageUrls: string[] = []
+      if (channel === 'whatsapp' && images.length > 0) {
+        imageUrls = await uploadImages()
+      }
+
       const res = await fetch(cfg.start, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ leadIds, instructions: brief, ...(channel === 'whatsapp' && numbers.length > 1 ? { waAccountId: fromId } : {}) }),
+        body: JSON.stringify({
+          leadIds,
+          instructions: brief,
+          images: imageUrls,
+          ...(channel === 'whatsapp' && numbers.length > 1 ? { waAccountId: fromId } : {}),
+        }),
       })
       const data = await readJson<{ queued?: number; skipped?: number }>(res)
       if (!res.ok) {
@@ -348,11 +424,12 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
       }
       setMessage({ ok: true, text: cfg.queued(data.queued ?? 0) })
       setSelected([])
+      setImages([])
       setPreview(null)
       await Promise.all([loadCandidates(), loadStatus()])
       return true
-    } catch {
-      setMessage({ ok: false, text: 'Koneksi terputus, coba lagi.' })
+    } catch (err) {
+      setMessage({ ok: false, text: err instanceof Error ? err.message : 'Koneksi terputus, coba lagi.' })
       return false
     } finally {
       setBusy(null)
@@ -436,6 +513,11 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
               )}
               {status.paused ? (
                 <span className="font-semibold text-red-600"> · Dijeda</span>
+              ) : status.cappedUntil ? (
+                <span className="font-semibold text-amber-700">
+                  {' '}
+                  · Batas harian tercapai, lanjut ±{timeFormat.format(new Date(status.cappedUntil))} (ubah di Pengaturan)
+                </span>
               ) : (
                 status.nextSendAt && <> · berikutnya ±{timeFormat.format(new Date(status.nextSendAt))}</>
               )}
@@ -676,6 +758,136 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
           />
         </label>
 
+        {channel === 'whatsapp' && (
+          <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/50 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="text-sm font-semibold text-slate-800">Foto produk atau foto promosi (multi image)</span>
+                <span className="block text-xs text-slate-500">
+                  Upload satu atau beberapa foto produk, katalog, atau flyer promo untuk dikirimkan otomatis ke nomor WhatsApp lead setelah pesan pembuka.
+                </span>
+              </div>
+              {images.length > 0 && (
+                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                  {images.length} foto dipilih
+                </span>
+              )}
+            </div>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              className="hidden"
+              onChange={(e) => e.target.files && handleFiles(e.target.files)}
+            />
+
+            {images.length === 0 ? (
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault()
+                  setIsDragging(true)
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  setIsDragging(false)
+                  if (e.dataTransfer.files) handleFiles(e.dataTransfer.files)
+                }}
+                onClick={() => fileInputRef.current?.click()}
+                className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed py-6 px-4 text-center transition ${
+                  isDragging
+                    ? 'border-amber-500 bg-amber-50'
+                    : 'border-slate-300 bg-paper hover:border-amber-400 hover:bg-amber-50/30'
+                }`}
+              >
+                <svg className="mb-2 h-8 w-8 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={1.75}
+                    d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
+                  />
+                </svg>
+                <span className="text-sm font-semibold text-slate-800">
+                  Klik untuk upload foto produk / promosi (bisa multi-foto)
+                </span>
+                <span className="mt-0.5 text-xs text-slate-500">
+                  atau tarik & lepas file gambar ke sini (JPG, PNG, WebP hingga 10MB per foto)
+                </span>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                  {images.map((img) => (
+                    <div
+                      key={img.id}
+                      className="group relative overflow-hidden rounded-xl border border-slate-200 bg-paper shadow-xs"
+                    >
+                      <div
+                        className="aspect-square cursor-pointer overflow-hidden bg-slate-100"
+                        onClick={() => setZoomImage(img.preview)}
+                        title="Klik untuk memperbesar"
+                      >
+                        <img
+                          src={img.preview}
+                          alt={img.name}
+                          className="h-full w-full object-cover transition group-hover:scale-105"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeImage(img.id)}
+                        className="absolute top-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-slate-900/75 text-white shadow hover:bg-rose-600 transition"
+                        title="Hapus foto"
+                      >
+                        ✕
+                      </button>
+                      <div className="p-1.5 text-[11px] leading-tight">
+                        <p className="truncate font-medium text-slate-700" title={img.name}>
+                          {img.name}
+                        </p>
+                        <p className="text-[10px] text-slate-400">{formatFileSize(img.size)}</p>
+                      </div>
+                    </div>
+                  ))}
+
+                  {/* Button to add more images */}
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex aspect-square flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-paper p-2 text-center text-slate-500 transition hover:border-amber-400 hover:bg-amber-50/30 hover:text-amber-700"
+                  >
+                    <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                    </svg>
+                    <span className="mt-1 text-xs font-semibold">+ Tambah foto</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {zoomImage && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+            onClick={() => setZoomImage(null)}
+          >
+            <div className="relative max-h-[90vh] max-w-[90vw]" onClick={(e) => e.stopPropagation()}>
+              <img src={zoomImage} alt="Preview" className="max-h-[85vh] max-w-[85vw] rounded-xl object-contain shadow-2xl" />
+              <button
+                type="button"
+                onClick={() => setZoomImage(null)}
+                className="absolute -top-3 -right-3 flex h-8 w-8 items-center justify-center rounded-full bg-white text-slate-800 shadow-lg hover:bg-slate-200"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center gap-3">
           {channel === 'whatsapp' && numbers.length > 1 && (
             <label className="flex items-center gap-2 text-sm">
@@ -715,7 +927,7 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
         {status && <QueueProgress status={status} channel={channel} />}
 
         {preview && (
-          <div className="max-w-xl space-y-1 pt-1">
+          <div className="max-w-xl space-y-2 pt-1">
             <div className="text-xs font-semibold text-slate-500">
               Contoh {cfg.opener} untuk {preview.lead} (tidak dikirim)
             </div>
@@ -723,6 +935,23 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
               {preview.subject && <div className="mb-2 border-b border-amber-200 pb-2 font-semibold">Subjek: {preview.subject}</div>}
               {preview.text}
             </div>
+            {channel === 'whatsapp' && images.length > 0 && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+                <span className="mb-2 block text-xs font-semibold text-amber-900">
+                  Foto produk/promosi yang akan dikirim ({images.length} foto):
+                </span>
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {images.map((img) => (
+                    <img
+                      key={img.id}
+                      src={img.preview}
+                      alt={img.name}
+                      className="h-16 w-16 shrink-0 rounded-lg border border-amber-200 object-cover"
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

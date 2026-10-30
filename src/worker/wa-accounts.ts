@@ -72,6 +72,14 @@ export class WhatsAppAccounts implements WhatsAppClient {
     return this.pick(from).sendText(to, body)
   }
 
+  sendImage(to: string, image: Buffer | string, caption?: string, from?: number | null): Promise<{ messageId: string }> {
+    const client = this.pick(from)
+    if (client.sendImage) {
+      return client.sendImage(to, image, caption, from)
+    }
+    throw new Error('Pengiriman gambar belum didukung pada koneksi ini')
+  }
+
   async sendTyping(to: string, from?: number | null): Promise<void> {
     try {
       await this.pick(from).sendTyping?.(to)

@@ -128,6 +128,8 @@ export const campaigns = sqliteTable('campaigns', {
   variableMap: text('variable_map', { mode: 'json' }).$type<VariableSource[]>().notNull(),
   /** Owner's brief for an AI chat batch; used for the opener and every reply in it. */
   instructions: text('instructions'),
+  /** Promo / product images attached to this batch, sent after the opener. */
+  images: text('images', { mode: 'json' }).$type<string[]>(),
   status: text('status', { enum: ['running', 'paused', 'done'] }).notNull().default('running'),
   createdAt: createdAt(),
 })
@@ -202,6 +204,7 @@ export const messages = sqliteTable('messages', {
   direction: text('direction', { enum: ['in', 'out'] }).notNull(),
   author: text('author', { enum: ['lead', 'ai', 'human', 'template'] }).notNull(),
   body: text('body').notNull(),
+  mediaUrl: text('media_url'),
   waMessageId: text('wa_message_id').unique(),
   status: text('status'),
   createdAt: createdAt(),

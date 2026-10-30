@@ -10,6 +10,7 @@ const schema = z.object({
   instructions: z.string().trim().min(20, 'Tulis arahan untuk AI dulu (siapa kamu, apa yang ditawarkan, tujuan chat)').max(5000),
   /** Number that sends the first messages, "all" for every connected number in turn; empty means the first connected one. */
   waAccountId: z.union([z.number().int().positive(), z.literal('all')]).nullable().optional(),
+  images: z.array(z.string()).optional(),
 })
 
 export async function POST(req: Request) {
@@ -31,5 +32,5 @@ export async function POST(req: Request) {
   }
   // Remember the latest brief so the Inbox can prefill it next time.
   updateSettings(db, { aiInstructions: parsed.data.instructions })
-  return NextResponse.json(startAiOutreach(db, parsed.data.leadIds, parsed.data.instructions, new Date(), senders), { status: 201 })
+  return NextResponse.json(startAiOutreach(db, parsed.data.leadIds, parsed.data.instructions, new Date(), senders, parsed.data.images), { status: 201 })
 }

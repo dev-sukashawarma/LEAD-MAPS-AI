@@ -17,6 +17,7 @@ export type CreateCampaignInput = {
   variables: VariableSource[]
   leadIds: number[]
   instructions?: string | null
+  images?: string[] | null
 }
 
 export type CampaignSummary = Campaign & { pending: number; sent: number; failed: number }
@@ -45,6 +46,7 @@ export function createCampaign(
         templateLang: input.templateLang,
         variableMap: input.variables,
         instructions: input.instructions ?? null,
+        images: input.images && input.images.length > 0 ? input.images : null,
       })
       .returning({ id: campaigns.id })
       .get().id
