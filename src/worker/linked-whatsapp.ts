@@ -58,21 +58,62 @@ export class LinkedWhatsApp implements WhatsAppClient {
     return this.connected && this.sock !== null
   }
 
-  private publish(patch: Partial<Pick<WaAccount, 'status' | 'qr' | 'phone' | 'error'>>): void {
+  private publish(patch: Partial<Pick<WaAccount, 'status' | 'qr' | 'pairingCode' | 'pairingPhone' | 'phone' | 'error'>>): void {
     updateWaAccount(this.db, this.accountId, patch)
   }
 
-  /** Applies connect/logout requests from the Inbox and expires an unscanned QR. */
+  /** Applies connect/logout/pairing requests from the Inbox and expires an unscanned QR. */
   async handleCommands(): Promise<void> {
-    const command = getWaAccount(this.db, this.accountId)?.command
+    const row = getWaAccount(this.db, this.accountId)
+    const command = row?.command
     if (command) updateWaAccount(this.db, this.accountId, { command: null })
     if (command === 'connect' && !this.sock) await this.start()
     if (command === 'logout') await this.logout()
+    if (command === 'pairing_code' && row?.pairingPhone) {
+      await this.requestPairingCode(row.pairingPhone)
+    }
 
     if (this.qrSince !== null && !this.connected && Date.now() - this.qrSince > QR_TIMEOUT_MS) {
       this.stop()
       if (!this.hasSession()) rmSync(this.authDir, { recursive: true, force: true })
-      this.publish({ status: 'disconnected', qr: null, error: 'QR kedaluwarsa. Klik Hubungkan untuk QR baru.' })
+      this.publish({ status: 'disconnected', qr: null, pairingCode: null, error: 'QR kedaluwarsa. Klik Hubungkan untuk QR baru.' })
+    }
+  }
+
+  async requestPairingCode(phone: string): Promise<string | null> {
+    const cleanPhone = phone.replace(/\D/g, '')
+    if (!cleanPhone) {
+      this.publish({ error: 'Nomor telepon tidak valid' })
+      return null
+    }
+
+    if (!this.sock) {
+      await this.start()
+    }
+
+    for (let i = 0; i < 20; i++) {
+      if (this.sock) break
+      await sleep(500)
+    }
+
+    if (!this.sock) {
+      this.publish({ error: 'Gagal memulai koneksi WhatsApp' })
+      return null
+    }
+
+    try {
+      this.publish({ status: 'connecting', error: null })
+      await sleep(1500)
+      const code = await this.sock.requestPairingCode(cleanPhone)
+      const formatted = code && code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : (code ?? null)
+      this.publish({ status: 'qr', pairingCode: formatted, error: null })
+      console.log(`Linked WhatsApp ${this.accountId} pairing code: ${formatted}`)
+      return formatted
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      console.error(`Linked WhatsApp ${this.accountId} requestPairingCode failed:`, err)
+      this.publish({ error: `Gagal meminta kode pairing: ${msg}` })
+      return null
     }
   }
 
@@ -150,7 +191,7 @@ export class LinkedWhatsApp implements WhatsAppClient {
       this.connected = true
       this.qrSince = null
       const phone = sock.user?.id.split(':')[0].split('@')[0]
-      this.publish({ status: 'connected', qr: null, phone: phone ? `+${phone}` : null, error: null })
+      this.publish({ status: 'connected', qr: null, pairingCode: null, pairingPhone: null, phone: phone ? `+${phone}` : null, error: null })
       console.log(`Linked WhatsApp ${this.accountId} connected${phone ? ` as +${phone}` : ''}`)
     }
 
@@ -162,7 +203,7 @@ export class LinkedWhatsApp implements WhatsAppClient {
         this.wanted = false
         this.qrSince = null
         rmSync(this.authDir, { recursive: true, force: true })
-        this.publish({ status: 'disconnected', qr: null, phone: null, error: 'Perangkat dikeluarkan dari HP. Scan ulang untuk menghubungkan.' })
+        this.publish({ status: 'disconnected', qr: null, pairingCode: null, pairingPhone: null, phone: null, error: 'Perangkat dikeluarkan dari HP. Scan ulang untuk menghubungkan.' })
       } else if (this.wanted) {
         this.publish({ status: 'connecting' })
         // 515 right after scanning a QR just means "reconnect with the new credentials".
@@ -171,7 +212,7 @@ export class LinkedWhatsApp implements WhatsAppClient {
           if (this.wanted && !this.sock) this.start().catch((err) => console.error('Linked WhatsApp reconnect failed:', err))
         }, delay)
       } else {
-        this.publish({ status: 'disconnected', qr: null })
+        this.publish({ status: 'disconnected', qr: null, pairingCode: null, pairingPhone: null })
       }
     }
   }
@@ -194,7 +235,7 @@ export class LinkedWhatsApp implements WhatsAppClient {
     }
     this.stop()
     rmSync(this.authDir, { recursive: true, force: true })
-    this.publish({ status: 'disconnected', qr: null, phone: null, error: null })
+    this.publish({ status: 'disconnected', qr: null, pairingCode: null, pairingPhone: null, phone: null, error: null })
   }
 
   async sendTemplate(): Promise<{ messageId: string }> {

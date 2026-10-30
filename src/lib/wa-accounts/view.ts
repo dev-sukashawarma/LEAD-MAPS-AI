@@ -13,5 +13,7 @@ export async function accountView(a: WaAccount) {
     error: a.error,
     pendingCommand: a.command,
     qr: a.status === 'qr' && a.qr ? await QRCode.toDataURL(a.qr, { margin: 1, width: 280 }) : null,
+    rawQr: a.status === 'qr' ? a.qr : null,
+    pairingCode: a.pairingCode,
   }
 }

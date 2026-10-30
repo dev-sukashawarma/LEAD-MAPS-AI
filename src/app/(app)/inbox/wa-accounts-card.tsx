@@ -10,8 +10,10 @@ export type WaAccountView = {
   phone: string | null
   status: 'disconnected' | 'connecting' | 'qr' | 'connected'
   error: string | null
-  pendingCommand: 'connect' | 'logout' | null
+  pendingCommand: 'connect' | 'logout' | 'pairing_code' | null
   qr: string | null
+  rawQr: string | null
+  pairingCode: string | null
 }
 
 const STATUS_DOT: Record<WaAccountView['status'], string> = {
@@ -32,7 +34,32 @@ export function WaAccountsCard() {
   const [waitingSince, setWaitingSince] = useState<number | null>(null)
   // The number being renamed, edited in place.
   const [editing, setEditing] = useState<{ id: number; value: string } | null>(null)
+  const [pairingTabs, setPairingTabs] = useState<Record<number, 'qr' | 'code'>>({})
+  const [pairingInputs, setPairingInputs] = useState<Record<number, string>>({})
+  const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const [showRawQr, setShowRawQr] = useState<Record<number, boolean>>({})
   const { dialog, confirm } = useConfirm()
+
+  function copyToClipboard(text: string, key: string) {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(text).then(() => {
+        setCopiedKey(key)
+        setTimeout(() => setCopiedKey(null), 2500)
+      })
+    }
+  }
+
+  async function requestPairing(accountId: number) {
+    const phone = (pairingInputs[accountId] ?? '').trim()
+    if (!phone) {
+      setError('Masukkan nomor WhatsApp terlebih dahulu')
+      return
+    }
+    await call(accountId, `/api/wa-accounts/${accountId}`, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'pairing_code', phone }),
+    })
+  }
 
   const load = useCallback(async () => {
     const res = await fetch('/api/wa-accounts')
@@ -208,20 +235,20 @@ export function WaAccountsCard() {
                 )}
                 <p className="text-xs text-slate-500">
                   {a.status === 'connected' && <>Terhubung{a.label && a.phone ? ` sebagai ${a.phone}` : ''}. AI membalas chat dan mengirim pesan pembuka.</>}
-                  {a.status === 'qr' && 'Scan QR di bawah dari HP yang memakai nomor ini.'}
+                  {a.status === 'qr' && (a.pairingCode ? 'Tautkan dengan kode 8 digit di HP Anda.' : 'Scan QR atau tautkan via nomor HP di bawah.')}
                   {a.status === 'connecting' && 'Menyiapkan koneksi ke WhatsApp...'}
                   {a.status === 'disconnected' && 'Belum terhubung.'}
                 </p>
                 {a.error && <p className="text-xs text-red-600">{a.error}</p>}
               </div>
               <div className="flex shrink-0 gap-2">
-                {a.status === 'connected' || a.status === 'qr' ? (
+                {a.status === 'connected' || a.status === 'qr' || Boolean(a.pairingCode) ? (
                   <button
                     onClick={() => command(a, 'logout')}
                     disabled={busy === a.id}
                     className="rounded-xl border border-slate-200 px-3 py-1.5 text-sm font-medium hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
                   >
-                    {a.status === 'qr' ? 'Batal' : 'Putuskan'}
+                    {a.status === 'connected' ? 'Putuskan' : 'Batal'}
                   </button>
                 ) : (
                   <button
@@ -245,22 +272,211 @@ export function WaAccountsCard() {
               </div>
             </div>
 
-            {a.status === 'qr' && a.qr && (
-              <div className="flex flex-wrap items-center gap-6">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={a.qr} alt={`QR code untuk menautkan ${a.name}`} width={220} height={220} className="rounded-xl border border-slate-200 bg-white p-2" />
-                <ol className="list-decimal space-y-1.5 pl-5 text-sm text-slate-600">
-                  <li>Buka WhatsApp di HP yang memakai nomor ini.</li>
-                  <li>
-                    Ketuk <b>Pengaturan</b> (iPhone) atau menu <b>⋮</b> (Android), lalu <b>Perangkat tertaut</b>.
-                  </li>
-                  <li>
-                    Ketuk <b>Tautkan perangkat</b> dan arahkan kamera ke QR ini.
-                  </li>
-                  <li className="text-xs text-slate-500">QR diperbarui otomatis dan berlaku sekitar 3 menit.</li>
-                </ol>
-              </div>
-            )}
+            {((a.status === 'qr' && a.qr) || Boolean(a.pairingCode) || (a.status === 'connecting' && a.pendingCommand === 'pairing_code')) && (() => {
+              const tab = pairingTabs[a.id] ?? (a.pairingCode ? 'code' : 'qr')
+              return (
+                <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+                  {/* Switcher Tab */}
+                  <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+                    <button
+                      type="button"
+                      onClick={() => setPairingTabs((prev) => ({ ...prev, [a.id]: 'qr' }))}
+                      className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        tab === 'qr'
+                          ? 'bg-amber-500 text-white shadow-sm'
+                          : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                      }`}
+                    >
+                      <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
+                      </svg>
+                      Scan QR Code
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPairingTabs((prev) => ({ ...prev, [a.id]: 'code' }))}
+                      className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        tab === 'code'
+                          ? 'bg-amber-500 text-white shadow-sm'
+                          : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                      }`}
+                    >
+                      <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                      </svg>
+                      Input Nomor HP (Kode Manual)
+                    </button>
+                  </div>
+
+                  {/* Tab: QR Code */}
+                  {tab === 'qr' && (
+                    <div className="flex flex-wrap items-start gap-6">
+                      <div className="flex flex-col items-center">
+                        {a.qr ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={a.qr}
+                            alt={`QR code untuk menautkan ${a.name}`}
+                            width={220}
+                            height={220}
+                            className="rounded-xl border border-slate-200 bg-white p-2 shadow-sm"
+                          />
+                        ) : (
+                          <div className="flex h-[220px] w-[220px] items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-xs text-slate-400">
+                            Menyiapkan QR Code...
+                          </div>
+                        )}
+
+                        {a.rawQr && (
+                          <div className="mt-2.5 flex w-[220px] flex-col gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(a.rawQr!, `rawqr-${a.id}`)}
+                              className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors shadow-xs"
+                            >
+                              {copiedKey === `rawqr-${a.id}` ? (
+                                <span className="font-semibold text-emerald-600">✓ Kode QR Tersalin!</span>
+                              ) : (
+                                <>
+                                  <svg className="h-3.5 w-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+                                  </svg>
+                                  <span>Salin Teks Kode QR</span>
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setShowRawQr((prev) => ({ ...prev, [a.id]: !prev[a.id] }))}
+                              className="text-[11px] text-slate-500 hover:text-slate-700 text-center underline underline-offset-2"
+                            >
+                              {showRawQr[a.id] ? 'Sembunyikan teks mentah' : 'Tampilkan teks mentah QR'}
+                            </button>
+                            {showRawQr[a.id] && (
+                              <textarea
+                                readOnly
+                                value={a.rawQr}
+                                rows={3}
+                                className="w-full rounded border border-slate-200 bg-white p-1.5 text-[10px] font-mono text-slate-600 outline-none select-all resize-none"
+                                onClick={(e) => (e.target as HTMLTextAreaElement).select()}
+                              />
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex-1 min-w-[260px] space-y-2">
+                        <h4 className="text-sm font-semibold text-slate-800">Cara Scan QR:</h4>
+                        <ol className="list-decimal space-y-2 pl-5 text-sm text-slate-600">
+                          <li>Buka WhatsApp di HP yang memakai nomor ini.</li>
+                          <li>
+                            Ketuk <b>Pengaturan</b> (iPhone) atau menu <b>⋮</b> (Android), lalu <b>Perangkat tertaut</b>.
+                          </li>
+                          <li>
+                            Ketuk <b>Tautkan perangkat</b> dan arahkan kamera ke QR di samping.
+                          </li>
+                          <li className="text-xs text-slate-500">
+                            QR diperbarui otomatis dan berlaku sekitar 3 menit. Jika kamera HP bermasalah, gunakan tab <b>Input Nomor HP (Kode Manual)</b> di atas.
+                          </li>
+                        </ol>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Tab: Pairing Code (Manual Input) */}
+                  {tab === 'code' && (
+                    <div className="space-y-4">
+                      {!a.pairingCode ? (
+                        <div className="max-w-md space-y-3 rounded-xl border border-amber-200 bg-white p-4 shadow-xs">
+                          <div className="space-y-1.5">
+                            <label className="text-xs font-semibold text-slate-700">
+                              Nomor WhatsApp Aktif di HP
+                            </label>
+                            <div className="flex gap-2">
+                              <input
+                                type="tel"
+                                placeholder="Contoh: 08123456789 atau 628123456789"
+                                value={pairingInputs[a.id] ?? ''}
+                                onChange={(e) => setPairingInputs((prev) => ({ ...prev, [a.id]: e.target.value }))}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault()
+                                    requestPairing(a.id)
+                                  }
+                                }}
+                                disabled={busy === a.id}
+                                className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm outline-none focus:border-amber-400 focus:ring-4 focus:ring-amber-100"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => requestPairing(a.id)}
+                                disabled={busy === a.id}
+                                className="shrink-0 rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-amber-600 disabled:opacity-50"
+                              >
+                                {busy === a.id ? 'Meminta...' : 'Dapatkan Kode'}
+                              </button>
+                            </div>
+                            <p className="text-[11px] text-slate-500">
+                              Pastikan HP sedang aktif dan aplikasi WhatsApp terbuka. Kode 8 digit akan muncul setelah tombol diklik.
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="max-w-md space-y-3 rounded-xl border border-amber-300 bg-amber-50/70 p-4">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold uppercase tracking-wider text-amber-900">
+                              Kode Tautan WhatsApp (8 Digit)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPairingInputs((prev) => ({ ...prev, [a.id]: '' }))
+                                requestPairing(a.id)
+                              }}
+                              className="text-xs text-amber-700 underline hover:text-amber-900"
+                            >
+                              Ganti nomor / minta baru
+                            </button>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-3 rounded-xl border-2 border-dashed border-amber-400 bg-white px-5 py-3 shadow-inner">
+                            <span className="font-mono text-2xl font-bold tracking-widest text-slate-900 sm:text-3xl">
+                              {a.pairingCode}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(a.pairingCode!.replace('-', ''), `code-${a.id}`)}
+                              className="shrink-0 rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-amber-600"
+                            >
+                              {copiedKey === `code-${a.id}` ? '✓ Tersalin!' : 'Salin Kode'}
+                            </button>
+                          </div>
+
+                          <div className="space-y-1.5 pt-1">
+                            <h5 className="text-xs font-semibold text-slate-800">Cara Memasukkan Kode di HP:</h5>
+                            <ol className="list-decimal space-y-1 pl-4 text-xs text-slate-600">
+                              <li>Buka WhatsApp di HP Anda.</li>
+                              <li>
+                                Buka menu titik tiga <b>⋮</b> (Android) atau <b>Pengaturan</b> (iPhone) &gt; <b>Perangkat tertaut</b>.
+                              </li>
+                              <li>
+                                Ketuk <b>Tautkan perangkat</b>.
+                              </li>
+                              <li>
+                                Ketuk <b>Tautkan dengan nomor telepon saja</b> di bagian paling bawah layar.
+                              </li>
+                              <li>
+                                Ketik kode <b>{a.pairingCode}</b> yang tertera di atas.
+                              </li>
+                            </ol>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
           </li>
         ))}
       </ul>

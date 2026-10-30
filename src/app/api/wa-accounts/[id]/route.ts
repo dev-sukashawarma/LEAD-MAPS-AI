@@ -6,7 +6,10 @@ import { accountView } from '@/lib/wa-accounts/view'
 
 type Params = { params: Promise<{ id: string }> }
 
-const actionSchema = z.object({ action: z.enum(['connect', 'logout']) })
+const actionSchema = z.object({
+  action: z.enum(['connect', 'logout', 'pairing_code']),
+  phone: z.string().optional(),
+})
 const labelSchema = z.object({ label: z.string().trim().max(40).nullable() })
 
 /** The worker owns the sockets; the web app only leaves it a command. */
@@ -16,9 +19,32 @@ export async function POST(req: Request, { params }: Params) {
   if (!parsed.success) return NextResponse.json({ error: 'Aksi tidak valid' }, { status: 400 })
   const db = await getDb()
   if (!getWaAccount(db, id)) return NextResponse.json({ error: 'Nomor tidak ditemukan' }, { status: 404 })
+
+  if (parsed.data.action === 'pairing_code') {
+    let cleanPhone = (parsed.data.phone ?? '').replace(/\D/g, '')
+    if (cleanPhone.startsWith('0')) {
+      cleanPhone = '62' + cleanPhone.slice(1)
+    }
+    if (cleanPhone.length < 9) {
+      return NextResponse.json(
+        { error: 'Nomor WhatsApp tidak valid. Masukkan nomor lengkap (contoh: 08123456789 atau 628123456789)' },
+        { status: 400 },
+      )
+    }
+    updateWaAccount(db, id, {
+      command: 'pairing_code',
+      pairingPhone: cleanPhone,
+      status: 'connecting',
+      error: null,
+    })
+    return NextResponse.json(await accountView(getWaAccount(db, id)!))
+  }
+
   updateWaAccount(db, id, {
     command: parsed.data.action,
-    ...(parsed.data.action === 'connect' ? { status: 'connecting' as const, error: null } : {}),
+    ...(parsed.data.action === 'connect'
+      ? { status: 'connecting' as const, pairingCode: null, pairingPhone: null, error: null }
+      : { pairingCode: null, pairingPhone: null }),
   })
   return NextResponse.json(await accountView(getWaAccount(db, id)!))
 }

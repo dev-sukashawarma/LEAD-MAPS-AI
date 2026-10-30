@@ -146,8 +146,12 @@ export const waAccounts = sqliteTable('wa_accounts', {
   phone: text('phone'),
   status: text('status', { enum: WA_ACCOUNT_STATUSES }).notNull().default('disconnected'),
   qr: text('qr'),
+  /** 8-character pairing code for linking without scanning QR */
+  pairingCode: text('pairing_code'),
+  /** Phone number requested for pairing code */
+  pairingPhone: text('pairing_phone'),
   error: text('error'),
-  command: text('command', { enum: ['connect', 'logout'] }),
+  command: text('command'),
   /** Earliest time this number may send its next first message (pacing per number). */
   nextAllowedAt: integer('next_allowed_at', { mode: 'timestamp_ms' }),
   createdAt: createdAt(),
