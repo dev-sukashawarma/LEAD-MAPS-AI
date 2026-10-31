@@ -357,5 +357,30 @@ describe('hand-over when the lead is interested', () => {
     const photosInDb = db.select().from(messages).where(eq(messages.mediaUrl, '/api/media/uploads/shawarma1.jpg')).all()
     expect(photosInDb).toHaveLength(1)
   })
+
+  it('automatically recovers unanswered chats without requiring manual buttons', async () => {
+    const { recoverUnansweredChats } = await import('@/lib/inbound/ai-jobs')
+    const db = testDb()
+    const lead = insertLead(db, { name: 'Captain Barbershop', phoneE164: '+6281217270000' })
+    const conv = getOrCreateConversation(db, lead.id, NOW)
+    addMessage(db, { conversationId: conv.id, direction: 'out', author: 'template', body: 'Halo Kak' }, NOW)
+    addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body: 'Terima kasih, ada yang bisa dibantu?' }, NOW)
+
+    // Simulate chat that was flagged needsHuman and has no pending job
+    db.update(conversations).set({ needsHuman: true, mode: 'ai' }).where(eq(conversations.id, conv.id)).run()
+
+    const count = recoverUnansweredChats(db, LATER)
+    expect(count).toBe(1)
+
+    // Verify conversation was reset to AI and queued
+    const updatedConv = db.select().from(conversations).where(eq(conversations.id, conv.id)).get()!
+    expect(updatedConv.needsHuman).toBe(false)
+    expect(updatedConv.mode).toBe('ai')
+
+    const pendingJobs = db.select().from(jobs).where(eq(jobs.status, 'pending')).all()
+    expect(pendingJobs).toHaveLength(1)
+    expect(pendingJobs[0].payload).toMatchObject({ conversationId: conv.id, forceReply: true })
+  })
 })
+
 

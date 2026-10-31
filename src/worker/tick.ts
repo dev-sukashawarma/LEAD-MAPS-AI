@@ -4,7 +4,7 @@ import { processManualReplies } from '@/lib/conversations/repo'
 import { processEnrichment } from '@/lib/enrich/run'
 import type { EnrichDeps } from '@/lib/enrich/website'
 import type { Db } from '@/lib/db/client'
-import { processAiJobs } from '@/lib/inbound/ai-jobs'
+import { processAiJobs, recoverUnansweredChats } from '@/lib/inbound/ai-jobs'
 import { readLeadPhotos } from '@/lib/inbound/photos'
 import { processLeadDetails } from '@/lib/places/details'
 import type { City, PlacesClient } from '@/lib/places/types'
@@ -61,6 +61,7 @@ export async function tick(ctx: WorkerContext): Promise<void> {
     await readLeadPhotos(ctx.db, ctx.ai, now).catch((err) => console.error('Reading lead photos failed:', err))
   }
   if (ctx.wa && ctx.ai) {
+    recoverUnansweredChats(ctx.db, now)
     await processAiJobs(ctx.db, ctx.wa, ctx.ai, now)
   }
 

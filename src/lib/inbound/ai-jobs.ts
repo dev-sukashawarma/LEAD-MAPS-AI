@@ -275,3 +275,94 @@ export async function processAiJobs(
 
   return { processed: count }
 }
+
+/**
+ * Automatically recovers conversations where the lead sent a message that wasn't answered
+ * (e.g. greeting bots, leads asking questions, or chats that got stuck in needsHuman),
+ * or where the lead agreed to receive photos/promo but only got a holding line.
+ * Automatically queues them for AI response so no manual button-clicking is needed.
+ */
+export function recoverUnansweredChats(db: Db, now: Date = new Date(), maxBatch = 5): number {
+  const { aiAutoReply, aiStopped, maxAiReplies } = getSettings(db)
+  if (!aiAutoReply || aiStopped) return 0
+
+  const activeConvs = db
+    .select({
+      conversation: conversations,
+      lead: leads,
+    })
+    .from(conversations)
+    .innerJoin(leads, eq(conversations.leadId, leads.id))
+    .where(eq(leads.status, 'active'))
+    .all()
+
+  let queued = 0
+  for (const { conversation: conv, lead } of activeConvs) {
+    if (queued >= maxBatch) break
+
+    // Skip opted out or clearly uninterested leads
+    if (lead.intent === 'opt_out' || lead.intent === 'not_interested') continue
+    if (conv.aiReplyCount >= maxAiReplies) continue
+
+    // Check if this chat is already pending a job
+    const hasPending = db
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(
+        and(
+          eq(jobs.type, 'ai_reply'),
+          eq(jobs.status, 'pending'),
+          sql`json_extract(${jobs.payload}, '$.conversationId') = ${conv.id}`,
+        ),
+      )
+      .get()
+    if (hasPending) continue
+
+    // Get the messages of this conversation
+    const msgs = db
+      .select({ id: messages.id, direction: messages.direction, author: messages.author, body: messages.body })
+      .from(messages)
+      .where(eq(messages.conversationId, conv.id))
+      .orderBy(asc(messages.id))
+      .all()
+
+    if (msgs.length === 0) continue
+
+    const lastMsg = msgs[msgs.length - 1]
+    const lastInbound = msgs.filter((m) => m.direction === 'in').at(-1)
+    if (!lastInbound) continue
+
+    // Scenario A: The last message in the chat is from the lead
+    const isWaitingForAnswer = lastMsg.direction === 'in'
+
+    // Scenario B: The last message was an AI holding message ("sebentar ya..."), and lead asked/agreed for info/photos
+    const isHoldingLine =
+      lastMsg.direction === 'out' &&
+      lastMsg.author === 'ai' &&
+      /sebentar ya|siapkan|siapin/i.test(lastMsg.body)
+
+    if (isWaitingForAnswer || isHoldingLine) {
+      // If the owner explicitly chatted as a human manually and wants to keep it human, don't hijack:
+      const hasRealHumanReply = msgs.some((m) => m.author === 'human')
+      if (hasRealHumanReply && conv.mode === 'human') continue
+
+      db.insert(jobs)
+        .values({
+          type: 'ai_reply',
+          payload: { conversationId: conv.id, messageId: lastInbound.id, forceReply: true },
+          status: 'pending',
+          createdAt: now,
+        })
+        .run()
+
+      db.update(conversations)
+        .set({ mode: 'ai', needsHuman: false, updatedAt: now })
+        .where(eq(conversations.id, conv.id))
+        .run()
+
+      queued++
+    }
+  }
+
+  return queued
+}
