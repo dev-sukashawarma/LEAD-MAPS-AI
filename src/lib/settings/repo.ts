@@ -90,7 +90,7 @@ export const DEFAULT_SETTINGS: Settings = {
   unlimitedDaily: false,
   aiAutoReply: true,
   aiStopped: false,
-  aiHandoffOnInterest: true,
+  aiHandoffOnInterest: false,
   maxAiReplies: 10,
   replyDelaySec: 5,
   globalPause: false,

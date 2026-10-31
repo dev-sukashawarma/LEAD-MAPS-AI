@@ -290,6 +290,7 @@ describe('hand-over when the lead is interested', () => {
 
   it('sends a short bridge line, then gives the chat to the owner and stays out of it', async () => {
     const { db, lead, conv } = interestedChat()
+    updateSettings(db, { aiHandoffOnInterest: true })
     const wa = fakeWa()
     const seen: { handoffOnInterest?: boolean }[] = []
     await processAiJobs(db, wa.client, interestedAi(seen) as never, LATER)
@@ -316,4 +317,45 @@ describe('hand-over when the lead is interested', () => {
     expect(wa.calls).toHaveLength(1)
     expect(db.select().from(conversations).where(eq(conversations.id, conv.id)).get()).toMatchObject({ mode: 'ai', needsHuman: false })
   })
+
+  it('sends attached campaign promo photos when lead asks or AI sets sendPhotos', async () => {
+    const { createCampaign } = await import('@/lib/campaigns/repo')
+    const db = testDb()
+    const lead = insertLead(db, { name: 'SMA Bhakti', phoneE164: '+6285695760000' })
+    createCampaign(db, {
+      name: 'Camp Shawarma',
+      templateName: 'ai_opener',
+      templateLang: 'auto',
+      variables: [],
+      leadIds: [lead.id],
+      instructions: 'Promo shawarma',
+      images: ['/api/media/uploads/shawarma1.jpg', '/api/media/uploads/shawarma2.jpg'],
+    }, NOW)
+
+    const conv = getOrCreateConversation(db, lead.id, NOW)
+    db.update(conversations).set({ lastInboundAt: NOW }).where(eq(conversations.id, conv.id)).run()
+    const msg = addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body: 'Waalaikumsalam boleh pak, kirim fotonya' }, NOW)
+    db.insert(jobs).values({ type: 'ai_reply', payload: { conversationId: conv.id, messageId: msg.id }, status: 'pending' }).run()
+
+    updateSettings(db, { aiHandoffOnInterest: false })
+    const wa = fakeWa()
+    const fakeAi = {
+      respond: async () => ({
+        reply: 'Berikut info promo dan fotonya ya Pak:',
+        intent: 'question' as const,
+        sendPhotos: true,
+      }),
+    }
+
+    const res = await processAiJobs(db, wa.client, fakeAi, LATER)
+    expect(res.processed).toBe(1)
+    expect(wa.calls).toHaveLength(3) // 1 text + 2 images
+    expect(wa.calls[0]).toMatchObject({ kind: 'text', to: '+6285695760000', body: 'Berikut info promo dan fotonya ya Pak:' })
+    expect(wa.calls[1]).toMatchObject({ kind: 'image', to: '+6285695760000', image: '/api/media/uploads/shawarma1.jpg' })
+    expect(wa.calls[2]).toMatchObject({ kind: 'image', to: '+6285695760000', image: '/api/media/uploads/shawarma2.jpg' })
+
+    const photosInDb = db.select().from(messages).where(eq(messages.mediaUrl, '/api/media/uploads/shawarma1.jpg')).all()
+    expect(photosInDb).toHaveLength(1)
+  })
 })
+

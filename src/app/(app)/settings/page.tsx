@@ -36,7 +36,7 @@ const DEFAULTS: Form = {
   sendAnytime: false,
   unlimitedDaily: false,
   aiAutoReply: true,
-  aiHandoffOnInterest: true,
+  aiHandoffOnInterest: false,
   maxAiReplies: 10,
   replyDelaySec: 5,
   emailDailyCap: 30,

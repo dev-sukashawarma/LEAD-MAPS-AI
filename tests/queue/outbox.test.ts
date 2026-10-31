@@ -102,7 +102,7 @@ describe('processOutbox', () => {
     expect(s.pauseReason).toContain('Spam rate limit')
   })
 
-  it('sends attached campaign promo photos after opener', async () => {
+  it('holds attached campaign promo photos for the conversation instead of blasting on opener', async () => {
     const db = testDb()
     const lead = insertLead(db, { timezone: 'Asia/Dubai' })
     createCampaign(db, {
@@ -121,14 +121,11 @@ describe('processOutbox', () => {
     }
     const res = await processOutbox(db, wa.client, NOW, ai as any)
     expect(res.processed).toBe(true)
-    expect(wa.calls).toHaveLength(3) // 1 text + 2 images
+    expect(wa.calls).toHaveLength(1) // 1 text opener only
     expect(wa.calls[0]).toMatchObject({ kind: 'text', to: lead.phoneE164, body: 'Halo, ini pesan pembuka dari kami!' })
-    expect(wa.calls[1]).toMatchObject({ kind: 'image', to: lead.phoneE164, image: '/api/media/uploads/promo1.jpg' })
-    expect(wa.calls[2]).toMatchObject({ kind: 'image', to: lead.phoneE164, image: '/api/media/uploads/promo2.jpg' })
 
     const msgs = db.select().from(messages).all()
-    expect(msgs).toHaveLength(3)
-    expect(msgs[1].mediaUrl).toBe('/api/media/uploads/promo1.jpg')
-    expect(msgs[2].mediaUrl).toBe('/api/media/uploads/promo2.jpg')
+    expect(msgs).toHaveLength(1)
+    expect(msgs[0].body).toBe('Halo, ini pesan pembuka dari kami!')
   })
 })

@@ -279,7 +279,7 @@ export const optOuts = sqliteTable('opt_outs', {
   createdAt: createdAt(),
 })
 
-export type AiReplyPayload = { conversationId: number; messageId: number }
+export type AiReplyPayload = { conversationId: number; messageId: number; forceReply?: boolean }
 
 export const jobs = sqliteTable('jobs', {
   id: integer('id').primaryKey({ autoIncrement: true }),

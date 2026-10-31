@@ -55,3 +55,16 @@ export function instructionsForLead(db: Db, leadId: number, fallback: string): s
     .get()
   return row?.instructions?.trim() ? row.instructions : fallback
 }
+
+/** Promo / product images attached to the latest batch that contacted this lead. */
+export function imagesForLead(db: Db, leadId: number): string[] {
+  const row = db
+    .select({ images: campaigns.images })
+    .from(outbox)
+    .innerJoin(campaigns, eq(outbox.campaignId, campaigns.id))
+    .where(eq(outbox.leadId, leadId))
+    .orderBy(desc(outbox.id))
+    .get()
+  return row?.images && Array.isArray(row.images) ? row.images : []
+}
+

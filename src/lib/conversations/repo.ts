@@ -86,11 +86,47 @@ export function isWithinReplyWindow(conv: Pick<Conversation, 'lastInboundAt'>, n
   return conv.lastInboundAt !== null && now.getTime() - conv.lastInboundAt.getTime() <= REPLY_WINDOW_MS
 }
 
-export function setConversationMode(db: Db, id: number, mode: 'ai' | 'human'): void {
+export function setConversationMode(db: Db, id: number, mode: 'ai' | 'human', now: Date = new Date()): void {
   db.update(conversations)
-    .set(mode === 'ai' ? { mode, needsHuman: false } : { mode })
+    .set(mode === 'ai' ? { mode, needsHuman: false, updatedAt: now } : { mode, updatedAt: now })
     .where(eq(conversations.id, id))
     .run()
+
+  if (mode === 'ai') {
+    // When handed back to AI, queue an AI reply for the latest inbound message so the AI
+    // immediately responds to or follows up on the prospect's last message.
+    const lastInbound = db
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(eq(messages.conversationId, id), eq(messages.direction, 'in')))
+      .orderBy(desc(messages.id))
+      .get()
+
+    if (lastInbound) {
+      const hasPending = db
+        .select({ id: jobs.id })
+        .from(jobs)
+        .where(
+          and(
+            eq(jobs.type, 'ai_reply'),
+            eq(jobs.status, 'pending'),
+            sql`json_extract(${jobs.payload}, '$.conversationId') = ${id}`,
+          ),
+        )
+        .get()
+
+      if (!hasPending) {
+        db.insert(jobs)
+          .values({
+            type: 'ai_reply',
+            payload: { conversationId: id, messageId: lastInbound.id, forceReply: true },
+            status: 'pending',
+            createdAt: now,
+          })
+          .run()
+      }
+    }
+  }
 }
 
 /**

@@ -273,4 +273,26 @@ describe('human tone', () => {
     expect(id).toContain('Good examples')
     expect(en).not.toContain('Good examples')
   })
+
+  it('includes WhatsApp formatting, photo instructions, and automated greeting rules in replySystemPrompt', () => {
+    const promptWithPhotos = replySystemPrompt('Laskar UI', undefined, 'Promo shawarma', undefined, 'whatsapp', false, true)
+    expect(promptWithPhotos).toContain('WhatsApp Formatting (crucial for mobile readability)')
+    expect(promptWithPhotos).toContain('Use clean bullet points ("- ")')
+    expect(promptWithPhotos).toContain('Product/promo photos ARE available for this chat')
+    expect(promptWithPhotos).toContain('Ada yg mau ditanyakan?')
+    expect(promptWithPhotos).toContain('"sendPhotos": <true | false>')
+
+    const promptNoPhotos = replySystemPrompt('Laskar UI', undefined, 'Promo shawarma', undefined, 'whatsapp', false, false)
+    expect(promptNoPhotos).toContain('No photos are attached to this chat')
+  })
+
+  it('parses decision with sendPhotos field', () => {
+    const raw = '{"reply":"Berikut fotonya ya Kak!","intent":"interested","sendPhotos":true}'
+    expect(parseDecision(raw)).toEqual({
+      reply: 'Berikut fotonya ya Kak!',
+      intent: 'interested',
+      sendPhotos: true,
+    })
+  })
 })
+
