@@ -27,6 +27,20 @@ const QR_TIMEOUT_MS = 3 * 60_000
 const RECONNECT_MS = 5_000
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+type Baileys = Awaited<ReturnType<typeof loadBaileys>>
+
+/**
+ * The WA Web version to announce when linking. fetchLatestBaileysVersion() reads Baileys' repo, which lags
+ * behind web.whatsapp.com; the phone then refuses the link with "Couldn't link device" (seen on iPhone).
+ * See https://github.com/WhiskeySockets/Baileys/issues/2679
+ */
+async function latestWaVersion(baileys: Baileys): Promise<[number, number, number] | null> {
+  const web = await baileys.fetchLatestWaWebVersion({}).catch(() => null)
+  if (web?.isLatest) return web.version
+  const repo = await baileys.fetchLatestBaileysVersion().catch(() => null)
+  return repo?.version ?? null
+}
+
 /**
  * One WhatsApp number linked by scanning a QR code (like WhatsApp Web).
  * Status and QR are published on its wa_accounts row so the WhatsApp AI page can show them.
@@ -122,10 +136,10 @@ export class LinkedWhatsApp implements WhatsAppClient {
     this.publish({ status: 'connecting', error: null })
     const baileys = await loadBaileys()
     const { state, saveCreds } = await baileys.useMultiFileAuthState(this.authDir)
-    const latest = await baileys.fetchLatestBaileysVersion().catch(() => null)
+    const version = await latestWaVersion(baileys)
     const sock = baileys.makeWASocket({
       auth: state,
-      ...(latest ? { version: latest.version } : {}),
+      ...(version ? { version } : {}),
       browser: baileys.Browsers.ubuntu('LeadMap-AI'),
       logger: pino({ level: 'silent' }),
       markOnlineOnConnect: false,
@@ -199,6 +213,7 @@ export class LinkedWhatsApp implements WhatsAppClient {
       this.connected = false
       this.sock = null
       const code = (lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode
+      console.log(`Linked WhatsApp ${this.accountId} closed (code ${code ?? '?'}): ${lastDisconnect?.error?.message ?? ''}`)
       if (code === LOGGED_OUT) {
         this.wanted = false
         this.qrSince = null
