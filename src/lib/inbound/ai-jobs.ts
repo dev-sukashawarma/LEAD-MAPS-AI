@@ -276,15 +276,41 @@ export async function processAiJobs(
   return { processed: count }
 }
 
+/** Only lead messages this recent are followed up; older chats are left to the owner. */
+export const RECOVERY_MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000
+/** Finished jobs are kept this long (longer than RECOVERY_MAX_AGE_MS, so a retry is never repeated). */
+export const DONE_JOB_TTL_MS = 3 * 24 * 60 * 60 * 1000
+
+/** Deletes finished jobs older than DONE_JOB_TTL_MS so the table stays small. */
+export function pruneDoneJobs(db: Db, now: Date = new Date()): number {
+  return db
+    .delete(jobs)
+    .where(and(eq(jobs.status, 'done'), lt(jobs.createdAt, new Date(now.getTime() - DONE_JOB_TTL_MS))))
+    .run().changes
+}
+
 /**
  * Automatically recovers conversations where the lead sent a message that wasn't answered
  * (e.g. greeting bots, leads asking questions, or chats that got stuck in needsHuman),
  * or where the lead agreed to receive photos/promo but only got a holding line.
  * Automatically queues them for AI response so no manual button-clicking is needed.
+ *
+ * Each lead message gets at most one forced retry: when the AI still chooses not to answer
+ * (an away notice, an empty reply), the chat is not queued again until the lead writes anew.
+ * Chats the owner took over (mode "human") are left alone.
  */
 export function recoverUnansweredChats(db: Db, now: Date = new Date(), maxBatch = 5): number {
   const { aiAutoReply, aiStopped, maxAiReplies } = getSettings(db)
   if (!aiAutoReply || aiStopped) return 0
+
+  // Read the jobs once (instead of once per chat): chats with a pending job, and messages already retried.
+  const pendingConvs = new Set<number>()
+  const retriedMsgs = new Set<number>()
+  for (const job of db.select({ payload: jobs.payload, status: jobs.status }).from(jobs).where(eq(jobs.type, 'ai_reply')).all()) {
+    if (job.status === 'pending') pendingConvs.add(job.payload.conversationId)
+    if (job.payload.forceReply) retriedMsgs.add(job.payload.messageId)
+  }
+  const oldest = new Date(now.getTime() - RECOVERY_MAX_AGE_MS)
 
   const activeConvs = db
     .select({
@@ -303,24 +329,15 @@ export function recoverUnansweredChats(db: Db, now: Date = new Date(), maxBatch 
     // Skip opted out or clearly uninterested leads
     if (lead.intent === 'opt_out' || lead.intent === 'not_interested') continue
     if (conv.aiReplyCount >= maxAiReplies) continue
-
-    // Check if this chat is already pending a job
-    const hasPending = db
-      .select({ id: jobs.id })
-      .from(jobs)
-      .where(
-        and(
-          eq(jobs.type, 'ai_reply'),
-          eq(jobs.status, 'pending'),
-          sql`json_extract(${jobs.payload}, '$.conversationId') = ${conv.id}`,
-        ),
-      )
-      .get()
-    if (hasPending) continue
+    // The owner took this chat over (by hand, or after an interested lead was handed off).
+    if (conv.mode === 'human') continue
+    // Already queued, or nothing new from the lead since the last message.
+    if (pendingConvs.has(conv.id)) continue
+    if (conv.lastInboundAt && conv.lastInboundAt < oldest) continue
 
     // Get the messages of this conversation
     const msgs = db
-      .select({ id: messages.id, direction: messages.direction, author: messages.author, body: messages.body })
+      .select({ id: messages.id, direction: messages.direction, author: messages.author, body: messages.body, createdAt: messages.createdAt })
       .from(messages)
       .where(eq(messages.conversationId, conv.id))
       .orderBy(asc(messages.id))
@@ -331,6 +348,8 @@ export function recoverUnansweredChats(db: Db, now: Date = new Date(), maxBatch 
     const lastMsg = msgs[msgs.length - 1]
     const lastInbound = msgs.filter((m) => m.direction === 'in').at(-1)
     if (!lastInbound) continue
+    // One forced retry per lead message, and only for recent ones.
+    if (retriedMsgs.has(lastInbound.id) || lastInbound.createdAt < oldest) continue
 
     // Scenario A: The last message in the chat is from the lead
     const isWaitingForAnswer = lastMsg.direction === 'in'
@@ -342,10 +361,6 @@ export function recoverUnansweredChats(db: Db, now: Date = new Date(), maxBatch 
       /sebentar ya|siapkan|siapin/i.test(lastMsg.body)
 
     if (isWaitingForAnswer || isHoldingLine) {
-      // If the owner explicitly chatted as a human manually and wants to keep it human, don't hijack:
-      const hasRealHumanReply = msgs.some((m) => m.author === 'human')
-      if (hasRealHumanReply && conv.mode === 'human') continue
-
       db.insert(jobs)
         .values({
           type: 'ai_reply',

@@ -4,7 +4,7 @@ import { processManualReplies } from '@/lib/conversations/repo'
 import { processEnrichment } from '@/lib/enrich/run'
 import type { EnrichDeps } from '@/lib/enrich/website'
 import type { Db } from '@/lib/db/client'
-import { processAiJobs, recoverUnansweredChats } from '@/lib/inbound/ai-jobs'
+import { processAiJobs, pruneDoneJobs, recoverUnansweredChats } from '@/lib/inbound/ai-jobs'
 import { readLeadPhotos } from '@/lib/inbound/photos'
 import { processLeadDetails } from '@/lib/places/details'
 import type { City, PlacesClient } from '@/lib/places/types'
@@ -40,6 +40,8 @@ export type WorkerContext = {
    * they run inline.
    */
   background?: Map<string, Promise<void>>
+  /** When unanswered chats were last looked for (and old jobs pruned); set by tick(). */
+  lastRecoveryAt?: number
 }
 
 /** Runs a slow job without waiting for it, unless one of the same kind is still running. */
@@ -52,6 +54,8 @@ async function slow(ctx: WorkerContext, kind: string, job: () => Promise<unknown
 }
 
 const EMAIL_POLL_MS = 60_000
+/** Unanswered chats are a slow safety net; looking for them every tick kept the worker busy. */
+const RECOVERY_INTERVAL_MS = 5 * 60_000
 
 export async function tick(ctx: WorkerContext): Promise<void> {
   const now = ctx.now ? ctx.now() : new Date()
@@ -61,7 +65,15 @@ export async function tick(ctx: WorkerContext): Promise<void> {
     await readLeadPhotos(ctx.db, ctx.ai, now).catch((err) => console.error('Reading lead photos failed:', err))
   }
   if (ctx.wa && ctx.ai) {
-    recoverUnansweredChats(ctx.db, now)
+    if (ctx.lastRecoveryAt === undefined || now.getTime() - ctx.lastRecoveryAt >= RECOVERY_INTERVAL_MS) {
+      ctx.lastRecoveryAt = now.getTime()
+      try {
+        pruneDoneJobs(ctx.db, now)
+        recoverUnansweredChats(ctx.db, now)
+      } catch (err) {
+        console.error('Recovering unanswered chats failed:', err)
+      }
+    }
     await processAiJobs(ctx.db, ctx.wa, ctx.ai, now)
   }
 

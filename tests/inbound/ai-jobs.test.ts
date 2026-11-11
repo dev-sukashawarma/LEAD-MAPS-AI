@@ -381,6 +381,56 @@ describe('hand-over when the lead is interested', () => {
     expect(pendingJobs).toHaveLength(1)
     expect(pendingJobs[0].payload).toMatchObject({ conversationId: conv.id, forceReply: true })
   })
+
+  it('retries a lead message only once when the AI still stays quiet', async () => {
+    const { recoverUnansweredChats } = await import('@/lib/inbound/ai-jobs')
+    const db = testDb()
+    const lead = insertLead(db, { phoneE164: '+6281217270001' })
+    const conv = getOrCreateConversation(db, lead.id, NOW)
+    addMessage(db, { conversationId: conv.id, direction: 'out', author: 'template', body: 'Halo Kak' }, NOW)
+    addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body: 'Terima kasih telah menghubungi kami' }, NOW)
+
+    expect(recoverUnansweredChats(db, LATER)).toBe(1)
+    // The AI reads it as an away notice and sends nothing.
+    const wa = fakeWa()
+    await processAiJobs(db, wa.client, { respond: async () => ({ reply: '', intent: 'auto_reply' as const }) }, LATER)
+    expect(wa.calls).toHaveLength(0)
+
+    expect(recoverUnansweredChats(db, new Date(LATER.getTime() + 600_000))).toBe(0)
+
+    // A new message from the lead can be retried again.
+    addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body: 'Mau tanya harga' }, LATER)
+    db.update(jobs).set({ status: 'done' }).run()
+    expect(recoverUnansweredChats(db, new Date(LATER.getTime() + 900_000))).toBe(1)
+  })
+
+  it('leaves chats the owner took over and old chats alone', async () => {
+    const { recoverUnansweredChats } = await import('@/lib/inbound/ai-jobs')
+    const db = testDb()
+    const human = getOrCreateConversation(db, insertLead(db, { phoneE164: '+6281217270002' }).id, NOW)
+    addMessage(db, { conversationId: human.id, direction: 'in', author: 'lead', body: 'Halo' }, NOW)
+    db.update(conversations).set({ mode: 'human' }).where(eq(conversations.id, human.id)).run()
+
+    const old = getOrCreateConversation(db, insertLead(db, { phoneE164: '+6281217270003' }).id, NOW)
+    addMessage(db, { conversationId: old.id, direction: 'in', author: 'lead', body: 'Halo' }, NOW)
+
+    expect(recoverUnansweredChats(db, new Date(NOW.getTime() + 3 * 24 * 3600_000))).toBe(0)
+    expect(db.select().from(jobs).all()).toHaveLength(0)
+  })
+
+  it('prunes finished jobs older than three days', async () => {
+    const { pruneDoneJobs } = await import('@/lib/inbound/ai-jobs')
+    const db = testDb()
+    const old = new Date(NOW.getTime() - 4 * 24 * 3600_000)
+    db.insert(jobs).values([
+      { type: 'ai_reply', payload: { conversationId: 1, messageId: 1 }, status: 'done', createdAt: old },
+      { type: 'ai_reply', payload: { conversationId: 1, messageId: 2 }, status: 'pending', createdAt: old },
+      { type: 'ai_reply', payload: { conversationId: 1, messageId: 3 }, status: 'done', createdAt: NOW },
+    ]).run()
+
+    expect(pruneDoneJobs(db, NOW)).toBe(1)
+    expect(db.select().from(jobs).all().map((j) => j.payload.messageId)).toEqual([2, 3])
+  })
 })
 
 
