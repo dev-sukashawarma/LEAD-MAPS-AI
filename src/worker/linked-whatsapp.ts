@@ -25,6 +25,9 @@ const RESTART_REQUIRED = 515
 
 const QR_TIMEOUT_MS = 3 * 60_000
 const RECONNECT_MS = 5_000
+const MAX_RECONNECT_MS = 2 * 60_000
+/** A connection that stayed up this long counts as healthy again. */
+const STABLE_MS = 5 * 60_000
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 type Baileys = Awaited<ReturnType<typeof loadBaileys>>
@@ -50,6 +53,9 @@ export class LinkedWhatsApp implements WhatsAppClient {
   private connected = false
   private wanted = false
   private qrSince: number | null = null
+  /** Drops in a row without a stable connection in between; each one waits longer before reconnecting. */
+  private drops = 0
+  private openedAt: number | null = null
 
   constructor(
     private readonly db: Db,
@@ -204,6 +210,7 @@ export class LinkedWhatsApp implements WhatsAppClient {
     if (connection === 'open') {
       this.connected = true
       this.qrSince = null
+      this.openedAt = Date.now()
       const phone = sock.user?.id.split(':')[0].split('@')[0]
       this.publish({ status: 'connected', qr: null, pairingCode: null, pairingPhone: null, phone: phone ? `+${phone}` : null, error: null })
       console.log(`Linked WhatsApp ${this.accountId} connected${phone ? ` as +${phone}` : ''}`)
@@ -222,7 +229,11 @@ export class LinkedWhatsApp implements WhatsAppClient {
       } else if (this.wanted) {
         this.publish({ status: 'connecting' })
         // 515 right after scanning a QR just means "reconnect with the new credentials".
-        const delay = code === RESTART_REQUIRED ? 0 : RECONNECT_MS
+        // Otherwise back off (5s, 10s, 20s ... up to 2 min) while the connection keeps dropping.
+        if (this.openedAt !== null && Date.now() - this.openedAt >= STABLE_MS) this.drops = 0
+        this.openedAt = null
+        this.drops++
+        const delay = code === RESTART_REQUIRED ? 0 : Math.min(RECONNECT_MS * 2 ** (this.drops - 1), MAX_RECONNECT_MS)
         setTimeout(() => {
           if (this.wanted && !this.sock) this.start().catch((err) => console.error('Linked WhatsApp reconnect failed:', err))
         }, delay)

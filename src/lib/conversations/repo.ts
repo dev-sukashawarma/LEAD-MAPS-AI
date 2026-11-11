@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, max, sql } from 'drizzle-orm'
 import type { Db } from '@/lib/db/client'
 import {
   conversations,
@@ -157,13 +157,21 @@ export function listConversations(db: Db): ConversationListItem[] {
     const account = accounts.find((a) => a.id === id) ?? accounts.find((a) => a.status === 'connected') ?? accounts[0]
     return accountName(account)
   }
-  return rows.map(({ conversation, lead }) => {
-    const last = db
-      .select({ body: messages.body, direction: messages.direction })
+  // Two reads for all chats (instead of two per chat): the last message of each, and chats with a pending AI reply.
+  const lastIds = db.select({ id: max(messages.id) }).from(messages).groupBy(messages.conversationId)
+  const lastByConv = new Map(
+    db
+      .select({ conversationId: messages.conversationId, body: messages.body, direction: messages.direction })
       .from(messages)
-      .where(eq(messages.conversationId, conversation.id))
-      .orderBy(desc(messages.id))
-      .get()
+      .where(inArray(messages.id, lastIds))
+      .all()
+      .map((m) => [m.conversationId, m]),
+  )
+  const pendingConvs = new Set(
+    db.select({ payload: jobs.payload }).from(jobs).where(eq(jobs.status, 'pending')).all().map((j) => j.payload.conversationId),
+  )
+  return rows.map(({ conversation, lead }) => {
+    const last = lastByConv.get(conversation.id)
     return {
       ...conversation,
       leadName: lead.name,
@@ -171,7 +179,7 @@ export function listConversations(db: Db): ConversationListItem[] {
       intent: lead.intent,
       optedOut: lead.status === 'opted_out',
       lastMessage: last?.body ?? null,
-      needsReply: waitingForHuman(conversation.needsHuman, last?.direction, hasPendingAiReply(db, conversation.id)),
+      needsReply: waitingForHuman(conversation.needsHuman, last?.direction, pendingConvs.has(conversation.id)),
       waAccountName: nameOf(conversation.waAccountId),
     }
   })

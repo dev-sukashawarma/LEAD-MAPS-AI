@@ -113,6 +113,13 @@
       "when": 1793341000000,
       "tag": "0015_wa_pairing_code",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1794380000000,
+      "tag": "0016_perf_indexes",
+      "breakpoints": true
     }
   ]
 }

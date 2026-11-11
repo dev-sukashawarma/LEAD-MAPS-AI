@@ -42,6 +42,8 @@ export type WorkerContext = {
   background?: Map<string, Promise<void>>
   /** When unanswered chats were last looked for (and old jobs pruned); set by tick(). */
   lastRecoveryAt?: number
+  /** When chats waiting for a person were last checked for owner alerts; set by tick(). */
+  lastAlertsAt?: number
 }
 
 /** Runs a slow job without waiting for it, unless one of the same kind is still running. */
@@ -56,6 +58,8 @@ async function slow(ctx: WorkerContext, kind: string, job: () => Promise<unknown
 const EMAIL_POLL_MS = 60_000
 /** Unanswered chats are a slow safety net; looking for them every tick kept the worker busy. */
 const RECOVERY_INTERVAL_MS = 5 * 60_000
+/** Owner alerts look at every chat; a few seconds' delay is fine, so they are checked less often. */
+const ALERTS_INTERVAL_MS = 15_000
 
 export async function tick(ctx: WorkerContext): Promise<void> {
   const now = ctx.now ? ctx.now() : new Date()
@@ -103,10 +107,13 @@ export async function tick(ctx: WorkerContext): Promise<void> {
   }
 
   // Tell the owner (Telegram and/or their own WhatsApp) when a chat needs a person.
-  try {
-    await processHumanAlerts(ctx.db, { wa: ctx.wa, telegram: ctx.telegram, appUrl: ctx.appUrl })
-  } catch (err) {
-    console.error('Human alerts failed:', err)
+  if (ctx.lastAlertsAt === undefined || now.getTime() - ctx.lastAlertsAt >= ALERTS_INTERVAL_MS) {
+    ctx.lastAlertsAt = now.getTime()
+    try {
+      await processHumanAlerts(ctx.db, { wa: ctx.wa, telegram: ctx.telegram, appUrl: ctx.appUrl })
+    } catch (err) {
+      console.error('Human alerts failed:', err)
+    }
   }
 
   // Telegram monitoring is best effort: a Telegram outage must not stop sending or replies.
