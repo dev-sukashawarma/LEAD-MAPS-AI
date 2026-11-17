@@ -68,11 +68,19 @@ export async function tick(ctx: WorkerContext): Promise<void> {
   if (ctx.ai) {
     await readLeadPhotos(ctx.db, ctx.ai, now).catch((err) => console.error('Reading lead photos failed:', err))
   }
+  // Every few minutes: drop old finished jobs (also while WhatsApp is offline) and follow up unanswered chats.
+  const recoveryDue = ctx.lastRecoveryAt === undefined || now.getTime() - ctx.lastRecoveryAt >= RECOVERY_INTERVAL_MS
+  if (recoveryDue) {
+    ctx.lastRecoveryAt = now.getTime()
+    try {
+      pruneDoneJobs(ctx.db, now)
+    } catch (err) {
+      console.error('Pruning old jobs failed:', err)
+    }
+  }
   if (ctx.wa && ctx.ai) {
-    if (ctx.lastRecoveryAt === undefined || now.getTime() - ctx.lastRecoveryAt >= RECOVERY_INTERVAL_MS) {
-      ctx.lastRecoveryAt = now.getTime()
+    if (recoveryDue) {
       try {
-        pruneDoneJobs(ctx.db, now)
         recoverUnansweredChats(ctx.db, now)
       } catch (err) {
         console.error('Recovering unanswered chats failed:', err)
