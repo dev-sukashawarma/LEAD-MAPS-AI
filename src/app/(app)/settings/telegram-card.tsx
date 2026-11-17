@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { pollWhileVisible } from '@/lib/poll'
 import { useConfirm } from '@/components/confirm-dialog'
 import { Select } from '@/components/select'
 
@@ -44,8 +45,8 @@ export function TelegramCard() {
   const waiting = Boolean(status?.linkCode)
   useEffect(() => {
     if (!waiting) return
-    const timer = setInterval(load, 3000)
-    return () => clearInterval(timer)
+    const stopPolling = pollWhileVisible(load, 3000)
+    return () => stopPolling()
   }, [waiting])
 
   const act = async (body: Record<string, unknown>) => {

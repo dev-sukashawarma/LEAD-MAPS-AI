@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { pollWhileVisible } from '@/lib/poll'
 
 type EmailStatus = {
   configured: boolean
@@ -51,8 +52,8 @@ export function EmailSetupCard() {
 
   useEffect(() => {
     load()
-    const timer = setInterval(load, 15_000)
-    return () => clearInterval(timer)
+    const stopPolling = pollWhileVisible(load, 15_000)
+    return () => stopPolling()
   }, [load])
 
   async function disconnect() {

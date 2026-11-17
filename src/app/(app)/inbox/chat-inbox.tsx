@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { pollWhileVisible } from '@/lib/poll'
 
 export type Channel = 'whatsapp' | 'email'
 
@@ -175,8 +176,8 @@ export function ChatInbox({ channel }: { channel: Channel }) {
 
   useEffect(() => {
     loadList()
-    const timer = setInterval(loadList, 5000)
-    return () => clearInterval(timer)
+    const stopPolling = pollWhileVisible(loadList, 5000)
+    return () => stopPolling()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channel])
 
@@ -184,8 +185,8 @@ export function ChatInbox({ channel }: { channel: Channel }) {
   useEffect(() => {
     if (!selectedId) return
     loadDetail(selectedId)
-    const timer = setInterval(() => loadDetail(selectedId), 5000)
-    return () => clearInterval(timer)
+    const stopPolling = pollWhileVisible(() => loadDetail(selectedId), 5000)
+    return () => stopPolling()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId])
 

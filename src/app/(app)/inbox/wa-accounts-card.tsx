@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { pollWhileVisible } from '@/lib/poll'
 import { useConfirm } from '@/components/confirm-dialog'
 
 export type WaAccountView = {
@@ -69,8 +70,8 @@ export function WaAccountsCard() {
   const fast = Boolean(accounts?.some((a) => a.status === 'qr' || a.status === 'connecting'))
   useEffect(() => {
     load()
-    const timer = setInterval(load, fast ? 2000 : 8000)
-    return () => clearInterval(timer)
+    const stopPolling = pollWhileVisible(load, fast ? 2000 : 8000)
+    return () => stopPolling()
   }, [load, fast])
 
   const pending = Boolean(accounts?.some((a) => a.pendingCommand))

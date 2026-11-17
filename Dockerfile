@@ -9,11 +9,14 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends python3 make g++ \
   && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
-RUN npm ci
+# Builds run on the same small server as the live apps: lowest CPU priority, so the apps stay responsive.
+RUN nice -n 19 npm ci
 
 FROM deps AS build
 COPY . .
-RUN npm run build && rm -rf .next/cache
+# Cap the build's memory; two builds at once used to fill the server's RAM and freeze it.
+ENV NODE_OPTIONS=--max-old-space-size=1536
+RUN nice -n 19 npm run build && rm -rf .next/cache
 
 FROM base AS runtime
 ENV NODE_ENV=production

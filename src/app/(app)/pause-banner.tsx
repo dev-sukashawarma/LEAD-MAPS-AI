@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { pollWhileVisible } from '@/lib/poll'
 import { setAiStopped, useAiStopped } from './ai-master-switch'
 
 export function PauseBanner() {
@@ -22,8 +23,8 @@ export function PauseBanner() {
 
   useEffect(() => {
     check()
-    const timer = setInterval(check, 10000)
-    return () => clearInterval(timer)
+    const stopPolling = pollWhileVisible(check, 10000)
+    return () => stopPolling()
   }, [])
 
   const resume = async () => {

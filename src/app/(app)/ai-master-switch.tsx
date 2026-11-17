@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { pollWhileVisible } from '@/lib/poll'
 import { useConfirm } from '@/components/confirm-dialog'
 
 /** Notifies the banner and the switch that the master state changed, without waiting for their next poll. */
@@ -27,10 +28,10 @@ export function useAiStopped(): boolean | null {
   }, [])
   useEffect(() => {
     load()
-    const timer = setInterval(load, 10_000)
+    const stopPolling = pollWhileVisible(load, 10_000)
     window.addEventListener(AI_MASTER_EVENT, load)
     return () => {
-      clearInterval(timer)
+      stopPolling()
       window.removeEventListener(AI_MASTER_EVENT, load)
     }
   }, [load])

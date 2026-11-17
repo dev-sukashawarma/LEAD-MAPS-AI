@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { pollWhileVisible } from '@/lib/poll'
 import { Select } from '@/components/select'
 
 type Candidate = {
@@ -504,8 +505,8 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
   const sending = Boolean(status?.recent.some((q) => q.status === 'pending' || q.status === 'sending'))
   useEffect(() => {
     loadStatus()
-    const timer = setInterval(loadStatus, sending ? 3_000 : 10_000)
-    return () => clearInterval(timer)
+    const stopPolling = pollWhileVisible(loadStatus, sending ? 3_000 : 10_000)
+    return () => stopPolling()
   }, [loadStatus, sending])
 
   const visible = useMemo(() => {

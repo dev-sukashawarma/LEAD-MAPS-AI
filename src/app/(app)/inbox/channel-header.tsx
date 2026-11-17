@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { pollWhileVisible } from '@/lib/poll'
 
 export type ChannelPanel = 'account' | 'start'
 
@@ -49,8 +50,8 @@ export function ChannelHeader({ channel, onOpen }: { channel: 'whatsapp' | 'emai
 
   useEffect(() => {
     refresh()
-    const timer = setInterval(refresh, 10_000)
-    return () => clearInterval(timer)
+    const stopPolling = pollWhileVisible(refresh, 10_000)
+    return () => stopPolling()
   }, [refresh])
 
   return (
