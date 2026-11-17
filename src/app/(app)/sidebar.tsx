@@ -22,7 +22,7 @@ import { AiMasterSwitch } from './ai-master-switch'
 type NavItem = { href: string; label: string; icon: ComponentType<SVGProps<SVGSVGElement>> }
 
 const NAV: NavItem[] = [
-  { href: '/', label: 'Dashboard', icon: DashboardIcon },
+  { href: '/dashboard', label: 'Dashboard', icon: DashboardIcon },
   { href: '/search', label: 'Cari Lead', icon: SearchIcon },
   { href: '/leads', label: 'Lead Tersimpan', icon: UsersIcon },
   { href: '/inbox', label: 'WhatsApp AI', icon: ChatIcon },
@@ -43,7 +43,7 @@ function applyTheme(theme: Theme) {
 
 function Brand() {
   return (
-    <Link href="/" className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-white">
+    <Link href="/dashboard" className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-white">
       <span className="grid h-9 w-9 place-items-center rounded-xl bg-amber-500">
         <MapPinIcon />
       </span>
@@ -73,7 +73,7 @@ export function Sidebar({ username }: { username: string }) {
     window.location.assign('/login')
   }
 
-  const isActive = (href: string) => (href === '/' ? pathname === '/' : pathname.startsWith(href))
+  const isActive = (href: string) => pathname.startsWith(href)
 
   return (
     <>

@@ -6,7 +6,7 @@ import { MapPinIcon } from '@/components/icons'
 // Only follow same-site relative paths after login (no open redirect).
 function safeNext(): string {
   const next = new URLSearchParams(window.location.search).get('next')
-  return next && next.startsWith('/') && !next.startsWith('//') ? next : '/'
+  return next && next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard'
 }
 
 const inputClass =

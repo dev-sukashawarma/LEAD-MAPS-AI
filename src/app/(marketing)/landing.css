@@ -1,0 +1,261 @@
+/*
+ * Landing page: "cartographic noir". Everything is scoped under .lp-root so the
+ * app's light/dark palette remapping never reaches it.
+ */
+.lp-root {
+  --ink: #0d0c0a;
+  --ink-2: #151411;
+  --ink-3: #1d1b17;
+  --line: rgba(222, 191, 132, 0.14);
+  --line-strong: rgba(222, 191, 132, 0.32);
+  --gold: #d3b06c;
+  --gold-hi: #f2dba3;
+  --gold-deep: #8c6a30;
+  --text: #f3efe6;
+  --muted: #a39d90;
+  --green: #2fbf86;
+
+  background: var(--ink);
+  color: var(--text);
+  overflow-x: clip;
+}
+
+.lp-serif {
+  font-family: var(--font-serif), Georgia, serif;
+  font-weight: 400;
+}
+.lp-mono {
+  font-family: var(--font-mono), ui-monospace, monospace;
+}
+
+/* Film grain over the whole page. */
+.lp-grain::after {
+  content: '';
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  opacity: 0.07;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.lp-gold-text {
+  background: linear-gradient(100deg, var(--gold-deep) 0%, var(--gold-hi) 35%, var(--gold) 60%, var(--gold-hi) 85%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: lp-shine 7s ease-in-out infinite;
+}
+@keyframes lp-shine {
+  50% {
+    background-position: 100% 0;
+  }
+}
+
+/* ---------- Globe ---------- */
+/* Warm halo behind the Earth plus a tilted orbit with a satellite riding it. */
+.lp-globe-halo {
+  position: absolute;
+  inset: 6%;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(211, 176, 108, 0.32), rgba(211, 176, 108, 0.06) 55%, transparent 70%);
+  filter: blur(30px);
+}
+.lp-orbit {
+  position: absolute;
+  inset: -4% -10%;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  transform: rotateX(74deg) rotateZ(-16deg);
+  pointer-events: none;
+}
+.lp-orbit::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px;
+  border-radius: 999px;
+  background: var(--gold-hi);
+  box-shadow: 0 0 16px 4px rgba(242, 219, 163, 0.75);
+  offset-path: ellipse(50% 50% at 50% 50%);
+  offset-distance: 0%;
+  animation: lp-orbit 14s linear infinite;
+}
+@keyframes lp-orbit {
+  to {
+    offset-distance: 100%;
+  }
+}
+
+.lp-float {
+  animation: lp-float 7s ease-in-out infinite;
+}
+@keyframes lp-float {
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
+/* ---------- Marquee ---------- */
+.lp-marquee {
+  mask: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+}
+.lp-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: lp-marquee 40s linear infinite;
+}
+@keyframes lp-marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+/* ---------- Cards ---------- */
+.lp-card {
+  position: relative;
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent 60%), var(--ink-2);
+  border-radius: 28px;
+  transition:
+    border-color 300ms,
+    transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.lp-card:hover {
+  border-color: var(--line-strong);
+  transform: translateY(-3px);
+}
+.lp-card-glow {
+  background:
+    radial-gradient(120% 80% at 100% 0%, rgba(211, 176, 108, 0.16), transparent 55%),
+    var(--ink-2);
+}
+
+.lp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: 999px;
+  padding: 0.9rem 1.5rem;
+  font-weight: 700;
+  font-size: 0.95rem;
+  transition:
+    transform 200ms,
+    box-shadow 300ms,
+    background 300ms;
+}
+.lp-btn:focus-visible {
+  outline: 2px solid var(--gold-hi);
+  outline-offset: 3px;
+}
+.lp-btn-gold {
+  color: #1a1408;
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold));
+  box-shadow:
+    0 10px 40px -10px rgba(211, 176, 108, 0.7),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+.lp-btn-gold:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 18px 50px -10px rgba(211, 176, 108, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+.lp-btn-ghost {
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+}
+.lp-btn-ghost:hover {
+  background: rgba(211, 176, 108, 0.08);
+}
+
+/* ---------- Chat ---------- */
+.lp-msg {
+  animation: lp-pop 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes lp-pop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+}
+.lp-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--muted);
+  animation: lp-typing 1.2s infinite ease-in-out;
+}
+.lp-dot:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.lp-dot:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes lp-typing {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+/* ---------- Reveal on scroll (only once JS has marked the page ready) ---------- */
+.lp-ready [data-reveal] {
+  opacity: 0;
+  transform: translateY(28px);
+  transition:
+    opacity 900ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 900ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: var(--d, 0ms);
+}
+.lp-ready [data-reveal].is-in {
+  opacity: 1;
+  transform: none;
+}
+
+/* Hero entrance */
+.lp-rise {
+  animation: lp-rise 1100ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes lp-rise {
+  from {
+    opacity: 0;
+    transform: translateY(36px);
+    filter: blur(6px);
+  }
+}
+
+.lp-faq summary {
+  list-style: none;
+  cursor: pointer;
+}
+.lp-faq summary::-webkit-details-marker {
+  display: none;
+}
+.lp-faq[open] .lp-faq-plus {
+  transform: rotate(45deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-root *,
+  .lp-root *::before,
+  .lp-root *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .lp-ready [data-reveal] {
+    opacity: 1;
+    transform: none;
+  }
+}

@@ -17,6 +17,7 @@
     "@photostructure/tz-lookup": "^11.7.0",
     "baileys": "^7.0.0-rc14",
     "better-sqlite3": "^13.0.3",
+    "cobe": "^2.0.1",
     "drizzle-orm": "^0.45.4",
     "imapflow": "^2.5.9",
     "libphonenumber-js": "^1.13.15",

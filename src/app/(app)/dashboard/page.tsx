@@ -5,9 +5,9 @@ import { getCurrentUser } from '@/lib/auth/current-user'
 import { getDb } from '@/lib/db/client'
 import { getDashboardData } from '@/lib/dashboard/stats'
 import { getOutreachQueue } from '@/lib/outreach/queue'
-import { ActivityChart } from './activity-chart'
-import { CountUp } from './count-up'
-import { LeadStatusChart } from './lead-status-chart'
+import { ActivityChart } from '../activity-chart'
+import { CountUp } from '../count-up'
+import { LeadStatusChart } from '../lead-status-chart'
 
 export const dynamic = 'force-dynamic'
 

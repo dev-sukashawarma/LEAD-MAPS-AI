@@ -8,7 +8,8 @@ const PUBLIC_PATHS = ['/login', '/privacy', '/api/auth/login', '/api/webhook/wha
 
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl
-  if (PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+  // The landing page at the root is public; the dashboard lives at /dashboard.
+  if (pathname === '/' || PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
     return NextResponse.next()
   }
 
@@ -22,7 +23,7 @@ export async function proxy(request: NextRequest) {
     return NextResponse.json({ error: 'Belum login' }, { status: 401 })
   }
   const loginUrl = new URL('/login', request.url)
-  if (pathname !== '/') loginUrl.searchParams.set('next', `${pathname}${search}`)
+  if (pathname !== '/dashboard') loginUrl.searchParams.set('next', `${pathname}${search}`)
   return NextResponse.redirect(loginUrl)
 }
 
