@@ -541,7 +541,7 @@ export default async function LandingPage() {
               aria-hidden="true"
               className="pointer-events-none absolute top-[58%] left-1/2 w-[52rem] max-w-[160%] -translate-x-1/2 opacity-70"
             >
-              <Globe />
+              <Globe lite />
             </div>
             <div className="relative">
               <h2 className="mx-auto max-w-4xl text-4xl leading-[1] font-extrabold tracking-[-0.035em] sm:text-7xl">

@@ -86,8 +86,11 @@ const phiFor = (lng: number) => Math.PI - ((lng * Math.PI) / 180 - Math.PI / 2)
 
 const GOLD: [number, number, number] = [0.95, 0.78, 0.45]
 
-/** A slowly turning dotted Earth with gold lead pins and light racing along cables; drag to spin it. */
-export function Globe({ className = '' }: { className?: string }) {
+/**
+ * A slowly turning dotted Earth with gold lead pins and light racing along cables; drag to spin it.
+ * `lite` is for a decorative copy (the footer horizon): lower resolution, fewer dots, 30 fps.
+ */
+export function Globe({ className = '', lite = false }: { className?: string; lite?: boolean }) {
   const wrap = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const overlay = useRef<HTMLCanvasElement>(null)
@@ -100,7 +103,9 @@ export function Globe({ className = '' }: { className?: string }) {
     if (!box || !el || !fx || !ctx) return
 
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    // Pixels cost GPU time on every frame: 1.5x is sharp enough, the decorative copy gets 1x.
+    const dpr = lite ? 1 : Math.min(window.devicePixelRatio || 1, 1.5)
+    const minFrameMs = lite ? 1000 / 30 : 0
     const size = box.offsetWidth
     let phi = phiFor(JAKARTA[1])
     let dragX: number | null = null
@@ -109,6 +114,8 @@ export function Globe({ className = '' }: { className?: string }) {
     let visible = true
     let raf = 0
     let t = 0
+    let last = 0
+    let frameNo = 0
 
     fx.width = size * dpr
     fx.height = size * dpr
@@ -131,7 +138,7 @@ export function Globe({ className = '' }: { className?: string }) {
       theta: THETA,
       dark: 1,
       diffuse: 1.25,
-      mapSamples: 18000,
+      mapSamples: lite ? 9000 : 14000,
       mapBrightness: 9,
       mapBaseBrightness: 0.02,
       baseColor: [0.2, 0.16, 0.11],
@@ -143,22 +150,28 @@ export function Globe({ className = '' }: { className?: string }) {
     })
 
     // Mirrors cobe's own projection: rotate by phi/theta, drop what is behind the globe.
-    const project = (p: V3, ph: number) => {
-      const cp = Math.cos(ph)
-      const sp = Math.sin(ph)
-      const ct = Math.cos(THETA)
-      const st = Math.sin(THETA)
+    const ct = Math.cos(THETA)
+    const st = Math.sin(THETA)
+    const project = (p: V3, cp: number, sp: number, out: { x: number; y: number; on: boolean }) => {
       const x = cp * p[0] + sp * p[2]
       const y = sp * st * p[0] + ct * p[1] - cp * st * p[2]
       const depth = -sp * ct * p[0] + st * p[1] + cp * ct * p[2]
-      return { x: ((x + 1) / 2) * size, y: ((1 - y) / 2) * size, on: depth >= 0 || x * x + y * y >= RADIUS * RADIUS }
+      out.x = ((x + 1) / 2) * size
+      out.y = ((1 - y) / 2) * size
+      out.on = depth >= 0 || x * x + y * y >= RADIUS * RADIUS
     }
+
+    // Projected points are reused every frame instead of allocating hundreds of objects.
+    const projected = routes.map((r) => r.pts.map(() => ({ x: 0, y: 0, on: false })))
 
     const drawOverlay = (ph: number) => {
       ctx.clearRect(0, 0, size, size)
       ctx.lineCap = 'round'
-      for (const r of routes) {
-        const pts = r.pts.map((p) => project(p, ph))
+      const cp = Math.cos(ph)
+      const sp = Math.sin(ph)
+      routes.forEach((r, ri) => {
+        const pts = projected[ri]
+        r.pts.forEach((p, i) => project(p, cp, sp, pts[i]))
 
         // The cable itself: a faint gold thread, broken where it passes behind the Earth.
         ctx.beginPath()
@@ -176,7 +189,7 @@ export function Globe({ className = '' }: { className?: string }) {
         ctx.lineWidth = r.hot ? 1.1 : 0.8
         ctx.stroke()
 
-        if (reduced) continue
+        if (reduced) return
 
         // The flash: a bright head with a fading tail running from Jakarta outwards.
         const cycle = r.travel + r.gap
@@ -184,10 +197,10 @@ export function Globe({ className = '' }: { className?: string }) {
         const head = local / r.travel
         const color = r.hot ? '255,236,190' : '242,219,163'
 
+        // No canvas shadowBlur here: blurring dozens of segments every frame made scrolling stutter.
+        // The glow is a soft dot drawn once at the head instead.
         ctx.save()
         ctx.globalCompositeOperation = 'lighter'
-        ctx.shadowColor = `rgba(${color},0.9)`
-        ctx.shadowBlur = r.hot ? 14 : 9
         if (head <= 1 + TAIL) {
           const from = Math.max(0, head - TAIL)
           const to = Math.min(1, head)
@@ -207,6 +220,10 @@ export function Globe({ className = '' }: { className?: string }) {
           }
           const h = pts[Math.min(SAMPLES, Math.round(to * SAMPLES))]
           if (head <= 1 && h.on) {
+            ctx.fillStyle = `rgba(${color},0.18)`
+            ctx.beginPath()
+            ctx.arc(h.x, h.y, r.hot ? 9 : 6, 0, Math.PI * 2)
+            ctx.fill()
             ctx.fillStyle = `rgba(${color},1)`
             ctx.beginPath()
             ctx.arc(h.x, h.y, r.hot ? 3 : 2.2, 0, Math.PI * 2)
@@ -219,7 +236,6 @@ export function Globe({ className = '' }: { className?: string }) {
         const end = pts[SAMPLES]
         if (since >= 0 && since < 1 && end.on) {
           const q = since
-          ctx.shadowBlur = 0
           ctx.strokeStyle = `rgba(${color},${(1 - q).toFixed(3)})`
           ctx.lineWidth = 1.6
           ctx.beginPath()
@@ -231,20 +247,28 @@ export function Globe({ className = '' }: { className?: string }) {
           ctx.fill()
         }
         ctx.restore()
-      }
+      })
     }
 
-    const frame = () => {
-      if (visible) {
-        t += 1 / 60
-        if (dragX === null) {
-          velocity *= 0.95
-          phi += (reduced ? 0 : 0.0024) + velocity
-        }
-        globe.update({ phi: phi + dragDelta, markers: markers() })
-        drawOverlay(phi + dragDelta)
-      }
+    const frame = (now: number) => {
       raf = requestAnimationFrame(frame)
+      if (!visible || document.hidden) {
+        last = 0
+        return
+      }
+      if (last && now - last < minFrameMs) return
+      // Advance by real time, so a dropped frame keeps the motion steady instead of stalling it.
+      const steps = last ? Math.min(now - last, 100) / (1000 / 60) : 1
+      last = now
+      t += steps / 60
+      if (dragX === null) {
+        velocity *= 0.95 ** steps
+        phi += ((reduced ? 0 : 0.0024) + velocity) * steps
+      }
+      // Pins breathe slowly; re-sending them to the GPU every few frames is enough.
+      const pinsDue = !lite && frameNo++ % 4 === 0
+      globe.update(pinsDue ? { phi: phi + dragDelta, markers: markers() } : { phi: phi + dragDelta })
+      drawOverlay(phi + dragDelta)
     }
     raf = requestAnimationFrame(frame)
     requestAnimationFrame(() => {
@@ -284,7 +308,7 @@ export function Globe({ className = '' }: { className?: string }) {
       el.removeEventListener('pointercancel', up)
       globe.destroy()
     }
-  }, [])
+  }, [lite])
 
   const fade = 'opacity-0 transition-opacity duration-[1600ms]'
   return (
