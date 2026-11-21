@@ -42,16 +42,33 @@
 }
 
 .lp-gold-text {
-  background: linear-gradient(100deg, var(--gold-deep) 0%, var(--gold-hi) 35%, var(--gold) 60%, var(--gold-hi) 85%);
-  background-size: 200% 100%;
+  background: linear-gradient(
+    120deg,
+    var(--gold-deep) 0%,
+    var(--gold) 20%,
+    var(--gold-hi) 40%,
+    #ffffff 50%,
+    var(--gold-hi) 60%,
+    var(--gold) 80%,
+    var(--gold-deep) 100%
+  );
+  background-size: 220% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: lp-shine 7s ease-in-out infinite;
+  animation: lp-shine 6s ease-in-out infinite;
+  display: inline-block;
+  filter: drop-shadow(0 2px 14px rgba(211, 176, 108, 0.2));
 }
 @keyframes lp-shine {
+  0% {
+    background-position: 0% 50%;
+  }
   50% {
-    background-position: 100% 0;
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
   }
 }
 
@@ -155,17 +172,51 @@
   outline-offset: 3px;
 }
 .lp-btn-gold {
+  position: relative;
+  overflow: hidden;
   color: #1a1408;
   background: linear-gradient(180deg, var(--gold-hi), var(--gold));
   box-shadow:
-    0 10px 40px -10px rgba(211, 176, 108, 0.7),
-    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+    0 10px 40px -10px rgba(211, 176, 108, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.15);
+}
+.lp-btn-gold::after {
+  content: '';
+  position: absolute;
+  top: -50%;
+  left: 0;
+  width: 100%;
+  height: 200%;
+  background: linear-gradient(
+    105deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.08) 35%,
+    rgba(255, 255, 255, 0.35) 50%,
+    rgba(255, 255, 255, 0.08) 65%,
+    transparent 80%
+  );
+  filter: blur(2px);
+  transform: translate3d(-140%, 0, 0);
+  animation: lp-btn-shimmer 5s cubic-bezier(0.25, 1, 0.5, 1) infinite;
+  pointer-events: none;
+}
+@keyframes lp-btn-shimmer {
+  0% {
+    transform: translate3d(-140%, 0, 0);
+  }
+  30% {
+    transform: translate3d(140%, 0, 0);
+  }
+  100% {
+    transform: translate3d(140%, 0, 0);
+  }
 }
 .lp-btn-gold:hover {
   transform: translateY(-2px);
   box-shadow:
     0 18px 50px -10px rgba(211, 176, 108, 0.85),
-    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+    inset 0 1px 0 rgba(255, 255, 255, 0.7);
 }
 .lp-btn-ghost {
   color: var(--text);
@@ -247,6 +298,8 @@
 }
 .lp-faq[open] .lp-faq-plus {
   transform: rotate(45deg);
+  background: rgba(211, 176, 108, 0.15);
+  border-color: var(--gold);
 }
 
 @media (prefers-reduced-motion: reduce) {

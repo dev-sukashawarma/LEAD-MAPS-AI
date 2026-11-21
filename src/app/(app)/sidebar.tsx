@@ -43,11 +43,11 @@ function applyTheme(theme: Theme) {
 
 function Brand() {
   return (
-    <Link href="/dashboard" className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-white">
-      <span className="grid h-9 w-9 place-items-center rounded-xl bg-amber-500">
-        <MapPinIcon />
-      </span>
-      LeadMap-AI
+    <Link href="/dashboard" className="flex items-center gap-2 text-base font-bold tracking-tight text-white">
+      <div className="flex flex-col">
+        <span className="leading-tight">Bot Pencari Buyer</span>
+        <span className="text-[10px] font-normal text-stone-400">bot24jam.com</span>
+      </div>
     </Link>
   )
 }

@@ -40,21 +40,21 @@ export default function LoginPage() {
     <main className="grid min-h-screen lg:grid-cols-2">
       <section className="relative hidden overflow-hidden bg-sidebar p-12 text-white lg:flex lg:flex-col lg:justify-between">
         <div className="flex items-center gap-2 text-lg font-bold tracking-tight">
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-amber-500">
-            <MapPinIcon />
-          </span>
-          LeadMap-AI
+          <div className="flex flex-col">
+            <span className="leading-tight">Bot Pencari Buyer</span>
+            <span className="text-[10px] font-mono text-stone-400">bot24jam.com</span>
+          </div>
         </div>
         <div className="relative z-10 max-w-md space-y-4">
           <h1 className="text-4xl font-bold leading-tight">
-            Temukan lead bisnis, <span className="text-amber-400">hubungi otomatis.</span>
+            Bisnis jalan 24 jam, <span className="text-amber-400">tanpa nambah orang.</span>
           </h1>
           <p className="text-sm text-stone-400">
-            Cari bisnis dari Google Maps berdasarkan kata kunci dan negara, simpan yang relevan, lalu jalankan
-            kampanye WhatsApp dengan balasan AI.
+            Cari calon pembeli dari Google Maps otomatis, validasi nomor WhatsApp, lalu jalankan
+            outreach dan balasan cerdas 24 jam dengan AI.
           </p>
         </div>
-        <p className="text-xs text-stone-500">© LeadMap-AI</p>
+        <p className="text-xs text-stone-500">© Bot Pencari Buyer · bot24jam.com</p>
         <div className="absolute -right-24 -bottom-24 h-96 w-96 rounded-full bg-amber-500/20 blur-3xl" />
         <div className="absolute top-1/3 -right-10 h-56 w-56 rounded-full border-[28px] border-amber-500/30" />
       </section>

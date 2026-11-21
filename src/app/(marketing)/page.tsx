@@ -8,9 +8,9 @@ import { Globe } from './globe'
 import './landing.css'
 
 export const metadata: Metadata = {
-  title: 'LeadMap-AI — Temukan lead dari peta, biarkan AI yang menyapa',
+  title: 'Bot Pencari Buyer — Robot Pencari Calon Pembeli Otomatis 24 Jam (bot24jam.com)',
   description:
-    'Cari ribuan bisnis dari Google Maps per negara, kota, sampai kecamatan. Simpan lead, lalu biarkan AI menyapa dan membalas lewat WhatsApp dan Email — 24 jam.',
+    'Robot AI yang menyapu Google Maps kota demi kota, memvalidasi nomor WhatsApp, lalu menyapa dan membalas prospek 24 jam nonstop tanpa nambah orang.',
 }
 
 const serif = Instrument_Serif({ subsets: ['latin'], weight: '400', style: ['normal', 'italic'], variable: '--font-serif' })
@@ -37,56 +37,60 @@ const STEPS = [
   {
     n: '01',
     title: 'Cari di peta',
-    body: 'Ketik kata kunci, pilih negara — kota dan kecamatan opsional. LeadMap menyapu kota demi kota sampai kuota terpenuhi, tanpa kamu atur radius.',
+    body: 'Ketik kata kunci bisnis dan wilayah. Bot Pencari Buyer menyapu kota demi kota di Google Maps sampai kuota terpenuhi tanpa perlu atur radius manual.',
     meta: 'kata kunci · negara · kota · kecamatan',
   },
   {
     n: '02',
-    title: 'Simpan & perkaya',
-    body: 'Pilih lead yang relevan. Nomor telepon dinormalisasi, website dibaca untuk profil bisnis, dan pencarian investor dicek keasliannya.',
-    meta: 'telepon · website · profil · verifikasi',
+    title: 'Validasi & saring kontak',
+    body: 'Pilih lead yang relevan. Nomor telepon WhatsApp dinormalisasi, website dibaca untuk merangkum profil bisnis calon pembeli secara otomatis.',
+    meta: 'telepon WA · website · profil · verifikasi',
   },
   {
     n: '03',
-    title: 'AI yang menyapa',
-    body: 'Pesan pembuka terkirim dengan tempo aman, lalu AI membalas setiap jawaban di WhatsApp dan Email — dan follow-up otomatis bila sepi.',
-    meta: 'opener · balasan AI · follow-up',
+    title: 'Bot AI yang menyapa',
+    body: 'Pesan pembuka terkirim dengan tempo aman, lalu AI membalas setiap jawaban calon buyer di WhatsApp dan Email — lengkap dengan follow-up otomatis.',
+    meta: 'opener · balasan AI · follow-up 24 jam',
   },
 ]
 
 const CONTROLS = [
-  ['Batas harian & jeda per nomor', 'Tempo kirim yang manusiawi, ribuan opener tetap jalan 24 jam.'],
-  ['Jam kirim sesuai zona waktu lead', 'Atau buka 24 jam penuh — kamu yang pilih.'],
-  ['Saklar utama AI', 'Satu klik menghentikan semua pengiriman AI seketika.'],
-  ['Ambil alih kapan saja', 'Ubah percakapan ke mode manual dan balas sendiri.'],
-  ['Permintaan STOP dihormati', 'Lead yang menolak tidak akan dihubungi lagi.'],
-  ['Login terpisah per tim', 'Setiap akun punya data, lead, dan kampanyenya sendiri.'],
+  ['Batas harian & jeda per nomor', 'Tempo kirim yang manusiawi, ribuan pesan tetap aman dan terjaga 24 jam.'],
+  ['Jam kirim sesuai zona waktu lead', 'Menyesuaikan jam kerja lokal atau buka 24 jam penuh — kamu yang tentukan.'],
+  ['Saklar utama AI (Kill Switch)', 'Satu klik menghentikan semua pengiriman dan balasan AI seketika.'],
+  ['Ambil alih kapan saja', 'Ubah percakapan ke mode manual langsung dan balas sendiri dari dashboard.'],
+  ['Permintaan STOP dihormati', 'Calon prospek yang minta berhenti otomatis tidak akan dihubungi lagi.'],
+  ['Kontrol & data 100% milikmu', 'Data tersimpan di sistem lokalmu, tanpa langganan bulanan SaaS yang mengunci data.'],
 ]
 
 const FAQ = [
   [
-    'Dari mana data lead diambil?',
-    'Dari Google Maps lewat Places API resmi. Kamu menentukan kata kunci, negara, lalu opsional kota atau kecamatan; LeadMap menyapu kota-kota terbesar secara berurutan sampai jumlah hasil yang kamu minta tercapai.',
+    'Apa itu Bot Pencari Buyer?',
+    'Bot Pencari Buyer adalah robot otomatis yang dirancang khusus untuk mencari calon pelanggan di Google Maps, menyaring kontak yang valid, lalu menyapa dan membalas pesan mereka lewat WhatsApp & Email secara cerdas selama 24 jam nonstop.',
   ],
   [
-    'Berapa banyak lead per pencarian?',
-    'Hingga 500 lead unik per pencarian, dengan nama, alamat, kategori, kota, dan nomor telepon. Hasil duplikat otomatis disaring.',
+    'Dari mana data calon pembeli diambil?',
+    'Dari Google Maps lewat Places API resmi. Kamu cukup menentukan kata kunci (misal: "kafe", "distributor"), negara, lalu kota atau kecamatan. Bot akan menyisir data bisnis terlengkap dan terbaru.',
   ],
   [
-    'Bisakah memakai beberapa nomor WhatsApp?',
-    'Bisa. Hubungkan beberapa nomor lewat QR atau kode pairing. Tiap nomor punya batas hariannya sendiri, dan AI hanya membalas percakapan yang dibuka oleh nomor tersebut.',
+    'Apakah nomor WhatsApp aman dari blokir?',
+    'Sangat aman. Bot menggunakan sistem jeda manusiawi (60–90 detik antar pesan) dan batas harian yang bisa kamu atur, sehingga tidak terdeteksi sebagai spam broadcast massal.',
   ],
   [
-    'Apakah AI bisa kirim foto produk?',
-    'Bisa. Unggah foto produk dan promo sekali, lalu AI mengirimkannya ketika lead memintanya di tengah percakapan.',
+    'Bagaimana dengan biaya token AI dan Google Maps-nya?',
+    'Aplikasi ini menggunakan API key milikmu sendiri (BYOK - Bring Your Own Key). Google memberikan saldo gratis $200 setiap bulan (cukup untuk puluhan ribu pencarian), dan token AI (OpenAI/OpenRouter) sangat murah, hanya beberapa rupiah per chat.',
   ],
   [
-    'Bagaimana kalau ada lead yang serius?',
-    'Saat lead terlihat hangat atau butuh manusia, notifikasi Telegram dikirim ke satu atau beberapa anggota tim. Ambil alih percakapan, dan AI berhenti di chat itu.',
+    'Apakah AI bisa kirim foto produk atau katalog?',
+    'Bisa! Cukup unggah foto produk dan promo di dashboard, bot AI akan otomatis melampirkan foto tersebut saat calon buyer meminta katalog atau contoh produk.',
   ],
   [
-    'Apakah bisa lewat email juga?',
-    'Ya. Hubungkan Gmail (OAuth) atau akun IMAP/SMTP, lalu Email AI mengirim pembuka dan membalas utas email seperti di WhatsApp.',
+    'Berapa harga pembelian Bot Pencari Buyer?',
+    'Saat ini ada promo terbatas: dari harga normal Rp 299.000, kamu cukup membayar Rp 99.000 (sekali bayar, akses seumur hidup) tanpa biaya langganan bulanan.',
+  ],
+  [
+    'Bagaimana kalau ada calon pembeli yang serius ingin beli?',
+    'Saat buyer tertarik atau mengirim bukti transfer, kamu langsung menerima notifikasi Telegram instan dan status obrolan berubah menjadi "Perlu Dibalas Manusia" agar kamu bisa closing langsung.',
   ],
 ]
 
@@ -110,8 +114,11 @@ function Eyebrow({ children }: { children: ReactNode }) {
 function Pin({ className = '' }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" className={className} aria-hidden="true">
-      <path d="M12 21s-7-6.1-7-11.5a7 7 0 0 1 14 0C19 14.9 12 21 12 21Z" />
-      <circle cx="12" cy="9.5" r="2.5" />
+      <rect x="3" y="11" width="18" height="10" rx="2" />
+      <circle cx="12" cy="5" r="2" />
+      <path d="M12 7v4" />
+      <line x1="8" y1="16" x2="8" y2="16.01" />
+      <line x1="16" y1="16" x2="16.01" y2="16.01" />
     </svg>
   )
 }
@@ -126,13 +133,13 @@ function Arrow() {
 
 function Logo() {
   return (
-    <Link href="/" className="flex items-center gap-2.5 text-lg font-bold tracking-tight">
-      <span className="grid h-9 w-9 place-items-center rounded-xl bg-(--gold) text-[#1a1408]">
-        <Pin />
-      </span>
-      <span>
-        LeadMap<span className="text-(--gold)">-AI</span>
-      </span>
+    <Link href="/" className="flex items-center gap-2 text-lg font-bold tracking-tight">
+      <div className="flex flex-col">
+        <span className="leading-tight">
+          Bot Pencari <span className="lp-gold-text font-bold">Buyer</span>
+        </span>
+        <span className="text-[10px] font-mono tracking-wider text-(--muted)">bot24jam.com</span>
+      </div>
     </Link>
   )
 }
@@ -150,10 +157,12 @@ export default async function LandingPage() {
         <nav className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6 lg:px-10">
           <Logo />
           <div className="hidden items-center gap-8 text-sm text-(--muted) md:flex">
+            <a href="#hero" className="transition hover:text-(--text)">Beranda</a>
             <a href="#cara-kerja" className="transition hover:text-(--text)">Cara kerja</a>
             <a href="#fitur" className="transition hover:text-(--text)">Fitur</a>
             <a href="#kendali" className="transition hover:text-(--text)">Kendali</a>
             <a href="#faq" className="transition hover:text-(--text)">FAQ</a>
+            <a href="#harga" className="transition hover:text-(--text)">Harga</a>
           </div>
           <Link href={appHref} className="lp-btn lp-btn-gold !px-5 !py-2.5 text-sm">
             {loggedIn ? 'Dashboard' : 'Masuk'} <Arrow />
@@ -163,7 +172,7 @@ export default async function LandingPage() {
 
       <main>
         {/* ---------- Hero ---------- */}
-        <div className="relative">
+        <div id="hero" className="relative scroll-mt-20">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_50%_at_75%_30%,rgba(211,176,108,0.16),transparent_70%),radial-gradient(40%_40%_at_0%_100%,rgba(140,106,48,0.18),transparent_70%)]"
@@ -172,31 +181,31 @@ export default async function LandingPage() {
           <Section className="grid items-center gap-16 pt-14 pb-20 lg:h-[calc(100svh-4.6rem)] lg:min-h-[36rem] lg:grid-cols-[1.15fr_1fr] lg:gap-8 lg:py-[4vh]">
             <div className="relative z-10">
               <p className="lp-rise lp-mono mb-7 inline-flex items-center gap-2 rounded-full border border-(--line-strong) bg-(--ink-2) px-3.5 py-1.5 text-[11px] lg:mb-[3vh] tracking-wider text-(--muted)">
-                <span className="text-(--gold-hi)">6°12′S 106°50′E</span> · Google Maps × WhatsApp × AI
+                <span className="text-(--gold-hi)">⚡ BOT PENCARI BUYER</span> · bot24jam.com · Google Maps × WA AI
               </p>
               <h1
                 className="lp-rise text-[2.75rem] leading-[0.98] font-extrabold tracking-[-0.035em] sm:text-6xl lg:text-[clamp(3rem,8.6vh,5.4rem)]"
                 style={{ ['--d' as string]: '80ms' }}
               >
-                Peta penuh
+                Bisnis lo jalan 24 jam.
                 <br />
-                calon pembeli.
+                Tanpa nambah orang.
                 <br />
-                <span className="lp-serif lp-gold-text text-[1.12em] font-normal tracking-[-0.02em] italic">
-                  AI yang menyapa duluan.
+                <span className="lp-serif lp-gold-text text-[1.08em] font-normal tracking-[-0.02em] italic">
+                  Bot Pencari Buyer otomatis.
                 </span>
               </h1>
               <p
                 className="lp-rise mt-8 max-w-xl text-base leading-relaxed text-(--muted) sm:text-lg lg:mt-[3vh] lg:text-[clamp(0.95rem,2.1vh,1.125rem)]"
                 style={{ ['--d' as string]: '180ms' }}
               >
-                LeadMap-AI menyapu Google Maps kota demi kota untuk menemukan bisnis yang kamu cari, lalu
-                mengirim pesan pembuka dan membalas setiap jawaban lewat WhatsApp dan Email —{' '}
-                <span className="text-(--text)">siang dan malam, tanpa kamu pegang HP.</span>
+                Robot AI yang menyapu Google Maps kota demi kota untuk menemukan calon pembeli potensial,
+                memvalidasi nomor WhatsApp, lalu mengirim pesan pembuka dan membalas obrolan —{' '}
+                <span className="text-(--text)">24 jam nonstop, tanpa kamu pegang HP.</span>
               </p>
               <div className="lp-rise mt-10 flex flex-wrap gap-3 lg:mt-[4vh]" style={{ ['--d' as string]: '280ms' }}>
                 <Link href={appHref} className="lp-btn lp-btn-gold">
-                  Mulai cari lead <Arrow />
+                  Mulai cari buyer <Arrow />
                 </Link>
                 <a href="#cara-kerja" className="lp-btn lp-btn-ghost">
                   Lihat cara kerjanya
@@ -208,8 +217,8 @@ export default async function LandingPage() {
               >
                 {[
                   ['500', 'lead / pencarian'],
-                  ['24/7', 'opener & balasan'],
-                  ['2', 'kanal: WA + Email'],
+                  ['24/7', 'bot standby nonstop'],
+                  ['100%', 'privasi & milikmu'],
                 ].map(([v, l]) => (
                   <div key={l}>
                     <dt className="lp-serif text-3xl text-(--gold-hi) sm:text-4xl">{v}</dt>
@@ -299,7 +308,7 @@ export default async function LandingPage() {
                 Sapu satu negara, sampai ke kecamatan.
               </h3>
               <p className="mt-4 max-w-md leading-relaxed text-(--muted)">
-                Tanpa kota, LeadMap menyisir 200 kota terbesar berurutan populasi. Pilih kota untuk fokus, atau
+                Tanpa kota, Bot Pencari Buyer menyisir 200 kota terbesar berurutan populasi. Pilih kota untuk fokus, atau
                 turun ke kecamatan untuk promosi yang benar-benar lokal.
               </p>
               <div className="mt-10 rounded-2xl border border-(--line) bg-(--ink) p-4 sm:p-5">
@@ -521,12 +530,95 @@ export default async function LandingPage() {
                 <summary className="flex items-center justify-between gap-6 py-5 text-base font-semibold sm:text-lg">
                   {q}
                   <span className="lp-faq-plus grid h-8 w-8 shrink-0 place-items-center rounded-full border border-(--line-strong) text-(--gold-hi) transition-transform duration-300">
-                    +
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <line x1="12" y1="5" x2="12" y2="19" />
+                      <line x1="5" y1="12" x2="19" y2="12" />
+                    </svg>
                   </span>
                 </summary>
                 <p className="pb-6 leading-relaxed text-(--muted)">{a}</p>
               </details>
             ))}
+          </div>
+        </Section>
+
+        {/* ---------- Pricing Card Section ---------- */}
+        <Section id="harga" className="scroll-mt-20 pb-28 lg:pb-36">
+          <div data-reveal className="text-center">
+            <div className="flex justify-center">
+              <Eyebrow>Harga Investasi</Eyebrow>
+            </div>
+            <h2 className="mt-5 text-4xl font-extrabold tracking-[-0.03em] sm:text-5xl">
+              Satu kali bayar. <span className="lp-serif font-normal text-(--gold-hi) italic">Akses selamanya.</span>
+            </h2>
+            <p className="mx-auto mt-4 max-w-lg text-(--muted)">
+              Tanpa biaya langganan bulanan yang memberatkan. Dapatkan bot otomatis yang bekerja 24 jam nonstop mencari calon pembeli.
+            </p>
+          </div>
+
+          <div className="mx-auto mt-14 max-w-lg">
+            <div
+              data-reveal
+              className="lp-card lp-card-glow relative overflow-hidden rounded-[32px] border border-(--gold)/50 bg-gradient-to-b from-(--ink-3) to-(--ink-2) p-8 shadow-[0_20px_60px_-15px_rgba(211,176,108,0.25)] sm:p-10"
+            >
+              {/* Card top banner */}
+              <div className="flex items-center justify-between gap-3">
+                <span className="lp-mono rounded-full border border-(--gold)/40 bg-(--gold)/10 px-3.5 py-1 text-xs font-semibold tracking-wider text-(--gold-hi) uppercase">
+                  Akses Penuh · Lifetime
+                </span>
+                <span className="rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1 text-xs font-bold text-red-400">
+                  Hemat 67%
+                </span>
+              </div>
+
+              {/* Price */}
+              <div className="mt-8 border-b border-(--line) pb-8">
+                <div className="flex items-baseline gap-3">
+                  <span className="text-lg text-(--muted) line-through decoration-red-400/80">
+                    Rp 299.000
+                  </span>
+                  <span className="lp-serif text-5xl font-extrabold text-(--gold-hi) sm:text-6xl">
+                    Rp 99.000
+                  </span>
+                </div>
+                <p className="mt-2 text-xs text-(--muted)">
+                  Sekali bayar · Akses penuh seumur hidup tanpa biaya langganan bulanan
+                </p>
+              </div>
+
+              {/* Features checklist */}
+              <ul className="mt-8 space-y-3.5 text-sm">
+                {[
+                  'Scraper Google Maps unlimited kota & pencarian',
+                  'Validasi & normalisasi nomor WhatsApp otomatis',
+                  'Bot AI auto-reply WhatsApp & Email 24/7',
+                  'Kirim foto produk & promo otomatis saat diminta',
+                  'Notifikasi Telegram instan saat prospek siap closing',
+                  'Ekspor database lead ke CSV kapan saja',
+                  'Kontrol penuh & data 100% milikmu (BYOK)',
+                ].map((feat) => (
+                  <li key={feat} className="flex items-start gap-3">
+                    <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-(--gold) text-[10px] font-black text-[#1a1408]">
+                      ✓
+                    </span>
+                    <span>{feat}</span>
+                  </li>
+                ))}
+              </ul>
+
+              {/* Action Button */}
+              <div className="mt-10">
+                <Link
+                  href={appHref}
+                  className="lp-btn lp-btn-gold w-full justify-center !py-3.5 text-base shadow-[0_12px_36px_rgba(211,176,108,0.45)]"
+                >
+                  {loggedIn ? 'Buka Dashboard' : 'Beli Sekarang · Rp 99.000'} <Arrow />
+                </Link>
+                <p className="mt-3 text-center text-xs text-(--muted)">
+                  ⚡ Akses langsung aktif setelah transaksi berhasil
+                </p>
+              </div>
+            </div>
           </div>
         </Section>
 
@@ -554,7 +646,7 @@ export default async function LandingPage() {
               </p>
               <div className="mt-10 flex flex-wrap justify-center gap-3">
                 <Link href={appHref} className="lp-btn lp-btn-gold">
-                  {loggedIn ? 'Buka dashboard' : 'Masuk ke LeadMap-AI'} <Arrow />
+                  {loggedIn ? 'Buka dashboard' : 'Masuk ke Bot Pencari Buyer'} <Arrow />
                 </Link>
                 <a href="#fitur" className="lp-btn lp-btn-ghost">
                   Jelajahi fitur
@@ -568,7 +660,7 @@ export default async function LandingPage() {
       <footer className="border-t border-(--line)">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 py-8 text-sm text-(--muted) sm:flex-row sm:px-6 lg:px-10">
           <Logo />
-          <p className="lp-mono text-xs">© {new Date().getFullYear()} LeadMap-AI · Dibuat untuk tim sales yang tak mau menunggu.</p>
+          <p className="lp-mono text-xs">© {new Date().getFullYear()} Bot Pencari Buyer (bot24jam.com) · Bisnis jalan 24 jam tanpa nambah orang.</p>
           <Link href="/privacy" className="transition hover:text-(--text)">
             Kebijakan privasi
           </Link>

@@ -3,7 +3,13 @@ import { Plus_Jakarta_Sans } from 'next/font/google'
 import Script from 'next/script'
 import './globals.css'
 
-export const metadata: Metadata = { title: 'LeadMap-AI' }
+export const metadata: Metadata = {
+  title: 'Bot Pencari Buyer — bot24jam.com',
+  icons: {
+    icon: '/image/logo.jpg',
+    apple: '/image/logo.jpg',
+  },
+}
 
 const jakarta = Plus_Jakarta_Sans({ subsets: ['latin'], variable: '--font-jakarta' })
 
