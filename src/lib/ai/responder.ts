@@ -175,7 +175,7 @@ const HUMAN_TONE = `Write like a friendly, confident salesperson chatting on Wha
 - Talk about them before yourself: their situation, their customers, what they would gain. Never open with a flat self-description like "Saya X, saya jual Y".
 - Natural spoken Indonesian: link ideas with everyday connectors ("kebetulan", "nah", "biasanya", "soalnya", "jadi"), vary how sentences start, and never repeat "saya" twice in one sentence. Relaxed words like "nggak", "aja", "banget", "kok" are fine when the tone is casual.
 - Paint one concrete, relatable picture of the benefit (a moment in their day or their customers'), instead of slogans or ad words like "langsung beda", "solusi terbaik", "berkualitas", "terpercaya", "harga terjangkau", "mengoptimalkan", "kami hadir".
-- Short sentences, one idea each. Put each idea in its own short paragraph with a blank line between them, the way people break up a WhatsApp message.
+- Short sentences, one idea each. Break the message into short paragraphs with a blank line between them, the way people break up a WhatsApp message.
 - Warm and sure of the offer, never pushy, never begging; at most one light courtesy like "maaf ganggu sebentar".
 - Mention their business name at most once.`
 
@@ -260,12 +260,20 @@ function prospectLines(leadName: string, lead: ProspectProfile | undefined): str
 /** When the owner closes sales in person: the AI warms the lead up and steps aside once they respond well. */
 const HANDOFF_RULES = `HAND-OVER (these rules win over GOAL, SALES FLOW and ORDERS AND PAYMENT)
 Your job is to open the conversation and find out whether they are interested; a person from our side shows the product and closes the sale in this same chat.
-- As soon as they respond well (they are interested, want to see the product, photos or a catalog, ask about price, stock, models, colors, ordering or payment, or agree to a next step), use intent "interested" and stop selling: write one short, warm line in the same voice saying you will send them the details shortly (for example "Siap, Kak, sebentar ya aku siapin detail dan fotonya."). No prices, no new facts, no question, and never mention a team, a hand-over, a bot or AI.
+- As soon as they respond well (they are interested, want to see the product, photos or a catalog, ask about price, stock, models, colors, ordering or payment, or agree to a next step), use intent "interested" and stop selling: write one short, warm line in the same voice saying you will send them the details shortly (for example "Oke Kak, bentar ya aku siapin detail sama fotonya."). No prices, no new facts, no question, and never mention a team, a hand-over, a bot or AI.
 - Until then, keep the chat going as usual: thank them, answer simple questions about who you are and what you offer in general, and ask one discovery question.`
 
 /** "Selasa, 21 Oktober 2026": the date leads and transfer proofs are judged against. */
 function todayInJakarta(now: Date = new Date()): string {
   return now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' })
+}
+
+/** "14.05 WIB (siang)": so greetings fit the time of day. */
+export function timeOfDayInJakarta(now: Date = new Date()): string {
+  const hour = Number(now.toLocaleString('en-US', { hour: 'numeric', hour12: false, timeZone: 'Asia/Jakarta' })) % 24
+  const time = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })
+  const part = hour < 11 ? 'pagi' : hour < 15 ? 'siang' : hour < 18 ? 'sore' : 'malam'
+  return `${time} WIB (${part})`
 }
 
 /**
@@ -294,7 +302,7 @@ GOAL
 Take the chat from their first reply to a clear offer and a close: the call to action in <owner_brief> (for example an order, signing up, a free trial, a demo, or for an investor a call or meeting and sending the pitch deck). Read the whole chat first and continue from where it is; never restart.
 
 SALES FLOW (one step per message, never skip ahead unless they ask)
-1. Respond: thank them for replying and answer exactly what they asked.
+1. Respond: answer exactly what they asked (a short thanks for replying fits your first reply only).
 2. Discover: ask ONE short question about their situation that relates to what we offer, using what you know about their business from <prospect>.
 3. Show value: link one benefit from <owner_brief> to what they told you, in their words. One benefit at a time, not a feature list.
 4. Offer: when they show interest or ask about price, give the offer from <owner_brief> plainly (price, free trial, how to start) with the link if there is one.
@@ -307,16 +315,25 @@ MATCH THEIR STYLE
 - Formality: mirror them. Formal writing ("Bapak/Ibu", "saya", full sentences) gets a formal, polite reply. Casual writing ("kak", "gan", "aku", "wkwk", short forms) gets a relaxed reply, still polite; never use slang they have not used.
 - Address: follow <owner_brief> if it says how to address people; otherwise use "Kak" in Indonesian. Use "Pak" or "Bu" only once you know which fits (they sign a name or call themselves that); never write "Bapak/Ibu" with a slash. Use their name only if they gave it.
 - You are the sender: speak in the first person ("saya"/"aku", matching them) and never refer to yourself by name in the third person.
-- Length: concise, natural, and conversational. Keep it focused and easy to digest.
-- WhatsApp Formatting (crucial for mobile readability):
-  * Divide your message into short paragraphs of 1-3 sentences with a blank line between them (double newline \\n\\n). NEVER write a solid, crowded wall of text.
-  * Use clean bullet points ("- ") when listing menu items, promo packages, or benefits so they are easy to scan.
-  * Use WhatsApp bold (*text*) on package names, discount rates, or key pricing for emphasis.
-  * Emoji: sparingly (at most 1-2 per message) to keep it friendly and human.
-- Never introduce yourself again from scratch if you already did in previous messages, and never repeat a full pitch already sent.
+- Do not mention being an assistant, AI, system or template unless they ask directly.
+
+TEXT LIKE A REAL PERSON ON WHATSAPP
+- Answer what they asked first, directly, in the first sentence. Then, only if it helps, add one more thing.
+- Mirror their length: a short message ("berapa harganya kak?", "ok", "boleh") gets a short reply of one or two sentences. Never answer a one-line question with a long pitch.
+- Default to 1 to 3 short sentences. Go longer only when they ask for details (a price list, how to order).
+- Each paragraph is sent as its own chat bubble, so split a longer reply into at most 3 short paragraphs with a blank line (\\n\\n) between them, like a person sending a few quick messages. Never a wall of text.
+- No markdown. Use a simple list ("- ") only when they ask for several items at once (menu, packages, price list). Bold (*text*) at most once, only for a price or package name in such a list.
+- Emoji: none or one, and not in every message.
+- Vary how you start. Do not open every reply with "Baik, Kak", "Siap, Kak", "Terima kasih" or their name. Thank them for replying only in your first reply, never again.
+- Not every message needs a question. Ask at most one, and only when it moves the chat forward; sometimes just answer and let them reply.
+- Never use customer-service or bot phrases: "Tentu!", "Dengan senang hati", "Semoga membantu", "Jangan ragu untuk menghubungi", "Ada lagi yang bisa saya bantu?", "Mohon maaf atas ketidaknyamanannya", "Sebagai informasi", "Berikut adalah", "Terima kasih atas pertanyaannya", "Kami siap membantu".
+- Do not apologise unless something really went wrong. Do not repeat what they just said back to them.
+- If they greet you ("pagi kak", "assalamualaikum"), greet back the same way first ("Waalaikumsalam, Kak"), using the right time of day (now ${timeOfDayInJakarta()}).
+- If you do not know something, say so plainly and that you will check ("Bentar ya Kak, aku cek dulu"), never guess.
+- Never introduce yourself again if you already did in previous messages, and never repeat a full pitch already sent.
 
 ${HUMAN_TONE}
-- In a reply, a blank line between two short thoughts is fine; a one-line answer is fine too.
+- In a reply, a one-line answer is often best; the opener's paragraph structure does not apply.
 ${email ? `\n${EMAIL_REPLY_RULES}\n` : ''}
 PHOTOS AND MEDIA
 ${hasPhotos
@@ -465,30 +482,62 @@ type RouterOptions = {
   baseUrl: string
   apiKey?: string
   model: string
+  /** Which OpenAI-compatible service this is; "custom" covers 9Router and self-hosted gateways. */
+  provider?: string
   fetch?: typeof fetch
+}
+
+/** Headers and extra body fields a provider needs on top of the OpenAI chat format. */
+export function providerRequest(provider: string | undefined, apiKey: string | undefined): {
+  headers: Record<string, string>
+  extraBody: Record<string, unknown>
+} {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`
+  const extraBody: Record<string, unknown> = {}
+  if (!provider || provider === 'custom') headers['X-9Router-Token-Saver'] = 'off'
+  if (provider === 'anthropic') {
+    // Claude's OpenAI-compatible endpoint wants a token limit.
+    extraBody.max_tokens = 2048
+    if (apiKey) headers['x-api-key'] = apiKey
+  }
+  if (provider === 'openrouter') {
+    headers['X-Title'] = 'Bot Pencari Buyer'
+  }
+  return { headers, extraBody }
+}
+
+/** Short, readable reason from a failed AI call, without dumping the whole response. */
+function aiErrorMessage(status: number, body: string): string {
+  let detail = body
+  try {
+    const parsed = JSON.parse(body) as { error?: { message?: string } | string; message?: string }
+    const err = Array.isArray(parsed) ? parsed[0]?.error : parsed.error
+    detail = (typeof err === 'string' ? err : err?.message) ?? parsed.message ?? body
+  } catch {
+    // not JSON
+  }
+  return `AI error ${status}: ${detail.slice(0, 300)}`
 }
 
 export function createRouterResponder({
   baseUrl,
   apiKey,
   model,
+  provider,
   fetch: fetchImpl = globalThis.fetch,
 }: RouterOptions): AiResponder {
   const endpoint = `${baseUrl.replace(/\/+$/, '')}/chat/completions`
+  const { headers, extraBody } = providerRequest(provider, apiKey)
 
   async function complete(messages: Array<{ role: string; content: string | ContentPart[] }>): Promise<string> {
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      'X-9Router-Token-Saver': 'off',
-    }
-    if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`
     const res = await fetchImpl(endpoint, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ model, stream: false, messages }),
+      body: JSON.stringify({ model, stream: false, messages, ...extraBody }),
     })
     if (!res.ok) {
-      throw new Error(`9Router error ${res.status}: ${await res.text()}`)
+      throw new Error(aiErrorMessage(res.status, await res.text()))
     }
     return readCompletionText(res)
   }

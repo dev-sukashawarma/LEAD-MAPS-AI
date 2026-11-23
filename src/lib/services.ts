@@ -1,11 +1,13 @@
+import { aiConfigKey, resolveAiConfig, resolvePlacesKey } from '@/lib/ai/config'
 import { createRouterResponder, type AiResponder } from '@/lib/ai/responder'
 import type { Db } from '@/lib/db/client'
 import { emailConfigKey, resolveEmailConfig } from '@/lib/email/config'
 import { createSmtpSender, type EmailSender } from '@/lib/email/sender'
+import { createPlacesClient } from '@/lib/places/client'
+import type { PlacesClient } from '@/lib/places/types'
 import { createWhatsAppClient, type WhatsAppClient } from '@/lib/whatsapp/client'
 
 let cachedWa: WhatsAppClient | null = null
-let cachedAi: AiResponder | null = null
 
 export function getWhatsAppClient(): WhatsAppClient {
   if (cachedWa) return cachedWa
@@ -21,18 +23,36 @@ export function getWhatsAppClient(): WhatsAppClient {
   return cachedWa
 }
 
-export function getAiResponder(): AiResponder {
-  if (cachedAi) return cachedAi
-  const baseUrl = process.env.AI_BASE_URL || 'http://localhost:20128/v1'
-  const apiKey = process.env.AI_API_KEY || undefined
-  const model = process.env.AI_MODEL || 'cc/claude-opus-4-6'
+const aiCache = new Map<string, AiResponder>()
 
-  cachedAi = createRouterResponder({
-    baseUrl,
-    apiKey,
-    model,
-  })
-  return cachedAi
+/**
+ * The AI of a workspace (the customer's own key from Pengaturan, else the server env), or
+ * null when no AI is set up yet. Rebuilt whenever the key, provider or model changes.
+ */
+export function getAiResponder(db: Db): AiResponder | null {
+  const config = resolveAiConfig(db)
+  if (!config) return null
+  const key = aiConfigKey(config)
+  let ai = aiCache.get(key)
+  if (!ai) {
+    ai = createRouterResponder(config)
+    aiCache.set(key, ai)
+  }
+  return ai
+}
+
+const placesCache = new Map<string, PlacesClient>()
+
+/** Google Places client for a workspace's key; null when no key is set. */
+export function getPlacesClient(db: Db): PlacesClient | null {
+  const apiKey = resolvePlacesKey(db)
+  if (!apiKey) return null
+  let client = placesCache.get(apiKey)
+  if (!client) {
+    client = createPlacesClient({ apiKey })
+    placesCache.set(apiKey, client)
+  }
+  return client
 }
 
 let cachedEmail: { key: string; sender: EmailSender | null } | null = null

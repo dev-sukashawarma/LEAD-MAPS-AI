@@ -58,6 +58,22 @@ export type Settings = {
   /** Written by the worker for the Email AI page. */
   emailLastCheckAt: number | null
   emailLastError: string | null
+  /** The customer's own AI: provider preset, model, and (custom only) endpoint. */
+  aiProvider: string | null
+  aiBaseUrl: string | null
+  aiModel: string | null
+  /** encryptSecret() output of the AI API key; never sent to the browser. */
+  aiApiKeyEnc: string | null
+  /** encryptSecret() output of the Google Places API key; never sent to the browser. */
+  googlePlacesApiKeyEnc: string | null
+}
+
+/** Sealed keys stay on the server: GET /api/settings drops them. */
+export const SECRET_SETTING_KEYS = ['aiApiKeyEnc', 'googlePlacesApiKeyEnc'] as const
+
+export function publicSettings(s: Settings): Omit<Settings, (typeof SECRET_SETTING_KEYS)[number]> {
+  const { aiApiKeyEnc: _a, googlePlacesApiKeyEnc: _g, ...rest } = s
+  return rest
 }
 
 export type StoredEmailAccount = {
@@ -116,6 +132,11 @@ export const DEFAULT_SETTINGS: Settings = {
   emailImapUidValidity: null,
   emailLastCheckAt: null,
   emailLastError: null,
+  aiProvider: null,
+  aiBaseUrl: null,
+  aiModel: null,
+  aiApiKeyEnc: null,
+  googlePlacesApiKeyEnc: null,
 }
 
 export const settingsPatchSchema = z

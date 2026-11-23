@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createRouterResponder, parseDecision, replySystemPrompt } from '@/lib/ai/responder'
+import { createRouterResponder, parseDecision, providerRequest, replySystemPrompt, timeOfDayInJakarta } from '@/lib/ai/responder'
 
 describe('parseDecision', () => {
   it('extracts and validates pure JSON', () => {
@@ -274,10 +274,14 @@ describe('human tone', () => {
     expect(en).not.toContain('Good examples')
   })
 
-  it('includes WhatsApp formatting, photo instructions, and automated greeting rules in replySystemPrompt', () => {
+  it('includes human texting style, photo instructions, and automated greeting rules in replySystemPrompt', () => {
     const promptWithPhotos = replySystemPrompt('Laskar UI', undefined, 'Promo shawarma', undefined, 'whatsapp', false, true)
-    expect(promptWithPhotos).toContain('WhatsApp Formatting (crucial for mobile readability)')
-    expect(promptWithPhotos).toContain('Use clean bullet points ("- ")')
+    expect(promptWithPhotos).toContain('TEXT LIKE A REAL PERSON ON WHATSAPP')
+    expect(promptWithPhotos).toContain('Mirror their length')
+    expect(promptWithPhotos).toContain('Each paragraph is sent as its own chat bubble')
+    expect(promptWithPhotos).toContain('Semoga membantu')
+    expect(promptWithPhotos).toMatch(/now \d{2}\.\d{2} WIB \((pagi|siang|sore|malam)\)/)
+    expect(promptWithPhotos).not.toContain('WhatsApp Formatting (crucial for mobile readability)')
     expect(promptWithPhotos).toContain('Product/promo photos ARE available for this chat')
     expect(promptWithPhotos).toContain('Ada yg mau ditanyakan?')
     expect(promptWithPhotos).toContain('"sendPhotos": <true | false>')
@@ -296,3 +300,23 @@ describe('human tone', () => {
   })
 })
 
+describe('providerRequest', () => {
+  it('only sends the 9Router header to custom gateways', () => {
+    expect(providerRequest('custom', 'k').headers['X-9Router-Token-Saver']).toBe('off')
+    expect(providerRequest('openai', 'k').headers['X-9Router-Token-Saver']).toBeUndefined()
+    expect(providerRequest('openai', 'k').headers['Authorization']).toBe('Bearer k')
+  })
+
+  it('gives Claude a token limit and its own key header', () => {
+    const { headers, extraBody } = providerRequest('anthropic', 'sk-ant')
+    expect(headers['x-api-key']).toBe('sk-ant')
+    expect(extraBody.max_tokens).toBe(2048)
+  })
+})
+
+describe('timeOfDayInJakarta', () => {
+  it('names the part of the day in Jakarta time', () => {
+    expect(timeOfDayInJakarta(new Date('2026-11-23T01:30:00Z'))).toBe('08.30 WIB (pagi)')
+    expect(timeOfDayInJakarta(new Date('2026-11-23T13:00:00Z'))).toBe('20.00 WIB (malam)')
+  })
+})

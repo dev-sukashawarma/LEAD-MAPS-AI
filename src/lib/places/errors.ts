@@ -33,7 +33,7 @@ export function describeSearchError(err: unknown, now: Date = new Date()): Searc
       }
     }
     if (/API key not valid/i.test(body)) {
-      return { title: 'API key Google tidak valid', detail: 'Periksa GOOGLE_PLACES_API_KEY di server, lalu restart aplikasi.' }
+      return { title: 'API key Google tidak valid', detail: 'Buka Pengaturan → Kunci API, periksa API key Google Places, lalu tekan Tes.' }
     }
     if (err.status === 403 || err.status === 401) {
       return {

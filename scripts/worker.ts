@@ -1,8 +1,9 @@
 import type { Db } from '@/lib/db/client'
 import { defaultEnrichDeps } from '@/lib/enrich/website'
 import { loadCities } from '@/lib/places/cities'
-import { createPlacesClient } from '@/lib/places/client'
-import { getAiResponder, getWhatsAppClient } from '@/lib/services'
+import type { PlacesClient } from '@/lib/places/types'
+import { aiConfigKey, resolveAiConfig, resolvePlacesKey } from '@/lib/ai/config'
+import { getAiResponder, getPlacesClient, getWhatsAppClient } from '@/lib/services'
 import { emailConfigKey, resolveEmailConfig } from '@/lib/email/config'
 import { createEmailClients } from '@/lib/email/clients'
 import { createTelegramClient } from '@/lib/telegram/client'
@@ -18,17 +19,22 @@ const INTERVAL_MS = 2000
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** One workspace's share of the worker: its database, WhatsApp numbers and mailbox. */
-type Runner = { slug: string; db: Db; ctx: WorkerContext; whatsapp: WhatsAppAccounts; emailKey: string }
+type Runner = { slug: string; db: Db; ctx: WorkerContext; whatsapp: WhatsAppAccounts; emailKey: string; aiKey: string; placesKey: string }
+
+/** Searches fail with a clear message until the customer saves a Google key in Pengaturan. */
+const noPlaces: PlacesClient = {
+  async textSearch() {
+    throw new Error('API key Google belum diisi. Buka Pengaturan → Kunci API, isi API key Google Places, lalu jalankan pencarian lagi.')
+  },
+}
 
 async function main() {
-  const placesKey = process.env.GOOGLE_PLACES_API_KEY || ''
   const hasCloudWa = Boolean(process.env.WA_PHONE_NUMBER_ID && process.env.WA_ACCESS_TOKEN)
   const cloudWa = hasCloudWa ? getWhatsAppClient() : undefined
-  // Shared by every workspace: Google Maps, the AI, website reading and the one Telegram bot.
+  // Shared by every workspace: city lists, website reading and the one Telegram bot.
+  // Google Maps and the AI use each workspace's own keys (see refreshKeys).
   const shared = {
-    places: createPlacesClient({ apiKey: placesKey }),
     loadCities: (country: string) => loadCities(country),
-    ai: getAiResponder(),
     enrich: defaultEnrichDeps,
     telegram: process.env.TELEGRAM_BOT_TOKEN ? createTelegramClient(process.env.TELEGRAM_BOT_TOKEN) : undefined,
     appUrl: process.env.APP_URL || undefined,
@@ -47,9 +53,11 @@ async function main() {
       runners.set(slug, {
         slug,
         db,
-        ctx: { db, ...shared, wa: cloud, background: new Map() },
+        ctx: { db, ...shared, places: noPlaces, wa: cloud, background: new Map() },
         whatsapp: new WhatsAppAccounts(db, cloud, sessionBase),
         emailKey: '',
+        aiKey: '',
+        placesKey: '',
       })
       console.log(`Workspace ${slug} started`)
     }
@@ -63,6 +71,22 @@ async function main() {
     runner.emailKey = key
     runner.ctx.email = config ? createEmailClients(config) : undefined
     console.log(`[${runner.slug}] ${config ? `Email AI connected as ${config.from}` : 'Email AI not connected'}`)
+  }
+
+  // The customer can save or change their Google and AI keys in Pengaturan at any time.
+  function refreshKeys(runner: Runner) {
+    const aiKey = aiConfigKey(resolveAiConfig(runner.db))
+    if (aiKey !== runner.aiKey) {
+      runner.aiKey = aiKey
+      runner.ctx.ai = getAiResponder(runner.db) ?? undefined
+      console.log(`[${runner.slug}] ${runner.ctx.ai ? 'AI ready' : 'AI not set up (Pengaturan → Kunci API)'}`)
+    }
+    const placesKey = resolvePlacesKey(runner.db)
+    if (placesKey !== runner.placesKey) {
+      runner.placesKey = placesKey
+      runner.ctx.places = getPlacesClient(runner.db) ?? noPlaces
+      console.log(`[${runner.slug}] ${placesKey ? 'Google Places key ready' : 'Google Places key not set'}`)
+    }
   }
 
   let stopping = false
@@ -89,6 +113,7 @@ async function main() {
     for (const runner of runners.values()) {
       try {
         refreshEmail(runner)
+        refreshKeys(runner)
         await runner.whatsapp.sync()
         runner.ctx.wa = runner.whatsapp.isConnected() ? runner.whatsapp : runner.slug === MAIN_WORKSPACE ? cloudWa : undefined
         await tick(runner.ctx)

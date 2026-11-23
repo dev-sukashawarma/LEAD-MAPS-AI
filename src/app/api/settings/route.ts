@@ -2,11 +2,11 @@ import { NextResponse } from 'next/server'
 import { getDb } from '@/lib/db/client'
 import { normalizePhone } from '@/lib/phone/normalize'
 import { releaseDeferredSends } from '@/lib/queue/release'
-import { getSettings, settingsConflict, settingsPatchSchema, updateSettings } from '@/lib/settings/repo'
+import { getSettings, publicSettings, settingsConflict, settingsPatchSchema, updateSettings } from '@/lib/settings/repo'
 import { accountWithPhone } from '@/lib/wa-accounts/repo'
 
 export async function GET() {
-  return NextResponse.json(getSettings(await getDb()))
+  return NextResponse.json(publicSettings(getSettings(await getDb())))
 }
 
 export async function PATCH(req: Request) {
@@ -43,5 +43,5 @@ export async function PATCH(req: Request) {
   ) {
     releaseDeferredSends(db)
   }
-  return NextResponse.json(updated)
+  return NextResponse.json(publicSettings(updated))
 }

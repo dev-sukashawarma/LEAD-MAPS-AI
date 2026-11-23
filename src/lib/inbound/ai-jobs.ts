@@ -13,13 +13,16 @@ import {
 import { imagesForLead, instructionsForLead } from '@/lib/outreach/start'
 import { getSettings } from '@/lib/settings/repo'
 import type { WhatsAppClient } from '@/lib/whatsapp/client'
+import { splitIntoBubbles, typingDelayMs } from '@/lib/ai/bubbles'
 
+const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 export async function processAiJobs(
   db: Db,
   wa: WhatsAppClient,
   ai: AiResponder,
   now: Date = new Date(),
+  { sleep = realSleep }: { sleep?: (ms: number) => Promise<void> } = {},
 ): Promise<{ processed: number }> {
   const pending = db
     .select()
@@ -178,6 +181,18 @@ export async function processAiJobs(
       const shouldSendPhotos = Boolean(decision.sendPhotos || leadAskedPhotos) && unsentImages.length > 0
 
       const leadPhone = lead.phoneE164
+      /** Sends the reply as a few short bubbles, with "typing..." and a human pause before each next one. */
+      const sendReply = async (text: string) => {
+        const bubbles = splitIntoBubbles(text)
+        for (const [i, bubble] of bubbles.entries()) {
+          if (i > 0) {
+            await wa.sendTyping?.(leadPhone, conv.waAccountId).catch(() => {})
+            await sleep(typingDelayMs(bubble))
+          }
+          const { messageId } = await wa.sendText(leadPhone, bubble, conv.waAccountId)
+          addMessage(db, { conversationId: conv.id, direction: 'out', author: 'ai', body: bubble, waMessageId: messageId, status: 'sent' }, new Date(now.getTime() + i))
+        }
+      }
       const sendUnsentPhotos = async () => {
         if (!shouldSendPhotos || !wa.sendImage || !leadPhone) return
         for (const imgUrl of unsentImages) {
@@ -228,34 +243,20 @@ export async function processAiJobs(
         // An automated away notice or closed message: stay quiet and wait for the person.
       } else if (decision.intent === 'needs_human') {
         // Send the holding reply ("saya cek dulu ke tim ya") so the lead is not left hanging.
-        if (decision.reply.trim()) {
-          const { messageId } = await wa.sendText(lead.phoneE164, decision.reply, conv.waAccountId)
-          addMessage(db, { conversationId: conv.id, direction: 'out', author: 'ai', body: decision.reply, waMessageId: messageId, status: 'sent' }, now)
-        }
+        if (decision.reply.trim()) await sendReply(decision.reply)
         await sendUnsentPhotos()
         flagNeedsHuman(db, conv.id)
         db.update(leads).set({ intent: 'needs_human' }).where(eq(leads.id, lead.id)).run()
       } else if (aiHandoffOnInterest && decision.intent === 'interested') {
         // The lead responded well: send reply and any requested photos, then owner takes over to close.
-        if (decision.reply.trim()) {
-          const { messageId } = await wa.sendText(lead.phoneE164, decision.reply, conv.waAccountId)
-          addMessage(db, { conversationId: conv.id, direction: 'out', author: 'ai', body: decision.reply, waMessageId: messageId, status: 'sent' }, now)
-        }
+        if (decision.reply.trim()) await sendReply(decision.reply)
         await sendUnsentPhotos()
         db.update(conversations).set({ mode: 'human', needsHuman: true, updatedAt: now }).where(eq(conversations.id, conv.id)).run()
         db.update(leads).set({ intent: 'interested' }).where(eq(leads.id, lead.id)).run()
       } else if (!decision.reply.trim()) {
         // Empty reply: stay quiet.
       } else {
-        const { messageId } = await wa.sendText(lead.phoneE164, decision.reply, conv.waAccountId)
-        addMessage(db, {
-          conversationId: conv.id,
-          direction: 'out',
-          author: 'ai',
-          body: decision.reply,
-          waMessageId: messageId,
-          status: 'sent',
-        }, now)
+        await sendReply(decision.reply)
         await sendUnsentPhotos()
 
         db.update(conversations)

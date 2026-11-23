@@ -43,7 +43,7 @@ export function fallbackAbout(f: LeadFacts): string {
 export async function getLeadAbout(
   db: Db,
   leadId: number,
-  ai: AiResponder,
+  ai: AiResponder | null,
 ): Promise<{ about: string; source: 'cache' | 'ai' | 'fallback' } | null> {
   const lead = db.select().from(leads).where(eq(leads.id, leadId)).get()
   if (!lead) return null
@@ -51,7 +51,7 @@ export async function getLeadAbout(
 
   const facts = leadFacts(lead)
   try {
-    if (!ai.describeLead) throw new Error('AI cannot describe leads')
+    if (!ai?.describeLead) throw new Error('AI cannot describe leads')
     const about = await ai.describeLead(facts)
     db.update(leads).set({ about }).where(eq(leads.id, leadId)).run()
     return { about, source: 'ai' }

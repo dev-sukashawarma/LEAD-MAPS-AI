@@ -434,3 +434,25 @@ describe('hand-over when the lead is interested', () => {
 })
 
 
+
+describe('processAiJobs bubbles', () => {
+  it('sends a multi-paragraph reply as separate chat bubbles with a typing pause between them', async () => {
+    const db = testDb()
+    const lead = insertLead(db, { phoneE164: '+6281234567890' })
+    const conv = getOrCreateConversation(db, lead.id, NOW)
+    db.update(conversations).set({ lastInboundAt: NOW }).where(eq(conversations.id, conv.id)).run()
+    const msg = addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body: 'harganya berapa kak?' }, NOW)
+    db.insert(jobs).values({ type: 'ai_reply', payload: { conversationId: conv.id, messageId: msg.id }, status: 'pending' }).run()
+
+    const wa = fakeWa()
+    const pauses: number[] = []
+    const ai = { respond: async () => ({ reply: 'Mulai Rp85.000/kg, Kak.\n\nOngkir gratis buat Bandung.', intent: 'question' as const }) }
+    await processAiJobs(db, wa.client, ai, LATER, { sleep: async (ms) => void pauses.push(ms) })
+
+    expect(wa.calls.map((c) => c.body)).toEqual(['Mulai Rp85.000/kg, Kak.', 'Ongkir gratis buat Bandung.'])
+    expect(pauses).toHaveLength(1)
+    const out = db.select().from(messages).where(eq(messages.direction, 'out')).all()
+    expect(out.map((m) => m.body)).toEqual(['Mulai Rp85.000/kg, Kak.', 'Ongkir gratis buat Bandung.'])
+    expect(db.select().from(conversations).where(eq(conversations.id, conv.id)).get()!.aiReplyCount).toBe(1)
+  })
+})

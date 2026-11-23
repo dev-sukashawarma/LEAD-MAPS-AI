@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Select } from '@/components/select'
+import { KeysCard } from './keys-card'
 import { TelegramCard } from './telegram-card'
 import { UsersCard } from './users-card'
 
@@ -234,7 +235,7 @@ export default function SettingsPage() {
       <header>
         <h1 className="text-2xl font-bold tracking-tight text-slate-800">Pengaturan</h1>
         <p className="mt-1 text-sm text-slate-500">
-          Atur kecepatan kirim pesan pembuka dan cara AI membalas chat. Nilai bawaan sudah aman untuk nomor WhatsApp biasa.
+          Isi kunci API, atur kecepatan kirim pesan pembuka, dan cara AI membalas chat. Nilai bawaan sudah aman untuk nomor WhatsApp biasa.
         </p>
       </header>
 
@@ -249,6 +250,13 @@ export default function SettingsPage() {
           </button>
         </div>
       )}
+
+      <Section
+        title="Kunci API"
+        description="Dua hal yang perlu diisi sebelum mulai: API key Google untuk mencari lead di Google Maps, dan token AI untuk menulis pesan serta membalas chat. Key disimpan terenkripsi di perangkat ini."
+      >
+        <KeysCard />
+      </Section>
 
       <form onSubmit={save} className="space-y-6">
         <Section

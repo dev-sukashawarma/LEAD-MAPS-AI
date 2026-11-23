@@ -14,11 +14,12 @@ const schema = z.object({
 export async function POST(req: Request) {
   const parsed = schema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) return NextResponse.json({ error: 'Pilih lead contoh dulu' }, { status: 400 })
-  const lead = (await getDb()).select().from(leads).where(eq(leads.id, parsed.data.leadId)).get()
+  const db = await getDb()
+  const lead = db.select().from(leads).where(eq(leads.id, parsed.data.leadId)).get()
   if (!lead) return NextResponse.json({ error: 'Lead tidak ditemukan' }, { status: 404 })
 
-  const ai = getAiResponder()
-  if (!ai.writeOpener) return NextResponse.json({ error: 'AI belum dikonfigurasi' }, { status: 503 })
+  const ai = getAiResponder(db)
+  if (!ai?.writeOpener) return NextResponse.json({ error: 'AI belum diatur. Isi API key AI di menu Pengaturan → Kunci API.' }, { status: 503 })
   try {
     const message = await ai.writeOpener({
       leadName: lead.name,

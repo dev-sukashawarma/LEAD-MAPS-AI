@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "cities": "tsx scripts/build-cities.ts",
+    "ai:eval": "tsx --env-file-if-exists=.env.local scripts/ai-eval.ts",
     "lead:add": "tsx --env-file-if-exists=.env.local scripts/add-test-lead.ts",
     "desktop:bundle": "node scripts/desktop-bundle.mjs",
     "desktop:build": "node scripts/desktop-build.mjs",
