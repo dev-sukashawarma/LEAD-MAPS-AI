@@ -1,4 +1,4 @@
-import { integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 const createdAt = () =>
   integer('created_at', { mode: 'timestamp_ms' })
@@ -327,3 +327,35 @@ export type OutboxItem = typeof outbox.$inferSelect
 export type Conversation = typeof conversations.$inferSelect
 export type Message = typeof messages.$inferSelect
 export type Job = typeof jobs.$inferSelect
+/** Purchases from the bot24jam.com checkout (kept in the main workspace's database). */
+export const orders = sqliteTable(
+  'orders',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    /** Public order number, also the gateway's order/reference id: BPB-XXXXXXXX. */
+    code: text('code').notNull().unique(),
+    name: text('name').notNull(),
+    email: text('email').notNull(),
+    phone: text('phone').notNull(),
+    amount: integer('amount').notNull(),
+    /** qris | bca | bni | bri | mandiri | permata | cimb */
+    method: text('method').notNull(),
+    gateway: text('gateway', { enum: ['ipaymu', 'midtrans'] }).notNull(),
+    status: text('status', { enum: ['pending', 'paid', 'expired', 'failed'] }).notNull().default('pending'),
+    /** The gateway's own transaction id. */
+    gatewayRef: text('gateway_ref'),
+    /** VA number, or the Mandiri bill key. */
+    payNumber: text('pay_number'),
+    /** Mandiri Bill Payment company code. */
+    billerCode: text('biller_code'),
+    /** QRIS payload, drawn as a QR code on the payment page. */
+    qrString: text('qr_string'),
+    expiresAt: integer('expires_at', { mode: 'timestamp_ms' }),
+    paidAt: integer('paid_at', { mode: 'timestamp_ms' }),
+    checkedAt: integer('checked_at', { mode: 'timestamp_ms' }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('orders_status').on(t.status)],
+)
+
+export type Order = typeof orders.$inferSelect

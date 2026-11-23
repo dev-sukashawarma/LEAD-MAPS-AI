@@ -89,3 +89,30 @@ Docker Compose di Coolify berjalan baik untukmu.
 - Satu container per resource saja: worker memegang sesi WhatsApp, dua worker pada sesi yang sama
   akan saling memutus.
 - Update: push ke `main`, lalu **Redeploy**. Migrasi database berjalan otomatis saat start.
+
+## Checkout & pembayaran (bot24jam.com/checkout)
+
+Pembeli mengisi data → pilih metode → dapat nomor VA / kode QRIS di `/checkout/bayar/<kode>`;
+halaman itu cek status tiap 5 detik dan berubah jadi "Pembayaran berhasil" begitu lunas.
+BCA Virtual Account lewat **iPaymu**; QRIS, BNI, BRI, Mandiri Bill, Permata, CIMB lewat **Midtrans** (Core API).
+Pesanan tersimpan di tabel `orders` (database workspace utama). Bila `TELEGRAM_BOT_TOKEN` diisi dan chat
+Telegram sudah dipasangkan, pemilik dapat notifikasi "💰 Pembayaran masuk".
+
+Env di Coolify:
+
+| Env | Isi |
+|---|---|
+| `IPAYMU_VA` | Nomor VA merchant iPaymu (menu Integrasi) |
+| `IPAYMU_API_KEY` | API Key iPaymu (pasangan VA di atas, environment yang sama) |
+| `IPAYMU_PRODUCTION` | `true` untuk akun live, `false` untuk sandbox |
+| `MIDTRANS_SERVER_KEY` | Server Key Midtrans (Settings → Access Keys) |
+| `MIDTRANS_PRODUCTION` | `true` untuk production, `false` untuk sandbox |
+| `CHECKOUT_BASE_URL` | `https://bot24jam.com` (dipakai untuk URL webhook) |
+| `PRODUCT_DOWNLOAD_URL` | Opsional: link unduhan installer di halaman sukses |
+
+Webhook (dikirim otomatis per transaksi, tidak wajib diisi di dashboard):
+`https://bot24jam.com/api/payments/midtrans` dan `https://bot24jam.com/api/payments/ipaymu`.
+Status pesanan selalu dibaca ulang dari API gateway, jadi notifikasi palsu tidak bisa menandai lunas.
+
+Sebelum live: aktifkan QRIS, VA (BNI/BRI/Permata/CIMB) dan Mandiri Bill di akun Midtrans; iPaymu production
+mensyaratkan domain & IP server didaftarkan (IP & Domain Validation di dashboard iPaymu).
