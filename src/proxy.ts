@@ -4,7 +4,7 @@ import { getAuthConfig, SESSION_COOKIE, verifySessionToken } from '@/lib/auth/se
 // The WhatsApp webhook must stay reachable by Meta; it verifies its own signature.
 // The health check is for the container platform and reveals nothing; the privacy
 // policy must be public for Google's OAuth consent screen.
-const PUBLIC_PATHS = ['/login', '/privacy', '/api/auth/login', '/api/webhook/whatsapp', '/api/health', '/image']
+const PUBLIC_PATHS = ['/login', '/privacy', '/checkout', '/api/auth/login', '/api/webhook/whatsapp', '/api/health', '/image']
 
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl

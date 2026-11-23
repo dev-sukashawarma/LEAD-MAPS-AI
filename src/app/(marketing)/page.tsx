@@ -6,6 +6,7 @@ import type { ReactNode } from 'react'
 import { getCurrentUser } from '@/lib/auth/current-user'
 import { ChatDemo, CountUp, LeadTicker, RevealObserver } from './interactive'
 import { Globe } from './globe'
+import { PRODUCT_FEATURES } from './sales'
 import './landing.css'
 
 export const metadata: Metadata = {
@@ -158,19 +159,6 @@ async function isSalesHost(): Promise<boolean> {
   return SALES_HOSTS.includes(host)
 }
 
-/**
- * Where "Beli Sekarang" goes on the sales domain: BUY_URL if set, else a WhatsApp chat with the
- * seller (SALES_WHATSAPP, e.g. 08123456789) with the order message already typed.
- */
-function salesBuyUrl(): string {
-  if (process.env.BUY_URL) return process.env.BUY_URL
-  const digits = (process.env.SALES_WHATSAPP ?? '').replace(/\D/g, '')
-  if (!digits) return '#harga'
-  const number = digits.startsWith('0') ? `62${digits.slice(1)}` : digits
-  const text = 'Halo, saya mau beli Bot Pencari Buyer (Rp 99.000). Bagaimana cara pembayarannya?'
-  return `https://wa.me/${number}?text=${encodeURIComponent(text)}`
-}
-
 function Logo() {
   return (
     <Link href="/" className="flex items-center gap-2 text-lg font-bold tracking-tight">
@@ -190,7 +178,7 @@ export default async function LandingPage() {
   const loggedIn = !sales && (await getCurrentUser()) !== null
   // On the sales domain every call to action leads to the price, never to /login.
   const appHref = sales ? '#harga' : loggedIn ? '/dashboard' : '/login'
-  const buyHref = sales ? salesBuyUrl() : appHref
+  const buyHref = sales ? '/checkout' : appHref
   return (
     <div className={`lp-root lp-grain ${serif.variable} ${mono.variable} min-h-screen`}>
       <RevealObserver />
@@ -631,15 +619,7 @@ export default async function LandingPage() {
 
               {/* Features checklist */}
               <ul className="mt-8 space-y-3.5 text-sm">
-                {[
-                  'Scraper Google Maps unlimited kota & pencarian',
-                  'Validasi & normalisasi nomor WhatsApp otomatis',
-                  'Bot AI auto-reply WhatsApp & Email 24/7',
-                  'Kirim foto produk & promo otomatis saat diminta',
-                  'Notifikasi Telegram instan saat prospek siap closing',
-                  'Ekspor database lead ke CSV kapan saja',
-                  'Kontrol penuh & data 100% milikmu (BYOK)',
-                ].map((feat) => (
+                {PRODUCT_FEATURES.map((feat) => (
                   <li key={feat} className="flex items-start gap-3">
                     <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-(--gold) text-[10px] font-black text-[#1a1408]">
                       ✓
