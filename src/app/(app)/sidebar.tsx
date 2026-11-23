@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useState, type ComponentType, type SVGProps } from 'react'
 import {
+  BookIcon,
   ChatIcon,
   CloseIcon,
   DashboardIcon,
@@ -115,6 +116,13 @@ export function Sidebar({ username }: { username: string }) {
               </Link>
             )
           })}
+          <Link
+            href="/panduan"
+            className="mt-3 flex items-center gap-3 rounded-xl border border-white/10 px-3.5 py-2.5 text-sm font-medium transition-colors hover:bg-white/5 hover:text-white"
+          >
+            <BookIcon />
+            Panduan
+          </Link>
         </nav>
 
         <div className="space-y-3">

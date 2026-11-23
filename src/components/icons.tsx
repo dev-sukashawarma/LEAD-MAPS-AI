@@ -115,3 +115,11 @@ export const SendIcon = (p: IconProps) => (
     <path d="M21 3 10 14M21 3l-7 18-4-7-7-4 18-7Z" />
   </Icon>
 )
+
+export const BookIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z" />
+    <path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5" />
+    <path d="M8 7h8M8 11h6" />
+  </Icon>
+)

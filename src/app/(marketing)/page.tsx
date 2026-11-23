@@ -77,7 +77,7 @@ const FAQ = [
   ],
   [
     'Apakah nomor WhatsApp aman dari blokir?',
-    'Risikonya dibuat sekecil mungkin: bot memakai jeda manusiawi antar pesan dan batas harian per nomor yang bisa kamu atur, jadi tidak terlihat seperti broadcast massal. Kuncinya ada di nomornya: kalau nomor WhatsApp-mu masih baru, panaskan dulu minimal 3 hari dengan chat aktif dua arah bersama orang yang kamu kenal sebelum menyambungkannya ke bot (lihat panduan "Nomor baru? Panaskan dulu" di atas), lalu mulai dari batas harian kecil.',
+    'Risikonya dibuat sekecil mungkin: bot memakai jeda manusiawi antar pesan dan batas harian per nomor yang bisa kamu atur, jadi tidak terlihat seperti broadcast massal. Kuncinya ada di nomornya: kalau nomor WhatsApp-mu masih baru, panaskan dulu minimal 3 hari dengan chat aktif dua arah bersama orang yang kamu kenal sebelum menyambungkannya ke bot (lihat bagian "Nomor WA baru? Panaskan dulu" di atas dan halaman Panduan), lalu mulai dari batas harian kecil.',
   ],
   [
     'Bagaimana dengan biaya token AI dan Google Maps-nya?',
@@ -195,6 +195,7 @@ export default async function LandingPage() {
             <a href="#kendali" className="transition hover:text-(--text)">Kendali</a>
             <a href="#faq" className="transition hover:text-(--text)">FAQ</a>
             <a href="#harga" className="transition hover:text-(--text)">Harga</a>
+            <Link href="/panduan" className="transition hover:text-(--text)">Panduan</Link>
           </div>
           <Cta href={appHref} className="lp-btn lp-btn-gold !px-5 !py-2.5 text-sm">
             {sales ? 'Lihat harga' : loggedIn ? 'Dashboard' : 'Masuk'} <Arrow />
@@ -721,9 +722,14 @@ export default async function LandingPage() {
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 py-8 text-sm text-(--muted) sm:flex-row sm:px-6 lg:px-10">
           <Logo />
           <p className="lp-mono text-xs">© {new Date().getFullYear()} Bot Pencari Buyer (bot24jam.com) · Bisnis jalan 24 jam tanpa nambah orang.</p>
-          <Link href="/privacy" className="transition hover:text-(--text)">
-            Kebijakan privasi
-          </Link>
+          <div className="flex gap-5">
+            <Link href="/panduan" className="transition hover:text-(--text)">
+              Panduan
+            </Link>
+            <Link href="/privacy" className="transition hover:text-(--text)">
+              Kebijakan privasi
+            </Link>
+          </div>
         </div>
       </footer>
     </div>
