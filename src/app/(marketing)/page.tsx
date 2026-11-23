@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { Instrument_Serif, JetBrains_Mono } from 'next/font/google'
+import { headers } from 'next/headers'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { getCurrentUser } from '@/lib/auth/current-user'
@@ -131,6 +132,45 @@ function Arrow() {
   )
 }
 
+/** Links to sections and other sites are plain anchors; app pages use client navigation. */
+function Cta({ href, className, children }: { href: string; className: string; children: ReactNode }) {
+  if (href.startsWith('#')) return <a href={href} className={className}>{children}</a>
+  if (/^https?:\/\//.test(href)) {
+    return (
+      <a href={href} className={className} target="_blank" rel="noopener noreferrer">
+        {children}
+      </a>
+    )
+  }
+  return <Link href={href} className={className}>{children}</Link>
+}
+
+/** Sales domains show the landing page without any way into the app (no login). */
+const SALES_HOSTS = (process.env.SALES_HOSTS ?? 'bot24jam.com,www.bot24jam.com')
+  .split(',')
+  .map((h) => h.trim().toLowerCase())
+  .filter(Boolean)
+
+async function isSalesHost(): Promise<boolean> {
+  const h = await headers()
+  // Behind Caddy/Coolify the original domain arrives in x-forwarded-host.
+  const host = (h.get('x-forwarded-host') ?? h.get('host') ?? '').split(',')[0].trim().toLowerCase().replace(/:\d+$/, '')
+  return SALES_HOSTS.includes(host)
+}
+
+/**
+ * Where "Beli Sekarang" goes on the sales domain: BUY_URL if set, else a WhatsApp chat with the
+ * seller (SALES_WHATSAPP, e.g. 08123456789) with the order message already typed.
+ */
+function salesBuyUrl(): string {
+  if (process.env.BUY_URL) return process.env.BUY_URL
+  const digits = (process.env.SALES_WHATSAPP ?? '').replace(/\D/g, '')
+  if (!digits) return '#harga'
+  const number = digits.startsWith('0') ? `62${digits.slice(1)}` : digits
+  const text = 'Halo, saya mau beli Bot Pencari Buyer (Rp 99.000). Bagaimana cara pembayarannya?'
+  return `https://wa.me/${number}?text=${encodeURIComponent(text)}`
+}
+
 function Logo() {
   return (
     <Link href="/" className="flex items-center gap-2 text-lg font-bold tracking-tight">
@@ -146,8 +186,11 @@ function Logo() {
 
 export default async function LandingPage() {
   // Logged-in visitors go straight to their dashboard from every call to action.
-  const loggedIn = (await getCurrentUser()) !== null
-  const appHref = loggedIn ? '/dashboard' : '/login'
+  const sales = await isSalesHost()
+  const loggedIn = !sales && (await getCurrentUser()) !== null
+  // On the sales domain every call to action leads to the price, never to /login.
+  const appHref = sales ? '#harga' : loggedIn ? '/dashboard' : '/login'
+  const buyHref = sales ? salesBuyUrl() : appHref
   return (
     <div className={`lp-root lp-grain ${serif.variable} ${mono.variable} min-h-screen`}>
       <RevealObserver />
@@ -164,9 +207,9 @@ export default async function LandingPage() {
             <a href="#faq" className="transition hover:text-(--text)">FAQ</a>
             <a href="#harga" className="transition hover:text-(--text)">Harga</a>
           </div>
-          <Link href={appHref} className="lp-btn lp-btn-gold !px-5 !py-2.5 text-sm">
-            {loggedIn ? 'Dashboard' : 'Masuk'} <Arrow />
-          </Link>
+          <Cta href={appHref} className="lp-btn lp-btn-gold !px-5 !py-2.5 text-sm">
+            {sales ? 'Lihat harga' : loggedIn ? 'Dashboard' : 'Masuk'} <Arrow />
+          </Cta>
         </nav>
       </header>
 
@@ -204,9 +247,9 @@ export default async function LandingPage() {
                 <span className="text-(--text)">24 jam nonstop, tanpa kamu pegang HP.</span>
               </p>
               <div className="lp-rise mt-10 flex flex-wrap gap-3 lg:mt-[4vh]" style={{ ['--d' as string]: '280ms' }}>
-                <Link href={appHref} className="lp-btn lp-btn-gold">
+                <Cta href={appHref} className="lp-btn lp-btn-gold">
                   Mulai cari buyer <Arrow />
-                </Link>
+                </Cta>
                 <a href="#cara-kerja" className="lp-btn lp-btn-ghost">
                   Lihat cara kerjanya
                 </a>
@@ -608,12 +651,12 @@ export default async function LandingPage() {
 
               {/* Action Button */}
               <div className="mt-10">
-                <Link
-                  href={appHref}
+                <Cta
+                  href={buyHref}
                   className="lp-btn lp-btn-gold w-full justify-center !py-3.5 text-base shadow-[0_12px_36px_rgba(211,176,108,0.45)]"
                 >
                   {loggedIn ? 'Buka Dashboard' : 'Beli Sekarang · Rp 99.000'} <Arrow />
-                </Link>
+                </Cta>
                 <p className="mt-3 text-center text-xs text-(--muted)">
                   ⚡ Akses langsung aktif setelah transaksi berhasil
                 </p>
@@ -642,12 +685,12 @@ export default async function LandingPage() {
                 <span className="lp-serif lp-gold-text font-normal italic">Saatnya disapa.</span>
               </h2>
               <p className="mx-auto mt-6 max-w-lg text-(--muted)">
-                Masuk, ketik kata kunci pertama, dan lihat lead mengalir masuk dalam hitungan menit.
+                {sales ? 'Beli sekali, ketik' : 'Masuk, ketik'} kata kunci pertama, dan lihat lead mengalir masuk dalam hitungan menit.
               </p>
               <div className="mt-10 flex flex-wrap justify-center gap-3">
-                <Link href={appHref} className="lp-btn lp-btn-gold">
-                  {loggedIn ? 'Buka dashboard' : 'Masuk ke Bot Pencari Buyer'} <Arrow />
-                </Link>
+                <Cta href={sales ? buyHref : appHref} className="lp-btn lp-btn-gold">
+                  {sales ? 'Dapatkan Bot Pencari Buyer' : loggedIn ? 'Buka dashboard' : 'Masuk ke Bot Pencari Buyer'} <Arrow />
+                </Cta>
                 <a href="#fitur" className="lp-btn lp-btn-ghost">
                   Jelajahi fitur
                 </a>
