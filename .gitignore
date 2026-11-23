@@ -9,3 +9,8 @@ data/raw/
 data/wa-session/
 data/uploads/
 data/media/
+
+# Desktop app build output
+desktop/build/
+desktop/dist/
+desktop/stage/

@@ -7,6 +7,7 @@ import { getCurrentUser } from '@/lib/auth/current-user'
 import { ChatDemo, CountUp, LeadTicker, RevealObserver } from './interactive'
 import { Globe } from './globe'
 import { PRODUCT_FEATURES } from './sales'
+import { WARMUP_DAYS, WARMUP_INTRO, WARMUP_STEPS, WARMUP_TIP } from '@/lib/whatsapp/warmup'
 import './landing.css'
 
 export const metadata: Metadata = {
@@ -76,7 +77,7 @@ const FAQ = [
   ],
   [
     'Apakah nomor WhatsApp aman dari blokir?',
-    'Sangat aman. Bot menggunakan sistem jeda manusiawi (60–90 detik antar pesan) dan batas harian yang bisa kamu atur, sehingga tidak terdeteksi sebagai spam broadcast massal.',
+    'Risikonya dibuat sekecil mungkin: bot memakai jeda manusiawi antar pesan dan batas harian per nomor yang bisa kamu atur, jadi tidak terlihat seperti broadcast massal. Kuncinya ada di nomornya: kalau nomor WhatsApp-mu masih baru, panaskan dulu minimal 3 hari dengan chat aktif dua arah bersama orang yang kamu kenal sebelum menyambungkannya ke bot (lihat panduan "Nomor baru? Panaskan dulu" di atas), lalu mulai dari batas harian kecil.',
   ],
   [
     'Bagaimana dengan biaya token AI dan Google Maps-nya?',
@@ -537,6 +538,42 @@ export default async function LandingPage() {
                 </li>
               ))}
             </ul>
+          </div>
+        </Section>
+
+        {/* ---------- WhatsApp warm-up ---------- */}
+        <Section id="pemanasan" className="scroll-mt-20 pb-28 lg:pb-40">
+          <div
+            data-reveal
+            className="lp-card-glow relative overflow-hidden rounded-[32px] border border-(--gold)/40 p-7 sm:p-12"
+          >
+            <div className="grid gap-10 lg:grid-cols-[0.9fr_1.1fr] lg:gap-14">
+              <div>
+                <Eyebrow>Sebelum mulai</Eyebrow>
+                <h2 className="mt-5 text-3xl leading-[1.05] font-extrabold tracking-[-0.03em] sm:text-5xl">
+                  Nomor WA baru?
+                  <br />
+                  <span className="lp-serif font-normal text-(--gold-hi) italic">Panaskan dulu {WARMUP_DAYS} hari.</span>
+                </h2>
+                <p className="mt-6 leading-relaxed text-(--muted)">{WARMUP_INTRO}</p>
+                <p className="mt-5 rounded-2xl border border-(--line-strong) bg-(--ink)/60 px-5 py-4 text-sm">
+                  💡 {WARMUP_TIP}
+                </p>
+              </div>
+              <ol className="space-y-4">
+                {WARMUP_STEPS.map((step, i) => (
+                  <li key={step.title} className="flex gap-4 rounded-2xl border border-(--line) bg-(--ink)/50 p-5">
+                    <span className="lp-mono grid h-8 w-8 shrink-0 place-items-center rounded-full bg-(--gold) text-xs font-bold text-[#1a1408]">
+                      {i + 1}
+                    </span>
+                    <div>
+                      <h3 className="font-bold">{step.title}</h3>
+                      <p className="mt-1 text-sm leading-relaxed text-(--muted)">{step.body}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </div>
           </div>
         </Section>
 

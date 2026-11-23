@@ -108,6 +108,19 @@ export default function LoginPage() {
           >
             {loading ? 'Memproses...' : 'Masuk'}
           </button>
+
+          <details className="group text-sm text-slate-500">
+            <summary className="cursor-pointer list-none text-center font-medium text-amber-700 hover:underline">
+              Lupa password?
+            </summary>
+            <div className="mt-3 space-y-2 rounded-xl bg-amber-50 p-4 text-left text-slate-600">
+              <p>
+                <b>Aplikasi desktop:</b> klik kanan ikon Bot Pencari Buyer di tray (pojok kanan bawah, dekat jam) →{' '}
+                <b>Ganti password</b>. Tidak perlu password lama, dan data tetap aman.
+              </p>
+              <p>Atau klik dua kali ikon itu untuk langsung masuk tanpa password.</p>
+            </div>
+          </details>
         </form>
       </section>
     </main>

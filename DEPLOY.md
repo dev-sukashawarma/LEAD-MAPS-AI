@@ -90,6 +90,53 @@ Docker Compose di Coolify berjalan baik untukmu.
   akan saling memutus.
 - Update: push ke `main`, lalu **Redeploy**. Migrasi database berjalan otomatis saat start.
 
+## Aplikasi desktop Windows (installer .exe, ±30 MB)
+
+Tanpa Electron, supaya installer kecil. Isi aplikasi terpasang (`%LOCALAPPDATA%\Programs\Bot Pencari Buyer`):
+
+- `BotPencariBuyer.exe`: peluncur kecil dari `desktop/launcher/Launcher.cs`, dikompilasi dengan C# compiler
+  bawaan Windows. Mengurus layar **Buat Login** (pembukaan pertama), ikon tray (Buka, folder data/log,
+  Cek update, Atur ulang login, Keluar), mencegah Windows sleep, dan update otomatis.
+- `bpb-node.exe`: runtime Node.js yang menjalankan server dan worker.
+- `server/`: build Next.js *standalone* (hanya file yang dipakai server) + worker & migrasi yang dibundel esbuild.
+
+Jendela aplikasi = Microsoft Edge mode aplikasi (bawaan Windows 10/11), bahasa Indonesia, profil sendiri.
+Peluncur membuka dashboard lewat `/api/auth/desktop` dengan token sekali pakai (ditandatangani `AUTH_SECRET`),
+jadi pemilik tidak perlu mengetik password di PC sendiri. Menutup jendela **tidak** menghentikan bot (tetap di
+tray); klik kanan ikon tray → Keluar untuk berhenti.
+
+- **Login**: `%APPDATA%\Bot Pencari Buyer\login.json` (password dienkripsi Windows DPAPI, `AUTH_SECRET` acak).
+- **Data** (database, sesi WhatsApp, upload, foto, log, profil Edge): `%APPDATA%\Bot Pencari Buyer\`, tidak
+  terhapus saat uninstall/update.
+- **Kunci API** Google Places dan token AI diisi pelanggan di Pengaturan → Kunci API.
+- Migrasi Drizzle dijalankan setiap aplikasi dibuka.
+
+### Build installer (di Windows)
+
+```powershell
+npm ci
+npm run desktop:build      # next build standalone + bundel + peluncur C# + NSIS
+```
+
+Hasil: `desktop/dist/BotPencariBuyer-Setup-<versi>.exe` dan `desktop/dist/latest.json`. Butuh NSIS: dipakai
+`makensis.exe` dari cache electron-builder bila ada, NSIS terpasang, atau env `MAKENSIS`. Node yang menjalankan
+build ikut dikemas sebagai `bpb-node.exe` (pakai Node 22/24 x64). `--skip-next` memakai `.next` yang sudah ada.
+Bila `next build` berhenti sekali dengan "SecurityFatalError" (saran upgrade Next.js), skrip mengulang otomatis.
+
+### Update otomatis untuk pelanggan
+
+Peluncur mengecek `latest.json` dari rilis terbaru repo publik `dev-sukashawarma/bot-pencari-buyer-releases`
+30 detik setelah dibuka lalu tiap 4 jam (juga tray → Cek update), mengunduh installer baru, mencocokkan SHA-256,
+lalu bertanya "Pasang sekarang?". Installer berjalan diam-diam (`/S /UPDATE`) dan membuka versi baru; data tetap.
+
+```powershell
+npm version patch --no-git-tag-version   # versi wajib naik
+npm run desktop:release                  # build + gh release create v<versi> (installer + latest.json)
+```
+
+Catatan: installer belum ditandatangani (SmartScreen akan memperingatkan). Uji tanpa menyentuh data asli:
+set `BPB_DATA_DIR=<folder>` sebelum menjalankan `BotPencariBuyer.exe`.
+
 ## Checkout & pembayaran (bot24jam.com/checkout)
 
 Pembeli mengisi data → pilih metode → dapat nomor VA / kode QRIS di `/checkout/bayar/<kode>`;

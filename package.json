@@ -1,7 +1,10 @@
 {
   "name": "leadmap-ai",
+  "productName": "Bot Pencari Buyer",
   "version": "0.1.0",
   "private": true,
+  "description": "Bot Pencari Buyer — cari leads dari Google Maps dan balas otomatis lewat WhatsApp",
+  "author": "bot24jam.com",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -11,7 +14,10 @@
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "cities": "tsx scripts/build-cities.ts",
-    "lead:add": "tsx --env-file-if-exists=.env.local scripts/add-test-lead.ts"
+    "lead:add": "tsx --env-file-if-exists=.env.local scripts/add-test-lead.ts",
+    "desktop:bundle": "node scripts/desktop-bundle.mjs",
+    "desktop:build": "node scripts/desktop-build.mjs",
+    "desktop:release": "node scripts/desktop-build.mjs --publish"
   },
   "dependencies": {
     "@photostructure/tz-lookup": "^11.7.0",

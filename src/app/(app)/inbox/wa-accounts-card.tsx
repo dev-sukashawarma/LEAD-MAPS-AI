@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { pollWhileVisible } from '@/lib/poll'
 import { useConfirm } from '@/components/confirm-dialog'
+import { WARMUP_DAYS, WARMUP_INTRO, WARMUP_STEPS, WARMUP_TIP } from '@/lib/whatsapp/warmup'
 
 export type WaAccountView = {
   id: number
@@ -489,6 +490,26 @@ export function WaAccountsCard() {
           Pengaturan.
         </p>
       )}
+
+      {/* Open by default until a number is connected. */}
+      <details open={connected === 0} className="group rounded-xl border border-amber-200 bg-amber-50/60 px-4 py-3 text-sm text-slate-700">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 font-semibold text-amber-900">
+          <span>🔥 Panduan: nomor WhatsApp baru wajib dipanaskan {WARMUP_DAYS} hari</span>
+          <span className="text-amber-700 transition group-open:rotate-180">⌄</span>
+        </summary>
+        <p className="mt-3 text-xs leading-relaxed text-slate-600">{WARMUP_INTRO}</p>
+        <ol className="mt-3 space-y-2.5">
+          {WARMUP_STEPS.map((step, i) => (
+            <li key={step.title} className="flex gap-3">
+              <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-amber-500 text-[10px] font-bold text-white">{i + 1}</span>
+              <span className="text-xs leading-relaxed">
+                <b className="text-slate-800">{step.title}.</b> {step.body}
+              </span>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-3 text-xs text-amber-800">💡 {WARMUP_TIP}</p>
+      </details>
     </section>
   )
 }
