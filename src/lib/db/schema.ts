@@ -1,4 +1,5 @@
 import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import type { CampaignTemplate } from '@/lib/sendwia/templates'
 
 const createdAt = () =>
   integer('created_at', { mode: 'timestamp_ms' })
@@ -125,33 +126,39 @@ export const campaigns = sqliteTable('campaigns', {
   name: text('name').notNull(),
   templateName: text('template_name').notNull(),
   templateLang: text('template_lang').notNull(),
+  /** The Meta template that opens the chat; null for batches from before SendWia. */
+  template: text('template', { mode: 'json' }).$type<CampaignTemplate>(),
   variableMap: text('variable_map', { mode: 'json' }).$type<VariableSource[]>().notNull(),
-  /** Owner's brief for an AI chat batch; used for the opener and every reply in it. */
+  /** Owner's brief for an AI chat batch; used for every reply in it. */
   instructions: text('instructions'),
-  /** Promo / product images attached to this batch, sent after the opener. */
+  /** Promo / product images attached to this batch, sent when the lead replies and asks for them. */
   images: text('images', { mode: 'json' }).$type<string[]>(),
   status: text('status', { enum: ['running', 'paused', 'done'] }).notNull().default('running'),
   createdAt: createdAt(),
 })
 
-export const WA_ACCOUNT_STATUSES = ['disconnected', 'connecting', 'qr', 'connected'] as const
+export const WA_ACCOUNT_STATUSES = ['disconnected', 'connected'] as const
+/** The linked device (QR scan) that sends replies from the same number: off, starting, waiting for the scan, ready. */
+export const LINK_STATUSES = ['off', 'connecting', 'qr', 'connected'] as const
 
-/** WhatsApp numbers linked by QR. The worker owns the sockets; the web app leaves commands here. */
+/** Official WhatsApp numbers of the SendWia account, refreshed from SendWia by the worker. */
 export const waAccounts = sqliteTable('wa_accounts', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   /** Name shown in the app, such as "CS 1"; the phone number is shown when empty. */
   label: text('label'),
-  /** Folder name of the login session, next to the database. */
-  sessionDir: text('session_dir').notNull().unique(),
+  /** SendWia account id (acc_...); null for a number from the old QR login, which no longer sends. */
+  providerId: text('provider_id').unique(),
   phone: text('phone'),
   status: text('status', { enum: WA_ACCOUNT_STATUSES }).notNull().default('disconnected'),
-  qr: text('qr'),
-  /** 8-character pairing code for linking without scanning QR */
-  pairingCode: text('pairing_code'),
-  /** Phone number requested for pairing code */
-  pairingPhone: text('pairing_phone'),
   error: text('error'),
-  command: text('command'),
+  /** Replies go out through a linked device of this number when it is connected; openers never do. */
+  linkStatus: text('link_status', { enum: LINK_STATUSES }).notNull().default('off'),
+  linkQr: text('link_qr'),
+  linkError: text('link_error'),
+  /** Left by the web app for the worker, which owns the connection. */
+  linkCommand: text('link_command', { enum: ['connect', 'logout', 'relink'] }),
+  /** Last sign of life of a connected device, so a worker that stopped does not leave it looking ready. */
+  linkSeenAt: integer('link_seen_at', { mode: 'timestamp_ms' }),
   /** Earliest time this number may send its next first message (pacing per number). */
   nextAllowedAt: integer('next_allowed_at', { mode: 'timestamp_ms' }),
   createdAt: createdAt(),
@@ -174,6 +181,8 @@ export const outbox = sqliteTable(
     sendAfter: integer('send_after', { mode: 'timestamp_ms' }).notNull(),
     waMessageId: text('wa_message_id'),
     lastError: text('last_error'),
+    /** Kept while it is unknown whether a send arrived, so repeating it cannot message the lead twice. */
+    idempotencyKey: text('idempotency_key'),
     sentAt: integer('sent_at', { mode: 'timestamp_ms' }),
     /** Number that sends this first message; empty means the first connected number. */
     waAccountId: integer('wa_account_id').references(() => waAccounts.id, { onDelete: 'set null' }),
@@ -210,6 +219,8 @@ export const messages = sqliteTable('messages', {
   body: text('body').notNull(),
   mediaUrl: text('media_url'),
   waMessageId: text('wa_message_id').unique(),
+  /** Id under which SendWia reported a message of ours that left through the linked device. */
+  echoId: text('echo_id'),
   status: text('status'),
   createdAt: createdAt(),
 })

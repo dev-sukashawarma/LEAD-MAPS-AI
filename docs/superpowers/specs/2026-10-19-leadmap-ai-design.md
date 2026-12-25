@@ -3,6 +3,8 @@
 Tanggal: 2026-10-19
 Status: Menunggu review user
 
+> **Catatan 2026-12-25:** WhatsApp sekarang lewat SendWia REST API v2 (nomor Official Meta), bukan langsung ke Meta Cloud API. API key diisi di WhatsApp AI → Kelola nomor, variabel `WA_*` tidak dipakai lagi. Lihat `src/lib/sendwia/` dan `DEPLOY.md`.
+
 ## 1. Tujuan
 
 Web app untuk dipakai sendiri (single user) yang:

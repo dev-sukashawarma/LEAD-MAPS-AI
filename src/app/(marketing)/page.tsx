@@ -7,13 +7,13 @@ import { getCurrentUser } from '@/lib/auth/current-user'
 import { ChatDemo, CountUp, LeadTicker, RevealObserver } from './interactive'
 import { Globe } from './globe'
 import { PRODUCT_FEATURES } from './sales'
-import { WARMUP_DAYS, WARMUP_INTRO, WARMUP_STEPS, WARMUP_TIP } from '@/lib/whatsapp/warmup'
+import { OFFICIAL_COST, OFFICIAL_INTRO, OFFICIAL_LIMIT, OFFICIAL_STEPS } from '@/lib/whatsapp/official-guide'
 import './landing.css'
 
 export const metadata: Metadata = {
   title: 'Bot Pencari Buyer — Robot Pencari Calon Pembeli Otomatis 24 Jam (bot24jam.com)',
   description:
-    'Robot AI yang menyapu Google Maps kota demi kota, memvalidasi nomor WhatsApp, lalu menyapa dan membalas prospek 24 jam nonstop tanpa nambah orang.',
+    'Robot yang menyapu Google Maps kota demi kota, merapikan nomor teleponnya, menyapa lewat template WhatsApp resmi, lalu AI membalas prospek 24 jam tanpa nambah orang.',
 }
 
 const serif = Instrument_Serif({ subsets: ['latin'], weight: '400', style: ['normal', 'italic'], variable: '--font-serif' })
@@ -46,30 +46,30 @@ const STEPS = [
   {
     n: '02',
     title: 'Validasi & saring kontak',
-    body: 'Pilih lead yang relevan. Nomor telepon WhatsApp dinormalisasi, website dibaca untuk merangkum profil bisnis calon pembeli secara otomatis.',
-    meta: 'telepon WA · website · profil · verifikasi',
+    body: 'Pilih lead yang relevan. Format nomor telepon dicek dan dirapikan, website dibaca untuk merangkum profil bisnis calon pembeli secara otomatis.',
+    meta: 'telepon · website · profil',
   },
   {
     n: '03',
-    title: 'Bot AI yang menyapa',
-    body: 'Pesan pembuka terkirim dengan tempo aman, lalu AI membalas setiap jawaban calon buyer di WhatsApp dan Email — lengkap dengan follow-up otomatis.',
-    meta: 'opener · balasan AI · follow-up 24 jam',
+    title: 'Bot yang menyapa & membalas',
+    body: 'Di WhatsApp, pesan pembuka memakai template yang disetujui Meta, diisi nama dan kota tiap lead. Di Email, AI yang menulisnya. Begitu calon buyer membalas, AI melanjutkan obrolannya.',
+    meta: 'template resmi · email AI · balasan AI',
   },
 ]
 
 const CONTROLS = [
-  ['Batas harian & jeda per nomor', 'Tempo kirim yang manusiawi, ribuan pesan tetap aman dan terjaga 24 jam.'],
+  ['Batas harian & jeda per nomor', 'Pesan pembuka dikirim bertahap. Kamu yang menentukan jumlah per hari dan jedanya.'],
   ['Jam kirim sesuai zona waktu lead', 'Menyesuaikan jam kerja lokal atau buka 24 jam penuh — kamu yang tentukan.'],
   ['Saklar utama AI (Kill Switch)', 'Satu klik menghentikan semua pengiriman dan balasan AI seketika.'],
   ['Ambil alih kapan saja', 'Ubah percakapan ke mode manual langsung dan balas sendiri dari dashboard.'],
   ['Permintaan STOP dihormati', 'Calon prospek yang minta berhenti otomatis tidak akan dihubungi lagi.'],
-  ['Kontrol & data 100% milikmu', 'Data tersimpan di sistem lokalmu, tanpa langganan bulanan SaaS yang mengunci data.'],
+  ['Kontrol & data 100% milikmu', 'Lead dan riwayat chat tersimpan di sistemmu sendiri. Akun SendWia, Google, dan AI-nya juga atas namamu.'],
 ]
 
 const FAQ = [
   [
     'Apa itu Bot Pencari Buyer?',
-    'Bot Pencari Buyer adalah robot otomatis yang dirancang khusus untuk mencari calon pelanggan di Google Maps, menyaring kontak yang valid, lalu menyapa dan membalas pesan mereka lewat WhatsApp & Email secara cerdas selama 24 jam nonstop.',
+    'Bot Pencari Buyer adalah robot otomatis yang dirancang khusus untuk mencari calon pelanggan di Google Maps, menyaring kontak yang valid, lalu menyapa mereka lewat WhatsApp & Email. Begitu mereka membalas, AI melanjutkan obrolannya selama 24 jam nonstop.',
   ],
   [
     'Dari mana data calon pembeli diambil?',
@@ -77,7 +77,19 @@ const FAQ = [
   ],
   [
     'Apakah nomor WhatsApp aman dari blokir?',
-    'Risikonya dibuat sekecil mungkin: bot memakai jeda manusiawi antar pesan dan batas harian per nomor yang bisa kamu atur, jadi tidak terlihat seperti broadcast massal. Kuncinya ada di nomornya: kalau nomor WhatsApp-mu masih baru, panaskan dulu minimal 3 hari dengan chat aktif dua arah bersama orang yang kamu kenal sebelum menyambungkannya ke bot (lihat bagian "Nomor WA baru? Panaskan dulu" di atas dan halaman Panduan), lalu mulai dari batas harian kecil.',
+    'Bot memakai nomor Official (Meta) lewat SendWia, jadi jalurnya resmi. (Balasan lewat scan QR adalah pilihan tambahan yang tidak resmi dan menambah risiko; bawaannya mati.) Tapi tetap ada aturan: penerima harus sudah setuju dihubungi, dan kalau banyak yang memblokir atau melaporkan pesanmu, Meta bisa membatasi nomormu. Tidak ada yang bisa menjamin nomor bebas dari pembatasan. Yang bisa kamu lakukan: kirim ke orang yang tepat, mulai dari batas harian kecil, dan hormati permintaan berhenti (bot melakukannya otomatis).',
+  ],
+  [
+    'Apa yang saya butuhkan untuk WhatsApp?',
+    'Akun SendWia milikmu sendiri dengan nomor Official (Meta), satu template pesan pembuka yang disetujui Meta, dan API key SendWia yang ditempel di aplikasi. Langkahnya ada di bagian "WhatsApp resmi" di atas dan di halaman Panduan.',
+  ],
+  [
+    'Apakah pesan WhatsApp-nya gratis?',
+    'Tidak. Pesan WhatsApp ditagih mengikuti tarif Meta, lewat akun SendWia-mu atau langsung oleh Meta, dan SendWia punya biaya paketnya sendiri. Semua itu di luar harga aplikasi. Cek tarif terbarunya di SendWia.',
+  ],
+  [
+    'Apakah AI yang menulis pesan WhatsApp pertama?',
+    'Bukan. Meta mewajibkan pesan pertama memakai template yang sudah disetujui, jadi kamu yang menulis template-nya di SendWia dan bot mengisi nama, kota, atau kategori tiap lead. AI mengambil alih setelah lead membalas, dan bisa membalas sampai 24 jam sejak pesan terakhir lead.',
   ],
   [
     'Bagaimana dengan biaya token AI dan Google Maps-nya?',
@@ -89,7 +101,7 @@ const FAQ = [
   ],
   [
     'Berapa harga pembelian Bot Pencari Buyer?',
-    'Saat ini ada promo terbatas: dari harga normal Rp 299.000, kamu cukup membayar Rp 99.000 (sekali bayar, akses seumur hidup) tanpa biaya langganan bulanan.',
+    'Saat ini ada promo terbatas: dari harga normal Rp 299.000, kamu cukup membayar Rp 99.000 (sekali bayar, akses seumur hidup) tanpa biaya langganan bulanan ke kami. Biaya SendWia dan pesan WhatsApp, Google Maps, serta token AI dibayar terpisah ke penyedianya.',
   ],
   [
     'Bagaimana kalau ada calon pembeli yang serius ingin beli?',
@@ -233,7 +245,7 @@ export default async function LandingPage() {
                 style={{ ['--d' as string]: '180ms' }}
               >
                 Robot AI yang menyapu Google Maps kota demi kota untuk menemukan calon pembeli potensial,
-                memvalidasi nomor WhatsApp, lalu mengirim pesan pembuka dan membalas obrolan —{' '}
+                merapikan nomor teleponnya, lalu mengirim pesan pembuka dan membalas obrolan —{' '}
                 <span className="text-(--text)">24 jam nonstop, tanpa kamu pegang HP.</span>
               </p>
               <div className="lp-rise mt-10 flex flex-wrap gap-3 lg:mt-[4vh]" style={{ ['--d' as string]: '280ms' }}>
@@ -251,7 +263,7 @@ export default async function LandingPage() {
                 {[
                   ['500', 'lead / pencarian'],
                   ['24/7', 'bot standby nonstop'],
-                  ['100%', 'privasi & milikmu'],
+                  ['100%', 'data lead milikmu'],
                 ].map(([v, l]) => (
                   <div key={l}>
                     <dt className="lp-serif text-3xl text-(--gold-hi) sm:text-4xl">{v}</dt>
@@ -384,8 +396,8 @@ export default async function LandingPage() {
               <span className="lp-mono text-[11px] tracking-wider text-(--gold) uppercase">WhatsApp AI</span>
               <h3 className="mt-3 text-xl font-bold">Banyak nomor, satu inbox.</h3>
               <p className="mt-2 text-sm leading-relaxed text-(--muted)">
-                Tautkan nomor lewat QR atau kode pairing. Setiap nomor punya kuota sendiri, AI membalas dari nomor
-                yang membuka chat.
+                Pakai nomor Official (Meta) dari akun SendWia-mu. Setiap nomor punya batas harian sendiri, AI membalas
+                dari nomor yang membuka chat.
               </p>
               <div className="mt-6 flex -space-x-2">
                 {['+62 812', '+62 857', '+62 821', '+1 415'].map((n) => (
@@ -406,7 +418,7 @@ export default async function LandingPage() {
             </article>
 
             {[
-              ['Follow-up otomatis', 'Chat yang tak dibalas atau menggantung disapa ulang di latar belakang.', '↻'],
+              ['Tak ada chat terlewat', 'Pesan lead yang belum terjawab dicek ulang di latar belakang, lalu dibalas AI selama masih dalam 24 jam.', '↻'],
               ['Kirim foto promo', 'Unggah sekali; AI mengirim foto produk saat lead memintanya.', '▣'],
               ['Notifikasi Telegram', 'Lead hangat? Tim kamu dikabari seketika untuk ambil alih.', '◎'],
             ].map(([t, b, g], k) => (
@@ -476,8 +488,8 @@ export default async function LandingPage() {
             </div>
             <div data-reveal style={{ ['--d' as string]: '150ms' }} className="lp-float">
               <p className="sr-only">
-                Contoh percakapan: AI menyapa sebuah kafe, menjawab harga, mengirim foto produk, menawarkan
-                penawaran resmi, lalu mengirim notifikasi Telegram ke tim.
+                Contoh percakapan: template pembuka menyapa sebuah kafe, lalu AI menjawab harga, mengirim foto
+                produk, menawarkan penawaran resmi, lalu mengirim notifikasi Telegram ke tim.
               </p>
               <ChatDemo />
             </div>
@@ -542,8 +554,8 @@ export default async function LandingPage() {
           </div>
         </Section>
 
-        {/* ---------- WhatsApp warm-up ---------- */}
-        <Section id="pemanasan" className="scroll-mt-20 pb-28 lg:pb-40">
+        {/* ---------- WhatsApp setup ---------- */}
+        <Section id="whatsapp-resmi" className="scroll-mt-20 pb-28 lg:pb-40">
           <div
             data-reveal
             className="lp-card-glow relative overflow-hidden rounded-[32px] border border-(--gold)/40 p-7 sm:p-12"
@@ -552,17 +564,17 @@ export default async function LandingPage() {
               <div>
                 <Eyebrow>Sebelum mulai</Eyebrow>
                 <h2 className="mt-5 text-3xl leading-[1.05] font-extrabold tracking-[-0.03em] sm:text-5xl">
-                  Nomor WA baru?
+                  WhatsApp resmi,
                   <br />
-                  <span className="lp-serif font-normal text-(--gold-hi) italic">Panaskan dulu {WARMUP_DAYS} hari.</span>
+                  <span className="lp-serif font-normal text-(--gold-hi) italic">lewat SendWia.</span>
                 </h2>
-                <p className="mt-6 leading-relaxed text-(--muted)">{WARMUP_INTRO}</p>
+                <p className="mt-6 leading-relaxed text-(--muted)">{OFFICIAL_INTRO}</p>
                 <p className="mt-5 rounded-2xl border border-(--line-strong) bg-(--ink)/60 px-5 py-4 text-sm">
-                  💡 {WARMUP_TIP}
+                  💡 {OFFICIAL_COST} {OFFICIAL_LIMIT}
                 </p>
               </div>
               <ol className="space-y-4">
-                {WARMUP_STEPS.map((step, i) => (
+                {OFFICIAL_STEPS.map((step, i) => (
                   <li key={step.title} className="flex gap-4 rounded-2xl border border-(--line) bg-(--ink)/50 p-5">
                     <span className="lp-mono grid h-8 w-8 shrink-0 place-items-center rounded-full bg-(--gold) text-xs font-bold text-[#1a1408]">
                       {i + 1}
@@ -621,7 +633,7 @@ export default async function LandingPage() {
               Satu kali bayar. <span className="lp-serif font-normal text-(--gold-hi) italic">Akses selamanya.</span>
             </h2>
             <p className="mx-auto mt-4 max-w-lg text-(--muted)">
-              Tanpa biaya langganan bulanan yang memberatkan. Dapatkan bot otomatis yang bekerja 24 jam nonstop mencari calon pembeli.
+              Aplikasinya tanpa langganan bulanan. Dapatkan bot otomatis yang bekerja 24 jam nonstop mencari calon pembeli.
             </p>
           </div>
 
@@ -652,6 +664,10 @@ export default async function LandingPage() {
                 </div>
                 <p className="mt-2 text-xs text-(--muted)">
                   Sekali bayar · Akses penuh seumur hidup tanpa biaya langganan bulanan
+                </p>
+                <p className="mt-2 text-xs text-(--muted)">
+                  Di luar harga ini: akun SendWia dan pesan WhatsApp, API Google Maps, dan token AI. Semuanya kamu bayar
+                  langsung ke penyedianya.
                 </p>
               </div>
 

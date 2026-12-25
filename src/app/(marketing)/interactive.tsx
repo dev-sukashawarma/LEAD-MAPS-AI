@@ -128,13 +128,15 @@ export function LeadTicker() {
 
 type Msg =
   | { from: 'ai' | 'lead'; text: string }
+  /** The first message is the Meta-approved template; the AI only answers after that. */
+  | { from: 'template'; text: string }
   | { from: 'ai'; photo: string }
   | { from: 'system'; text: string }
 
 const SCRIPT: Msg[] = [
   {
-    from: 'ai',
-    text: 'Halo Kak, saya Rina dari Arang Prima 👋 Kami lihat Kopi Senja di Google Maps. Boleh saya kirim info arang batok untuk roasting?',
+    from: 'template',
+    text: 'Halo Kopi Senja Roastery 👋 Saya Rina dari Arang Prima, supplier arang batok untuk usaha di Bandung. Boleh saya kirim info dan harganya?',
   },
   { from: 'lead', text: 'Boleh. Harganya berapa per kg ya?' },
   { from: 'ai', text: 'Batok premium Rp14.500/kg, minimal 50 kg. Ini foto produknya 👇' },
@@ -212,7 +214,7 @@ export function ChatDemo() {
               </div>
             )
           }
-          const mine = m.from === 'ai'
+          const mine = m.from !== 'lead'
           return (
             <div key={k} className={`lp-msg flex ${mine ? 'justify-end' : 'justify-start'}`}>
               {'photo' in m ? (
@@ -233,6 +235,9 @@ export function ChatDemo() {
                   }`}
                 >
                   {m.text}
+                  {m.from === 'template' && (
+                    <span className="lp-mono mt-1.5 block text-[10px] text-white/55">Template disetujui Meta</span>
+                  )}
                 </p>
               )}
             </div>

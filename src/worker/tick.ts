@@ -89,11 +89,9 @@ export async function tick(ctx: WorkerContext): Promise<void> {
     await processAiJobs(ctx.db, ctx.wa, ctx.ai, now)
   }
 
-  // 2. Send manual replies typed in the Inbox, then pending outbox messages
-  if (ctx.wa) {
-    await processManualReplies(ctx.db, ctx.wa)
-    await processOutbox(ctx.db, ctx.wa, now, ctx.ai)
-  }
+  // 2. Send manual replies waiting for the linked device, then the next queued first message
+  await processManualReplies(ctx.db, ctx.wa, now)
+  if (ctx.wa) await processOutbox(ctx.db, ctx.wa, now)
 
   // Email AI: read replies about once a minute, answer them, then send queued first emails.
   // A mail server problem is recorded for the Email AI page and never stops WhatsApp.
@@ -118,7 +116,7 @@ export async function tick(ctx: WorkerContext): Promise<void> {
   if (ctx.lastAlertsAt === undefined || now.getTime() - ctx.lastAlertsAt >= ALERTS_INTERVAL_MS) {
     ctx.lastAlertsAt = now.getTime()
     try {
-      await processHumanAlerts(ctx.db, { wa: ctx.wa, telegram: ctx.telegram, appUrl: ctx.appUrl })
+      await processHumanAlerts(ctx.db, { wa: ctx.wa, telegram: ctx.telegram, appUrl: ctx.appUrl }, now)
     } catch (err) {
       console.error('Human alerts failed:', err)
     }

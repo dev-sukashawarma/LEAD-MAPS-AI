@@ -9,12 +9,10 @@ import {
   isWithinReplyWindow,
   listConversations,
   waitingForHuman,
-  processManualReplies,
   sendManualReply,
   setConversationMode,
 } from '@/lib/conversations/repo'
 import { conversations, jobs, leads, messages } from '@/lib/db/schema'
-import { updateSettings } from '@/lib/settings/repo'
 import { testDb } from '../helpers/db'
 import { linkWhatsApp } from '../helpers/wa'
 import { fakeWa } from '../helpers/fakes'
@@ -77,9 +75,11 @@ describe('conversations', () => {
     const conv = getOrCreateConversation(db, lead.id, NOW)
     const wa = fakeWa()
 
-    expect(await sendManualReply(db, wa.client, conv.id, 'Hi', NOW)).toEqual({
+    const early = await sendManualReply(db, wa.client, conv.id, 'Hi', NOW)
+    expect(wa.calls).toEqual([])
+    expect(early).toEqual({
       ok: false,
-      error: 'Di luar jendela 24 jam: hanya template yang boleh dikirim',
+      error: expect.stringContaining('Di luar jendela 24 jam'),
     })
 
     db.update(conversations).set({ lastInboundAt: new Date(NOW.getTime() - HOUR) }).where(eq(conversations.id, conv.id)).run()
@@ -91,24 +91,55 @@ describe('conversations', () => {
     expect(detail.messages.at(-1)).toMatchObject({ author: 'human', body: 'Hi there', waMessageId: 'wamid.out1' })
   })
 })
-describe('manual replies with the QR-linked WhatsApp', () => {
-  it('queues the reply for the worker, with no 24h window, and the worker sends it', async () => {
+
+describe('sendManualReply', () => {
+  /** A chat on our second number whose lead wrote an hour ago. */
+  function chat() {
     const db = testDb()
-    linkWhatsApp(db)
+    linkWhatsApp(db, '+628111')
+    const account = linkWhatsApp(db, '+628222')
     const lead = insertLead(db)
     const conv = getOrCreateConversation(db, lead.id, NOW)
-    const web = fakeWa()
+    db.update(conversations).set({ lastInboundAt: new Date(NOW.getTime() - HOUR), waAccountId: account.id, needsHuman: true }).run()
+    return { db, lead, account, id: conv.id, state: () => getConversationDetail(db, conv.id, NOW)! }
+  }
 
-    expect(getConversationDetail(db, conv.id, NOW)!.canReply).toBe(true)
-    expect(await sendManualReply(db, web.client, conv.id, 'Halo Kak', NOW)).toEqual({ ok: true })
-    expect(web.calls).toEqual([])
-    expect(getConversationDetail(db, conv.id, NOW)!.messages.at(-1)).toMatchObject({ author: 'human', status: 'pending' })
+  it('sends at once from the number the chat is on and ends the handoff', async () => {
+    const { db, lead, account, id, state } = chat()
+    const wa = fakeWa()
+    expect(await sendManualReply(db, wa.client, id, 'Halo Kak', NOW)).toEqual({ ok: true })
+    expect(wa.calls).toEqual([{ kind: 'text', to: lead.phoneE164, body: 'Halo Kak', from: account.id }])
+    expect(state().messages.at(-1)).toMatchObject({ author: 'human', status: 'sent', waMessageId: 'wamid.out1' })
+    expect(state().conversation.needsHuman).toBe(false)
+  })
 
-    const worker = fakeWa()
-    expect(await processManualReplies(db, worker.client)).toBe(1)
-    expect(worker.calls).toEqual([{ kind: 'text', to: lead.phoneE164, body: 'Halo Kak' }])
-    expect(getConversationDetail(db, conv.id, NOW)!.messages.at(-1)).toMatchObject({ status: 'sent', waMessageId: 'wamid.out1' })
-    expect(await processManualReplies(db, worker.client)).toBe(0)
+  it('sends a photo with its caption, and without one when only a photo was picked', async () => {
+    const { db, id, state } = chat()
+    const wa = fakeWa()
+    await sendManualReply(db, wa.client, id, 'Ini modelnya', NOW, '/api/media/uploads/a.jpg')
+    await sendManualReply(db, wa.client, id, '[Foto]', NOW, '/api/media/uploads/b.jpg')
+    expect(wa.calls).toMatchObject([
+      { kind: 'image', image: '/api/media/uploads/a.jpg', caption: 'Ini modelnya' },
+      { kind: 'image', image: '/api/media/uploads/b.jpg', caption: undefined },
+    ])
+    expect(state().messages.at(-1)).toMatchObject({ body: '[Foto]', mediaUrl: '/api/media/uploads/b.jpg' })
+  })
+
+  it('says what went wrong and records nothing when sending fails or WhatsApp is not connected', async () => {
+    const { db, id, state } = chat()
+    const wa = fakeWa(() => new Error('Saldo tidak cukup'))
+    expect(await sendManualReply(db, wa.client, id, 'Halo', NOW)).toEqual({ ok: false, error: 'Gagal terkirim: Saldo tidak cukup' })
+    expect(await sendManualReply(db, null, id, 'Halo', NOW)).toEqual({ ok: false, error: expect.stringContaining('belum terhubung') })
+    expect(state().messages).toEqual([])
+    expect(state().conversation.needsHuman).toBe(true)
+  })
+
+  it('refuses leads that opted out', async () => {
+    const { db, lead, id } = chat()
+    db.update(leads).set({ status: 'opted_out' }).where(eq(leads.id, lead.id)).run()
+    const wa = fakeWa()
+    expect(await sendManualReply(db, wa.client, id, 'Halo', NOW)).toMatchObject({ ok: false })
+    expect(wa.calls).toEqual([])
   })
 })
 
@@ -127,15 +158,21 @@ describe('needs a human reply', () => {
     const lead = insertLead(db)
     const conv = getOrCreateConversation(db, lead.id, NOW)
     const msg = addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body: 'Welcome! Please choose: [Reservation] [Customer Service]' }, NOW)
+    db.update(conversations).set({ lastInboundAt: NOW }).run()
     const job = db.insert(jobs).values({ type: 'ai_reply', payload: { conversationId: conv.id, messageId: msg.id }, status: 'pending' }).returning().get()
-    expect(listConversations(db)[0].needsReply).toBe(false)
+    expect(listConversations(db, NOW)[0].needsReply).toBe(false)
 
     db.update(jobs).set({ status: 'done' }).where(eq(jobs.id, job.id)).run()
-    expect(listConversations(db)[0].needsReply).toBe(true)
+    expect(listConversations(db, NOW)[0]).toMatchObject({ needsReply: true, missed: false })
     expect(getConversationDetail(db, conv.id, NOW)!.needsReply).toBe(true)
 
+    // After 24 hours nobody can answer any more: no red badge, no alert, but still marked as missed.
+    const nextDay = new Date(NOW.getTime() + 25 * HOUR)
+    expect(listConversations(db, nextDay)[0]).toMatchObject({ needsReply: false, missed: true })
+    expect(getConversationDetail(db, conv.id, nextDay)!.needsReply).toBe(false)
+
     addMessage(db, { conversationId: conv.id, direction: 'out', author: 'human', body: 'Customer Service' }, NOW)
-    expect(listConversations(db)[0].needsReply).toBe(false)
+    expect(listConversations(db, NOW)[0].needsReply).toBe(false)
   })
 })
 

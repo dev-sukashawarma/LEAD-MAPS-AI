@@ -1,4 +1,5 @@
 import { and, desc, eq } from 'drizzle-orm'
+import { ALERT_TITLE } from '@/lib/alerts/title'
 import { listConversations } from '@/lib/conversations/repo'
 import type { Db } from '@/lib/db/client'
 import { emailMessages, messages } from '@/lib/db/schema'
@@ -45,9 +46,9 @@ function reasonFor(
 }
 
 /** Chats where the lead waits for a person, with the lead message the alert is about. */
-export function pendingHumanAlerts(db: Db, appUrl?: string): (HumanAlert & { messageId: number })[] {
+export function pendingHumanAlerts(db: Db, appUrl?: string, now: Date = new Date()): (HumanAlert & { messageId: number })[] {
   const out: (HumanAlert & { messageId: number })[] = []
-  for (const c of listConversations(db)) {
+  for (const c of listConversations(db, now)) {
     if (!c.needsReply) continue
     const last = db
       .select({ id: messages.id, body: messages.body })
@@ -99,7 +100,7 @@ const channelLabel = (a: HumanAlert) => (a.channel === 'email' ? 'Email' : a.via
 
 export function alertText(a: HumanAlert): string {
   return [
-    '🔴 Perlu dibalas manusia',
+    ALERT_TITLE,
     `${a.leadName}${a.contact ? ` (${a.contact})` : ''} · ${channelLabel(a)}`,
     `Pesan terakhir: "${clip(a.question)}"`,
     `Kenapa: ${a.reason}`,
@@ -128,6 +129,7 @@ export function alertHtml(a: HumanAlert): string {
 export async function processHumanAlerts(
   db: Db,
   deps: { wa?: WhatsAppClient; telegram?: TelegramClient; appUrl?: string },
+  now: Date = new Date(),
 ): Promise<number> {
   const s = getSettings(db)
   // Alerts go to every Telegram recipient, also those who only want alerts.
@@ -136,7 +138,7 @@ export async function processHumanAlerts(
   const toWhatsApp = deps.wa && s.ownerAlertPhone ? deps.wa : null
   if (!toTelegram && !toWhatsApp) return 0
 
-  const pending = pendingHumanAlerts(db, deps.appUrl)
+  const pending = pendingHumanAlerts(db, deps.appUrl, now)
   const alerted: Record<string, number> = {}
   let sent = 0
   for (const a of pending) {

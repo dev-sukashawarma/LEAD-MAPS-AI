@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
-import { imageMimeType, MAX_UPLOAD_BYTES, saveUploadedFile } from '@/lib/media/store'
+import { imageMimeType, MAX_IMAGE_BYTES, saveUploadedFile } from '@/lib/media/store'
+import { WHATSAPP_IMAGE_TYPES } from '@/lib/sendwia/client'
 
 export async function POST(req: Request) {
   try {
@@ -22,24 +23,24 @@ export async function POST(req: Request) {
     for (const file of files) {
       if (!file || typeof file.arrayBuffer !== 'function') continue
 
-      if (file.size > MAX_UPLOAD_BYTES) {
+      if (file.size > MAX_IMAGE_BYTES) {
         return NextResponse.json(
-          { error: `Ukuran foto "${file.name}" melebihi batas 10MB` },
+          { error: `Ukuran foto "${file.name}" melebihi batas WhatsApp (5 MB)` },
           { status: 400 },
         )
       }
 
       const buffer = Buffer.from(await file.arrayBuffer())
       const mime = imageMimeType(buffer)
-      if (!mime && !file.type.startsWith('image/')) {
+      if (!mime || !WHATSAPP_IMAGE_TYPES.includes(mime)) {
         return NextResponse.json(
-          { error: `File "${file.name}" bukan format gambar yang didukung (gunakan JPG, PNG, atau WebP)` },
+          { error: `File "${file.name}" bukan format gambar yang didukung WhatsApp (gunakan JPG atau PNG)` },
           { status: 400 },
         )
       }
 
-      const ext = path.extname(file.name) || (mime === 'image/png' ? '.png' : mime === 'image/webp' ? '.webp' : '.jpg')
-      const safeBasename = path.basename(file.name, ext).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 30)
+      const ext = mime === 'image/png' ? '.png' : '.jpg'
+      const safeBasename = path.basename(file.name, path.extname(file.name)).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 30)
       const filename = `promo-${Date.now()}-${randomUUID().slice(0, 8)}-${safeBasename}${ext}`
 
       saveUploadedFile(filename, buffer)

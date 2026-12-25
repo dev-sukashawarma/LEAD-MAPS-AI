@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { createCampaign } from '@/lib/campaigns/repo'
 import { outbox } from '@/lib/db/schema'
 import { createSearch, getSearchWithResults } from '@/lib/searches/run'
 import { tick } from '@/worker/tick'
 import { testDb } from '../helpers/db'
 import { fakeWa } from '../helpers/fakes'
 import { insertLead } from '../helpers/leads'
+import { startBatch } from '../helpers/outreach'
 
 const NOW = new Date('2026-10-19T06:00:00Z')
 
@@ -36,13 +36,7 @@ describe('worker tick', () => {
   it('processes outreach outbox when wa client is provided', async () => {
     const db = testDb()
     const lead = insertLead(db, { timezone: 'Asia/Dubai' })
-    createCampaign(db, {
-      name: 'UAE test',
-      templateName: 'intro',
-      templateLang: 'en_US',
-      variables: [],
-      leadIds: [lead.id],
-    }, NOW)
+    startBatch(db, [lead.id], NOW)
 
     const wa = fakeWa()
     await tick({

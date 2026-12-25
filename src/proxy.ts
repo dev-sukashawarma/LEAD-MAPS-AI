@@ -1,11 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { getAuthConfig, SESSION_COOKIE, verifySessionToken } from '@/lib/auth/session'
 
-// The WhatsApp webhook must stay reachable by Meta; it verifies its own signature.
+// The SendWia webhook must stay reachable from outside; it verifies its own signature.
 // The health check is for the container platform and reveals nothing; the privacy
 // policy must be public for Google's OAuth consent screen. Checkout, its payment API and the
 // gateways' webhooks are public for buyers on bot24jam.com.
-const PUBLIC_PATHS = ['/login', '/privacy', '/panduan', '/checkout', '/api/checkout', '/api/payments', '/icon_bank', '/api/auth/login', '/api/auth/desktop', '/api/webhook/whatsapp', '/api/health', '/image']
+const PUBLIC_PATHS = ['/login', '/privacy', '/panduan', '/checkout', '/api/checkout', '/api/payments', '/icon_bank', '/api/auth/login', '/api/auth/desktop', '/api/webhook/sendwia', '/api/health', '/image']
 
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl

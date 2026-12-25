@@ -12,6 +12,7 @@ export async function GET() {
       category: l.category,
       address: l.address,
       city: l.city,
+      district: l.district,
       country: l.country,
       phone: l.phoneE164,
       website: l.website,

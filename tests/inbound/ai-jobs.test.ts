@@ -4,13 +4,27 @@ import { addMessage, getOrCreateConversation } from '@/lib/conversations/repo'
 import { conversations, jobs, leads, messages, optOuts } from '@/lib/db/schema'
 import { pendingHumanAlerts } from '@/lib/alerts/human'
 import { processAiJobs } from '@/lib/inbound/ai-jobs'
-import { updateSettings } from '@/lib/settings/repo'
+import { SendwiaError } from '@/lib/sendwia/api'
+import { getSettings, updateSettings } from '@/lib/settings/repo'
 import { testDb } from '../helpers/db'
 import { fakeWa } from '../helpers/fakes'
 import { insertLead } from '../helpers/leads'
+import { startBatch } from '../helpers/outreach'
 
 const NOW = new Date('2026-10-19T10:00:00Z')
 const LATER = new Date(NOW.getTime() + 30_000)
+const noSleep = { sleep: async () => {} }
+
+/** A lead that just wrote `body`, with the AI's job for it. */
+function openedChat(body = 'harganya berapa kak?') {
+  const db = testDb()
+  const lead = insertLead(db, { phoneE164: '+6281234567890' })
+  const conv = getOrCreateConversation(db, lead.id, NOW)
+  db.update(conversations).set({ lastInboundAt: NOW }).where(eq(conversations.id, conv.id)).run()
+  const msg = addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body }, NOW)
+  db.insert(jobs).values({ type: 'ai_reply', payload: { conversationId: conv.id, messageId: msg.id }, status: 'pending' }).run()
+  return { db, lead, conv, msg }
+}
 
 describe('processAiJobs', () => {
   it('handles keyword opt-out without calling AI', async () => {
@@ -31,7 +45,6 @@ describe('processAiJobs', () => {
     }).run()
 
     const wa = fakeWa()
-    const aiCalled = false
     const fakeAi = {
       async respond() {
         throw new Error('should not be called')
@@ -253,24 +266,8 @@ describe('processAiJobs handoff and prospect profile', () => {
     const wa = fakeWa()
     await processAiJobs(db, wa.client, ai, LATER)
     expect(seen).toEqual({ kind: 'business', category: 'Restoran Jepang', city: 'Jakarta', rating: 4.6, ratingCount: 330, about: 'Restoran shabu-shabu.' })
-    expect(wa.calls).toEqual([{ kind: 'text', to: '+6281111111111', body: 'Untuk 12 cabang saya cek dulu ke tim ya Kak.' }])
+    expect(wa.calls).toEqual([{ kind: 'text', to: '+6281111111111', body: 'Untuk 12 cabang saya cek dulu ke tim ya Kak.', idempotencyKey: expect.stringMatching(/^reply-/) }])
     expect(db.select().from(conversations).where(eq(conversations.id, conv.id)).get()!.needsHuman).toBe(true)
-  })
-})
-
-describe('processAiJobs typing indicator', () => {
-  it('shows typing to the lead before the AI writes', async () => {
-    const db = testDb()
-    const lead = insertLead(db, { phoneE164: '+6281234500000' })
-    const conv = getOrCreateConversation(db, lead.id, NOW)
-    db.update(conversations).set({ lastInboundAt: NOW }).where(eq(conversations.id, conv.id)).run()
-    const msg = addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body: 'Halo' }, NOW)
-    db.insert(jobs).values({ type: 'ai_reply', payload: { conversationId: conv.id, messageId: msg.id }, status: 'pending' }).run()
-    const order: string[] = []
-    const wa = fakeWa()
-    const client = { ...wa.client, sendTyping: async (to: string) => void order.push(`typing ${to}`) }
-    await processAiJobs(db, client, { respond: async () => (order.push('ai'), { reply: 'Halo Kak', intent: 'question' as const }) }, LATER)
-    expect(order).toEqual(['typing +6281234500000', 'ai'])
   })
 })
 
@@ -296,10 +293,10 @@ describe('hand-over when the lead is interested', () => {
     await processAiJobs(db, wa.client, interestedAi(seen) as never, LATER)
 
     expect(seen[0].handoffOnInterest).toBe(true)
-    expect(wa.calls).toEqual([{ kind: 'text', to: '+6281234500000', body: 'Siap, Kak, sebentar ya aku siapin fotonya.' }])
+    expect(wa.calls).toEqual([{ kind: 'text', to: '+6281234500000', body: 'Siap, Kak, sebentar ya aku siapin fotonya.', idempotencyKey: expect.stringMatching(/^reply-/) }])
     expect(db.select().from(conversations).where(eq(conversations.id, conv.id)).get()).toMatchObject({ mode: 'human', needsHuman: true })
     expect(db.select().from(leads).where(eq(leads.id, lead.id)).get()!.intent).toBe('interested')
-    const [alert] = pendingHumanAlerts(db)
+    const [alert] = pendingHumanAlerts(db, undefined, LATER)
     expect(alert.reason).toContain('Calon pembeli tertarik')
 
     // The next lead message waits for the owner.
@@ -319,18 +316,12 @@ describe('hand-over when the lead is interested', () => {
   })
 
   it('sends attached campaign promo photos when lead asks or AI sets sendPhotos', async () => {
-    const { createCampaign } = await import('@/lib/campaigns/repo')
     const db = testDb()
     const lead = insertLead(db, { name: 'SMA Bhakti', phoneE164: '+6285695760000' })
-    createCampaign(db, {
-      name: 'Camp Shawarma',
-      templateName: 'ai_opener',
-      templateLang: 'auto',
-      variables: [],
-      leadIds: [lead.id],
+    startBatch(db, [lead.id], NOW, {
       instructions: 'Promo shawarma',
       images: ['/api/media/uploads/shawarma1.jpg', '/api/media/uploads/shawarma2.jpg'],
-    }, NOW)
+    })
 
     const conv = getOrCreateConversation(db, lead.id, NOW)
     db.update(conversations).set({ lastInboundAt: NOW }).where(eq(conversations.id, conv.id)).run()
@@ -347,7 +338,7 @@ describe('hand-over when the lead is interested', () => {
       }),
     }
 
-    const res = await processAiJobs(db, wa.client, fakeAi, LATER)
+    const res = await processAiJobs(db, wa.client, fakeAi, LATER, noSleep)
     expect(res.processed).toBe(1)
     expect(wa.calls).toHaveLength(3) // 1 text + 2 images
     expect(wa.calls[0]).toMatchObject({ kind: 'text', to: '+6285695760000', body: 'Berikut info promo dan fotonya ya Pak:' })
@@ -433,26 +424,79 @@ describe('hand-over when the lead is interested', () => {
   })
 })
 
-
-
 describe('processAiJobs bubbles', () => {
-  it('sends a multi-paragraph reply as separate chat bubbles with a typing pause between them', async () => {
-    const db = testDb()
-    const lead = insertLead(db, { phoneE164: '+6281234567890' })
-    const conv = getOrCreateConversation(db, lead.id, NOW)
-    db.update(conversations).set({ lastInboundAt: NOW }).where(eq(conversations.id, conv.id)).run()
-    const msg = addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body: 'harganya berapa kak?' }, NOW)
-    db.insert(jobs).values({ type: 'ai_reply', payload: { conversationId: conv.id, messageId: msg.id }, status: 'pending' }).run()
+  const twoParts = { respond: async () => ({ reply: 'Mulai Rp85.000/kg, Kak.\n\nOngkir gratis buat Bandung.', intent: 'question' as const }) }
 
+  it('sends a reply as one message, because Meta charges each one', async () => {
+    const { db, conv } = openedChat()
     const wa = fakeWa()
     const pauses: number[] = []
-    const ai = { respond: async () => ({ reply: 'Mulai Rp85.000/kg, Kak.\n\nOngkir gratis buat Bandung.', intent: 'question' as const }) }
-    await processAiJobs(db, wa.client, ai, LATER, { sleep: async (ms) => void pauses.push(ms) })
+    await processAiJobs(db, wa.client, twoParts, LATER, { sleep: async (ms) => void pauses.push(ms) })
+    expect(wa.calls.map((c) => c.body)).toEqual(['Mulai Rp85.000/kg, Kak.\n\nOngkir gratis buat Bandung.'])
+    expect(pauses).toEqual([])
+    expect(db.select().from(conversations).where(eq(conversations.id, conv.id)).get()!.aiReplyCount).toBe(1)
+  })
+
+  it('sends several short messages with a typing pause between them when that is switched on', async () => {
+    const { db, conv } = openedChat()
+    updateSettings(db, { splitReplies: true })
+    const wa = fakeWa()
+    const pauses: number[] = []
+    await processAiJobs(db, wa.client, twoParts, LATER, { sleep: async (ms) => void pauses.push(ms) })
 
     expect(wa.calls.map((c) => c.body)).toEqual(['Mulai Rp85.000/kg, Kak.', 'Ongkir gratis buat Bandung.'])
     expect(pauses).toHaveLength(1)
     const out = db.select().from(messages).where(eq(messages.direction, 'out')).all()
     expect(out.map((m) => m.body)).toEqual(['Mulai Rp85.000/kg, Kak.', 'Ongkir gratis buat Bandung.'])
     expect(db.select().from(conversations).where(eq(conversations.id, conv.id)).get()!.aiReplyCount).toBe(1)
+  })
+})
+
+describe("processAiJobs and Meta's rules", () => {
+  const ai = { respond: async () => ({ reply: 'Siap Kak', intent: 'question' as const }) }
+  const chatOf = (db: ReturnType<typeof testDb>) => db.select().from(conversations).get()!
+
+  it('hands the chat to a person once the 24 hours are over, without asking the AI', async () => {
+    const { db } = openedChat()
+    const wa = fakeWa()
+    const silent = { respond: async () => Promise.reject(new Error('should not be called')) }
+    await processAiJobs(db, wa.client, silent, new Date(NOW.getTime() + 24 * 3600_000 + 1000))
+    expect(wa.calls).toHaveLength(0)
+    expect(chatOf(db).needsHuman).toBe(true)
+    expect(db.select().from(jobs).get()!.status).toBe('done')
+  })
+
+  it('still answers just before the 24 hours are over', async () => {
+    const { db } = openedChat()
+    const wa = fakeWa()
+    await processAiJobs(db, wa.client, ai, new Date(NOW.getTime() + 24 * 3600_000 - 1000))
+    expect(wa.calls).toHaveLength(1)
+  })
+
+  it('pauses sending and tells the owner why when the balance is empty', async () => {
+    const { db } = openedChat()
+    const wa = fakeWa(() => new SendwiaError(422, 'insufficient_balance', 'Saldo tidak cukup'))
+    await processAiJobs(db, wa.client, ai, LATER)
+    expect(getSettings(db)).toMatchObject({ globalPause: true, pauseReason: 'Saldo tidak cukup' })
+    expect(chatOf(db)).toMatchObject({ needsHuman: true, aiReplyCount: 0 })
+    expect(db.select().from(messages).where(eq(messages.direction, 'out')).all()).toEqual([])
+  })
+
+  it('leaves one chat to a person, without pausing, when only that send fails', async () => {
+    const { db } = openedChat()
+    const wa = fakeWa(() => new Error('Nomor WhatsApp CS 1 sedang tidak terhubung'))
+    await processAiJobs(db, wa.client, ai, LATER)
+    expect(getSettings(db).globalPause).toBe(false)
+    expect(chatOf(db).needsHuman).toBe(true)
+  })
+
+  it('counts an opt-out even when SendWia refuses the goodbye', async () => {
+    const { db, lead } = openedChat('STOP')
+    const wa = fakeWa(() => new SendwiaError(422, 'recipient_unsubscribed', 'Sudah STOP'))
+    await processAiJobs(db, wa.client, ai, LATER)
+    expect(wa.calls).toHaveLength(1)
+    expect(db.select().from(leads).where(eq(leads.id, lead.id)).get()!.status).toBe('opted_out')
+    expect(db.select().from(messages).where(eq(messages.direction, 'out')).all()).toEqual([])
+    expect(db.select().from(jobs).get()!.status).toBe('done')
   })
 })

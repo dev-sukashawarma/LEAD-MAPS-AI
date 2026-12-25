@@ -112,51 +112,6 @@ describe('createRouterResponder with 9Router streaming', () => {
   })
 })
 
-describe('writeOpener', () => {
-  function capture(content: string) {
-    const bodies: Array<Record<string, unknown>> = []
-    const fakeFetch = (async (_url: string, init: RequestInit) => {
-      bodies.push(JSON.parse(init.body as string))
-      return new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200 })
-    }) as unknown as typeof fetch
-    return { bodies, ai: createRouterResponder({ baseUrl: 'http://router/v1', model: 'combo', fetch: fakeFetch }) }
-  }
-
-  it('asks for a personal first message without an opt-out line', async () => {
-    const { bodies, ai } = capture('"Hello Al-Sultan Charcoal, we export coconut charcoal from Indonesia. Would you like our price list?"')
-    const text = await ai.writeOpener!({
-      leadName: 'Al-Sultan Charcoal',
-      category: 'Pemasok',
-      city: 'Dubai',
-      country: 'AE',
-      kind: 'business',
-      productInfo: 'We export coconut charcoal from Indonesia.',
-    })
-    expect(text).toBe(
-      'Hello Al-Sultan Charcoal, we export coconut charcoal from Indonesia. Would you like our price list?',
-    )
-    const messages = bodies[0].messages as Array<{ role: string; content: string }>
-    expect(bodies[0]).toMatchObject({ model: 'combo', stream: false })
-    expect(messages[0].content).toContain('We export coconut charcoal from Indonesia.')
-    expect(messages[1].content).toContain('Al-Sultan Charcoal')
-    expect(messages[1].content).toContain('English')
-  })
-
-  it('writes in Indonesian for Indonesian leads and frames investors as an investment intro', async () => {
-    const { bodies, ai } = capture('Halo KINA, kami dari PT Contoh.')
-    const text = await ai.writeOpener!({ leadName: 'KINA', category: null, city: 'Jakarta', country: 'ID', kind: 'investor', productInfo: 'x' })
-    expect(text).toBe('Halo KINA, kami dari PT Contoh.')
-    const user = (bodies[0].messages as Array<{ content: string }>)[1].content
-    expect(user).toContain('Bahasa Indonesia')
-    expect(user).toContain('investor')
-  })
-
-  it('rejects an empty answer', async () => {
-    const { ai } = capture('   ')
-    await expect(ai.writeOpener!({ leadName: 'A', category: null, city: null, country: 'AE', kind: 'business', productInfo: 'x' })).rejects.toThrow()
-  })
-})
-
 describe('owner instructions', () => {
   function capture(content: string) {
     const bodies: Array<{ messages: Array<{ role: string; content: string }> }> = []
@@ -167,23 +122,21 @@ describe('owner instructions', () => {
     return { bodies, ai: createRouterResponder({ baseUrl: 'http://router/v1', model: 'combo', fetch: fakeFetch }) }
   }
 
-  it('adds the instructions to the opener and reply prompts', async () => {
-    const opener = capture('Hello!')
-    await opener.ai.writeOpener!({ leadName: 'A', category: null, city: null, country: 'AE', kind: 'business', productInfo: 'x', instructions: 'Goal: book a call. Never mention prices.' })
-    expect(opener.bodies[0].messages[0].content).toContain('<owner_brief>\nx\n\nGoal: book a call. Never mention prices.\n</owner_brief>')
+  const ask = { leadName: 'A', messages: [{ role: 'user' as const, content: 'hi' }] }
+  const answer = '{"reply":"Sure","intent":"question"}'
 
-    const reply = capture('{"reply":"Sure","intent":"question"}')
-    await reply.ai.respond({ leadName: 'A', productInfo: 'x', instructions: 'Answer in one sentence.', messages: [{ role: 'user', content: 'hi' }] })
-    expect(reply.bodies[0].messages[0].content).toContain('Answer in one sentence.')
+  it('puts the product and the instructions in the reply prompt', async () => {
+    const { ai, bodies } = capture(answer)
+    await ai.respond({ ...ask, productInfo: 'x', instructions: 'Goal: book a call. Never mention prices.' })
+    expect(bodies[0].messages[0].content).toContain('<owner_brief>\nx\n\nGoal: book a call. Never mention prices.\n</owner_brief>')
   })
 
   it('uses whatever the brief has, and says so when it is empty', async () => {
-    const opener = capture('Hello!')
-    await opener.ai.writeOpener!({ leadName: 'A', category: null, city: null, country: 'AE', kind: 'business', productInfo: 'x', instructions: '  ' })
-    expect(opener.bodies[0].messages[0].content).toContain('<owner_brief>\nx\n</owner_brief>')
-    const empty = capture('Hello!')
-    await empty.ai.writeOpener!({ leadName: 'A', category: null, city: null, country: 'AE', kind: 'business', instructions: '' })
-    expect(empty.bodies[0].messages[0].content).toContain('No brief was given')
+    const { ai, bodies } = capture(answer)
+    await ai.respond({ ...ask, productInfo: 'x', instructions: '  ' })
+    await ai.respond({ ...ask, instructions: '' })
+    expect(bodies[0].messages[0].content).toContain('<owner_brief>\nx\n</owner_brief>')
+    expect(bodies[1].messages[0].content).toContain('No brief was given')
   })
 })
 
@@ -258,27 +211,11 @@ describe('reply prompt', () => {
 })
 
 describe('human tone', () => {
-  it('asks the opener for plain WhatsApp paragraphs, greeting from the sender, with an Indonesian tone example', async () => {
-    const bodies: Array<{ messages: Array<{ role: string; content: string }> }> = []
-    const fakeFetch = (async (_url: string, init: RequestInit) => {
-      bodies.push(JSON.parse(init.body as string))
-      return new Response(JSON.stringify({ choices: [{ message: { content: 'Halo Kak' } }] }), { status: 200 })
-    }) as unknown as typeof fetch
-    const ai = createRouterResponder({ baseUrl: 'http://router/v1', model: 'combo', fetch: fakeFetch })
-    await ai.writeOpener!({ leadName: 'Bubur Kwang Tung', category: 'Restoran', city: 'Jakarta', country: 'ID', kind: 'business', instructions: 'Saya Maulana dari PantauReview.' })
-    await ai.writeOpener!({ leadName: 'Acme', category: null, city: null, country: 'AE', kind: 'business', instructions: 'x' })
-    const [id, en] = bodies.map((b) => b.messages[0].content)
-    expect(id).toContain('The greeting is never "from" the business you are writing to.')
-    expect(id).toContain('blank line between them')
-    expect(id).toContain('Good examples')
-    expect(en).not.toContain('Good examples')
-  })
-
   it('includes human texting style, photo instructions, and automated greeting rules in replySystemPrompt', () => {
     const promptWithPhotos = replySystemPrompt('Laskar UI', undefined, 'Promo shawarma', undefined, 'whatsapp', false, true)
     expect(promptWithPhotos).toContain('TEXT LIKE A REAL PERSON ON WHATSAPP')
     expect(promptWithPhotos).toContain('Mirror their length')
-    expect(promptWithPhotos).toContain('Each paragraph is sent as its own chat bubble')
+    expect(promptWithPhotos).toContain('Split a longer reply into at most 3 short paragraphs')
     expect(promptWithPhotos).toContain('Semoga membantu')
     expect(promptWithPhotos).toMatch(/now \d{2}\.\d{2} WIB \((pagi|siang|sore|malam)\)/)
     expect(promptWithPhotos).not.toContain('WhatsApp Formatting (crucial for mobile readability)')

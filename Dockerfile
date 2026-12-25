@@ -22,9 +22,8 @@ FROM base AS runtime
 ENV NODE_ENV=production
 # The worker runs the TypeScript sources through tsx, so sources and dev tools stay in the image.
 COPY --from=build --chown=node:node /app /app
-# Database and WhatsApp session live here; mount a volume on it.
-ENV DATABASE_PATH=/app/storage/leadmap.db \
-    WA_SESSION_DIR=/app/storage/wa-session
+# Database and uploaded photos live here; mount a volume on it.
+ENV DATABASE_PATH=/app/storage/leadmap.db
 RUN mkdir -p /app/storage && chown node:node /app/storage
 USER node
 VOLUME /app/storage

@@ -17,11 +17,9 @@ export function workspaceDbPath(slug: string): string {
   return slug === MAIN_WORKSPACE ? mainDbPath() : path.join(workspaceDir(slug), 'leadmap.db')
 }
 
-/** First WhatsApp login folder of a workspace; its other numbers get folders next to it. */
-export function workspaceSessionDir(slug: string): string {
-  return slug === MAIN_WORKSPACE
-    ? process.env.WA_SESSION_DIR || path.join(process.cwd(), 'data', 'wa-session')
-    : path.join(workspaceDir(slug), 'wa-session')
+/** Linked-device logins of a workspace's numbers, one folder per number. They give full access to the number: never share or commit them. */
+export function workspaceLinkDir(slug: string): string {
+  return path.join(path.dirname(path.resolve(workspaceDbPath(slug))), 'wa-link')
 }
 
 const globalForWorkspaces = globalThis as unknown as { __leadmapWorkspaceDbs?: Map<string, Db> }

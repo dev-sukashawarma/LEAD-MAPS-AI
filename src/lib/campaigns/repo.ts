@@ -9,11 +9,12 @@ import {
   type Lead,
   type VariableSource,
 } from '@/lib/db/schema'
+import type { CampaignTemplate } from '@/lib/sendwia/templates'
 
 export type CreateCampaignInput = {
   name: string
-  templateName: string
-  templateLang: string
+  /** The Meta-approved template that opens each chat. */
+  template: CampaignTemplate
   variables: VariableSource[]
   leadIds: number[]
   instructions?: string | null
@@ -22,13 +23,14 @@ export type CreateCampaignInput = {
 
 export type CampaignSummary = Campaign & { pending: number; sent: number; failed: number }
 
+/** Values for the template's variables. Meta refuses empty ones, line breaks and long runs of spaces. */
 export function buildTemplateParams(
   vars: VariableSource[],
   lead: Pick<Lead, 'name' | 'city' | 'category'>,
 ): string[] {
   return vars.map((v) => {
     const value = 'text' in v ? v.text : (lead[v.field] ?? '')
-    return value.trim() || '-'
+    return value.replace(/\s+/g, ' ').trim() || '-'
   })
 }
 
@@ -42,8 +44,9 @@ export function createCampaign(
       .insert(campaigns)
       .values({
         name: input.name,
-        templateName: input.templateName,
-        templateLang: input.templateLang,
+        templateName: input.template.name,
+        templateLang: input.template.language,
+        template: input.template,
         variableMap: input.variables,
         instructions: input.instructions ?? null,
         images: input.images && input.images.length > 0 ? input.images : null,
@@ -59,10 +62,21 @@ export function createCampaign(
       tx.select({ phone: optOuts.phoneE164 }).from(optOuts).all().map((r) => r.phone),
     )
 
+    // Two Google Maps listings often share one phone; that person gets a single opener.
+    const takenPhones = new Set(
+      tx
+        .select({ phone: leads.phoneE164 })
+        .from(outbox)
+        .innerJoin(leads, eq(outbox.leadId, leads.id))
+        .where(ne(outbox.status, 'failed'))
+        .all()
+        .map((r) => r.phone),
+    )
+
     let queued = 0
     for (const lead of candidates) {
       if (lead.status !== 'active' || lead.waStatus !== 'new' || !lead.phoneE164) continue
-      if (optedOut.has(lead.phoneE164)) continue
+      if (optedOut.has(lead.phoneE164) || takenPhones.has(lead.phoneE164)) continue
       const result = tx
         .insert(outbox)
         .values({ campaignId, leadId: lead.id, sendAfter: now })
@@ -70,6 +84,7 @@ export function createCampaign(
         .run()
       if (result.changes > 0) {
         queued++
+        takenPhones.add(lead.phoneE164)
         tx.update(leads).set({ waStatus: 'queued' }).where(eq(leads.id, lead.id)).run()
       }
     }

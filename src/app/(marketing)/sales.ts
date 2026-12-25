@@ -11,13 +11,14 @@ export const PRODUCT = {
 }
 
 export const PRODUCT_FEATURES = [
-  'Scraper Google Maps unlimited kota & pencarian',
-  'Validasi & normalisasi nomor WhatsApp otomatis',
+  'Cari lead di Google Maps per negara, kota & kecamatan',
+  'Format nomor telepon dicek & dirapikan otomatis',
+  'WhatsApp resmi (Meta) lewat akun SendWia-mu',
   'Bot AI auto-reply WhatsApp & Email 24/7',
   'Kirim foto produk & promo otomatis saat diminta',
   'Notifikasi Telegram instan saat prospek siap closing',
   'Ekspor database lead ke CSV kapan saja',
-  'Kontrol penuh & data 100% milikmu (BYOK)',
+  'Kontrol penuh & data lead milikmu (BYOK)',
 ]
 
 /** "Rp 99.000" */

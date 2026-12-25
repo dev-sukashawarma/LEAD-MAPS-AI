@@ -11,11 +11,11 @@ import {
 import { campaigns, leads, optOuts, outbox } from '@/lib/db/schema'
 import { testDb } from '../helpers/db'
 import { insertLead } from '../helpers/leads'
+import { TEMPLATE } from '../helpers/outreach'
 
 const base = {
   name: 'UAE charcoal',
-  templateName: 'intro',
-  templateLang: 'en_US',
+  template: TEMPLATE,
   variables: [{ field: 'name' as const }, { field: 'city' as const }],
 }
 
@@ -28,6 +28,13 @@ describe('buildTemplateParams', () => {
         category: '  ',
       }),
     ).toEqual(['Acme', '-', 'charcoal', '-'])
+  })
+
+  it('removes line breaks and runs of spaces, which Meta refuses', () => {
+    expect(buildTemplateParams([{ field: 'name' }, { text: ' Kopi \n\t susu ' }], { name: 'Toko\nMaju     Jaya', city: null, category: null })).toEqual([
+      'Toko Maju Jaya',
+      'Kopi susu',
+    ])
   })
 })
 
@@ -53,9 +60,12 @@ describe('createCampaign', () => {
     expect(rows.map((r) => r.leadId)).toEqual([again.id])
     expect(rows[0].status).toBe('pending')
     expect(db.select().from(leads).where(eq(leads.id, again.id)).get()!.waStatus).toBe('queued')
-    expect(db.select().from(campaigns).where(eq(campaigns.id, res.campaignId)).get()!.variableMap).toEqual(
-      base.variables,
-    )
+    expect(db.select().from(campaigns).where(eq(campaigns.id, res.campaignId)).get()).toMatchObject({
+      variableMap: base.variables,
+      template: TEMPLATE,
+      templateName: 'perkenalan',
+      templateLang: 'id',
+    })
   })
 })
 

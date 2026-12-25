@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { uploadImage } from '@/lib/image-client'
 import { pollWhileVisible } from '@/lib/poll'
 
 export type Channel = 'whatsapp' | 'email'
@@ -19,6 +20,8 @@ type ConversationListItem = {
   optedOut: boolean
   lastMessage: string | null
   needsReply: boolean
+  /** WhatsApp list: waited for a person until the 24 hours were over. */
+  missed?: boolean
   updatedAt: string
   /** WhatsApp list: which of our numbers, when more than one is linked. */
   waAccountName?: string | null
@@ -70,13 +73,12 @@ const COPY = {
   whatsapp: {
     api: '/api/conversations',
     title: 'Percakapan WhatsApp',
-    empty: 'Klik + Mulai chat AI di atas, pilih lead, lalu tulis arahan untuk AI. Percakapan muncul di sini begitu pesan pembuka terkirim.',
+    empty: 'Klik + Mulai chat AI di atas, pilih lead dan template pembuka, lalu tulis arahan untuk balasan AI. Percakapan muncul di sini begitu pesan pembuka terkirim.',
     emptyNote: 'Chat pribadi di WhatsApp-mu tidak ditampilkan dan tidak dibalas AI.',
     item: 'chat',
     automatic: 'AI tidak membalas pesan terakhir karena terlihat seperti pesan otomatis atau menu. Balas sendiri bila perlu (misalnya pilih Customer Service); AI tetap membalas pesan berikutnya yang diketik orangnya.',
     deleteNote: 'Riwayat pesan dihapus dari web, tidak dari WhatsApp. Lead tetap tersimpan dan tidak akan dihubungi AI lagi.',
-    cannotReply: 'Di luar jendela 24 jam atau lead tidak aktif. Hanya template WhatsApp yang diizinkan untuk pesan baru.',
-    replyPlaceholder: 'Ketik balasan manual...',
+    replyPlaceholder: 'Ketik balasan, langsung terkirim ke lead...',
   },
   email: {
     api: '/api/email/threads',
@@ -86,61 +88,64 @@ const COPY = {
     item: 'email',
     automatic: 'AI tidak membalas email terakhir karena terlihat seperti balasan otomatis (misalnya sedang cuti). Balas sendiri bila perlu; AI tetap membalas email berikutnya yang ditulis orangnya.',
     deleteNote: 'Riwayat email dihapus dari web, tidak dari kotak masuk email. Lead tetap tersimpan dan tidak akan diemail AI lagi.',
-    cannotReply: 'Lead ini minta berhenti atau tidak punya alamat email.',
     replyPlaceholder: 'Tulis balasan email manual...',
   },
 } as const
+
+/** Delivery of our own WhatsApp messages, shown next to the time. */
+const STATUS_LABELS: Record<string, string> = { sent: 'Terkirim', delivered: 'Sampai', read: 'Dibaca' }
+
+function statusLabel(m: Message, channel: Channel): string | null {
+  if (m.status === 'pending') return 'Mengirim...'
+  if (m.status === 'failed') return 'Gagal terkirim'
+  if (m.status === 'sending') return 'Mengirim...'
+  if (m.status === 'unknown') return 'Mungkin terkirim, cek di HP'
+  return channel === 'whatsapp' && m.direction === 'out' && m.status ? (STATUS_LABELS[m.status] ?? null) : null
+}
+
+/** Why there is no reply box in this chat. */
+function cannotReplyReason(d: ConversationDetail, channel: Channel): string {
+  if (channel === 'email') return 'Lead ini minta berhenti atau tidak punya alamat email.'
+  if (d.lead.status !== 'active') return 'Lead ini minta berhenti, jadi tidak bisa dikirimi pesan lagi.'
+  return d.conversation.lastInboundAt
+    ? 'Sudah lewat 24 jam sejak pesan terakhir lead. Sesuai aturan Meta, kamu baru bisa membalas lagi setelah lead menulis.'
+    : 'Lead belum membalas. Sesuai aturan Meta, balasan baru bisa dikirim setelah lead menulis, lalu bebas selama 24 jam.'
+}
 
 /** Why the lead's last message is waiting for a person, shown in the chat banner. */
 function waitingReason(d: ConversationDetail, channel: Channel): string {
   if (d.conversation.mode === 'human') return `Kamu sedang mengambil alih ${COPY[channel].item} ini dan lead menunggu balasanmu.`
   if (d.conversation.needsHuman) {
     return channel === 'whatsapp'
-      ? 'AI menunggu kamu di chat ini. Balas lewat kotak di bawah atau langsung dari HP (misalnya kirim foto); setelah kamu membalas, AI melanjutkan pesan berikutnya dari lead.'
+      ? 'AI menunggu kamu di chat ini. Balas lewat kotak di bawah, dari HP, atau dari dashboard SendWia; setelah kamu membalas, AI melanjutkan pesan berikutnya dari lead.'
       : 'AI menunggu kamu di email ini. Balas lewat kotak di bawah; setelah kamu membalas, AI melanjutkan email berikutnya dari lead.'
   }
   return COPY[channel].automatic
 }
 
-async function compressImage(file: File, maxDim = 1600, quality = 0.85): Promise<File> {
-  if (file.size <= 250 * 1024 || typeof window === 'undefined') return file
-  return new Promise((resolve) => {
-    const img = new Image()
-    const url = URL.createObjectURL(file)
-    img.onload = () => {
-      URL.revokeObjectURL(url)
-      let { width, height } = img
-      if (width > maxDim || height > maxDim) {
-        if (width > height) {
-          height = Math.round((height * maxDim) / width)
-          width = maxDim
-        } else {
-          width = Math.round((width * maxDim) / height)
-          height = maxDim
-        }
-      }
-      const canvas = document.createElement('canvas')
-      canvas.width = width
-      canvas.height = height
-      const ctx = canvas.getContext('2d')
-      if (!ctx) return resolve(file)
-      ctx.drawImage(img, 0, 0, width, height)
-      canvas.toBlob(
-        (blob) => {
-          if (!blob || blob.size >= file.size) return resolve(file)
-          const newName = file.name.replace(/\.[^.]+$/, '.jpg')
-          resolve(new File([blob], newName, { type: 'image/jpeg' }))
-        },
-        'image/jpeg',
-        quality,
-      )
-    }
-    img.onerror = () => {
-      URL.revokeObjectURL(url)
-      resolve(file)
-    }
-    img.src = url
-  })
+/** A photo in the chat. SendWia keeps photos from leads for 30 days, so an old one may no longer load. */
+function ChatPhoto({ url, fromLead, onOpen }: { url: string; fromLead: boolean; onOpen: () => void }) {
+  const [broken, setBroken] = useState(false)
+  if (broken) {
+    return (
+      <p className={`mb-1 text-xs italic ${fromLead ? 'text-slate-400' : 'text-emerald-100'}`}>
+        {fromLead ? 'Foto tidak bisa dimuat lagi (foto dari lead disimpan 30 hari).' : 'Foto tidak bisa dimuat.'}
+      </p>
+    )
+  }
+  return (
+    <div className="mb-2 max-w-sm overflow-hidden rounded-xl bg-black/5">
+      <img
+        src={url}
+        alt="Foto"
+        loading="lazy"
+        referrerPolicy="no-referrer"
+        onError={() => setBroken(true)}
+        className="max-h-60 w-full cursor-pointer rounded-xl object-contain transition hover:opacity-90"
+        onClick={onOpen}
+      />
+    </div>
+  )
 }
 
 /** Conversation list and thread, shared by WhatsApp AI and Email AI. */
@@ -237,15 +242,10 @@ export function ChatInbox({ channel }: { channel: Channel }) {
     try {
       let mediaUrl: string | undefined = undefined
       if (replyImage) {
-        const compressed = await compressImage(replyImage.file).catch(() => replyImage.file)
-        const formData = new FormData()
-        formData.append('file', compressed)
-        const uploadRes = await fetch('/api/upload', { method: 'POST', body: formData })
-        const uploadData = await uploadRes.json().catch(() => ({}))
-        if (uploadRes.ok && uploadData.files?.[0]?.url) {
-          mediaUrl = uploadData.files[0].url
-        } else {
-          setMessage(uploadData.error || 'Gagal mengupload foto')
+        try {
+          mediaUrl = await uploadImage(replyImage.file)
+        } catch (err) {
+          setMessage(err instanceof Error ? err.message : 'Gagal mengupload foto')
           return
         }
       }
@@ -264,6 +264,8 @@ export function ChatInbox({ channel }: { channel: Channel }) {
       setReplyImage(null)
       loadDetail(selectedId)
       loadList()
+    } catch {
+      setMessage('Koneksi terputus. Cek chat ini dulu sebelum mengirim ulang, pesannya mungkin sudah terkirim.')
     } finally {
       setSending(false)
     }
@@ -333,6 +335,11 @@ export function ChatInbox({ channel }: { channel: Channel }) {
                   )}
                 </div>
                 <div className="mt-1.5 truncate text-xs text-slate-600">{c.lastMessage || 'Belum ada pesan'}</div>
+                {c.missed && (
+                  <span className="mt-2 inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                    Belum dibalas, lewat 24 jam
+                  </span>
+                )}
                 {c.needsReply && (
                   <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-800 ring-1 ring-red-200">
                     Perlu dibalas manusia
@@ -453,20 +460,14 @@ export function ChatInbox({ channel }: { channel: Channel }) {
                       <span className={`mb-1 text-xs font-semibold ${isOut ? 'text-emerald-50' : 'text-slate-600'}`}>{m.subject}</span>
                     )}
                     {m.mediaUrl && (
-                      <div className="mb-2 max-w-sm overflow-hidden rounded-xl bg-black/5">
-                        <img
-                          src={m.mediaUrl}
-                          alt="Foto"
-                          className="max-h-60 w-full cursor-pointer rounded-xl object-contain transition hover:opacity-90"
-                          onClick={() => setLightboxImage(m.mediaUrl!)}
-                        />
-                      </div>
+                      <ChatPhoto url={m.mediaUrl} fromLead={!isOut} onOpen={() => setLightboxImage(m.mediaUrl!)} />
                     )}
                     {(!m.mediaUrl || m.body !== '[Foto]') && (
-                      <p className="leading-relaxed whitespace-pre-wrap">{m.body}</p>
+                      // The photo itself is shown, so its "[Foto]" label is not needed.
+                      <p className="leading-relaxed whitespace-pre-wrap">{m.mediaUrl ? m.body.replace(/^\[Foto\]\s*/, '') : m.body}</p>
                     )}
                     <span className={`mt-1 self-end text-[9px] ${isOut ? 'text-emerald-200' : 'text-slate-400'}`}>
-                      {m.status === 'pending' ? 'Mengirim... · ' : m.status === 'failed' ? 'Gagal terkirim · ' : ''}
+                      {statusLabel(m, channel) && `${statusLabel(m, channel)} · `}
                       {new Date(m.createdAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                     </span>
                   </div>
@@ -476,7 +477,7 @@ export function ChatInbox({ channel }: { channel: Channel }) {
 
             <div className="border-t border-slate-100 bg-paper p-4">
               {!detail.canReply ? (
-                <p className="text-center text-xs text-slate-400 italic">{copy.cannotReply}</p>
+                <p className="text-center text-xs text-slate-400 italic">{cannotReplyReason(detail, channel)}</p>
               ) : (
                 <form onSubmit={sendReply} className="space-y-2">
                   {replyImage && (
@@ -568,7 +569,7 @@ export function ChatInbox({ channel }: { channel: Channel }) {
           onClick={() => setLightboxImage(null)}
         >
           <div className="relative max-h-[90vh] max-w-[90vw]" onClick={(e) => e.stopPropagation()}>
-            <img src={lightboxImage} alt="Preview" className="max-h-[85vh] max-w-[85vw] rounded-xl object-contain shadow-2xl" />
+            <img src={lightboxImage} alt="Preview" referrerPolicy="no-referrer" className="max-h-[85vh] max-w-[85vw] rounded-xl object-contain shadow-2xl" />
             <button
               type="button"
               onClick={() => setLightboxImage(null)}

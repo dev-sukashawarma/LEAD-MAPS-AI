@@ -23,6 +23,8 @@ export type Settings = {
   aiHandoffOnInterest: boolean
   /** AI replies per chat before it hands the chat to a person. */
   maxAiReplies: number
+  /** Send a long AI reply as several short messages; Meta charges each one, so off by default. */
+  splitReplies: boolean
   /** Seconds to wait after the lead's last message, so a burst of messages gets one reply. */
   replyDelaySec: number
   globalPause: boolean
@@ -66,13 +68,21 @@ export type Settings = {
   aiApiKeyEnc: string | null
   /** encryptSecret() output of the Google Places API key; never sent to the browser. */
   googlePlacesApiKeyEnc: string | null
+  /** encryptSecret() output of the SendWia API key (official WhatsApp); never sent to the browser. */
+  sendwiaApiKeyEnc: string | null
+  /** Webhook registered at SendWia for this workspace; null where the app has no public address. */
+  sendwiaWebhook: { id: string; url: string; secretEnc: string } | null
+  /** Incoming messages up to this time (ms) have been read from SendWia. */
+  sendwiaInboundSince: number | null
+  /** Written by the worker for the "Kelola nomor" panel. */
+  sendwiaLastError: string | null
 }
 
 /** Sealed keys stay on the server: GET /api/settings drops them. */
-export const SECRET_SETTING_KEYS = ['aiApiKeyEnc', 'googlePlacesApiKeyEnc'] as const
+export const SECRET_SETTING_KEYS = ['aiApiKeyEnc', 'googlePlacesApiKeyEnc', 'sendwiaApiKeyEnc', 'sendwiaWebhook'] as const
 
 export function publicSettings(s: Settings): Omit<Settings, (typeof SECRET_SETTING_KEYS)[number]> {
-  const { aiApiKeyEnc: _a, googlePlacesApiKeyEnc: _g, ...rest } = s
+  const { aiApiKeyEnc: _a, googlePlacesApiKeyEnc: _g, sendwiaApiKeyEnc: _s, sendwiaWebhook: _w, ...rest } = s
   return rest
 }
 
@@ -96,7 +106,7 @@ export type StoredEmailAccount = {
 export const DEFAULT_SETTINGS: Settings = {
   productInfo: '',
   aiInstructions: '',
-  // Linked (unofficial) WhatsApp accounts get banned for volume; start low.
+  // A new official number may reach 250 people a day; reports and blocks lower that, so start low.
   dailyCap: 20,
   minDelaySec: 30,
   maxDelaySec: 90,
@@ -108,6 +118,7 @@ export const DEFAULT_SETTINGS: Settings = {
   aiStopped: false,
   aiHandoffOnInterest: false,
   maxAiReplies: 10,
+  splitReplies: false,
   replyDelaySec: 5,
   globalPause: false,
   pauseReason: null,
@@ -137,6 +148,10 @@ export const DEFAULT_SETTINGS: Settings = {
   aiModel: null,
   aiApiKeyEnc: null,
   googlePlacesApiKeyEnc: null,
+  sendwiaApiKeyEnc: null,
+  sendwiaWebhook: null,
+  sendwiaInboundSince: null,
+  sendwiaLastError: null,
 }
 
 export const settingsPatchSchema = z
@@ -154,6 +169,7 @@ export const settingsPatchSchema = z
     aiStopped: z.boolean(),
     aiHandoffOnInterest: z.boolean(),
     maxAiReplies: z.number().int().min(1).max(50),
+    splitReplies: z.boolean(),
     replyDelaySec: z.number().int().min(3).max(600),
     emailDailyCap: z.number().int().min(1).max(1000),
     emailMinDelaySec: z.number().int().min(10).max(3600),

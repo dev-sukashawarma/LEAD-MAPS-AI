@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_SETTINGS,
   getSettings,
+  publicSettings,
   settingsConflict,
   settingsPatchSchema,
   updateSettings,
@@ -42,6 +43,31 @@ describe('settings', () => {
     expect(settingsPatchSchema.safeParse({ globalPause: true }).success).toBe(false)
   })
 })
+
+describe('publicSettings', () => {
+  it('leaves every stored key and secret on the server', () => {
+    const db = testDb()
+    const secrets = {
+      aiApiKeyEnc: 'v1:SEALED-ai',
+      googlePlacesApiKeyEnc: 'v1:SEALED-places',
+      sendwiaApiKeyEnc: 'v1:SEALED-sendwia',
+      sendwiaWebhook: { id: 'wbs_1', url: 'https://app.example/api/webhook/sendwia/main', secretEnc: 'v1:SEALED-webhook' },
+    }
+    const shown = publicSettings(updateSettings(db, { ...secrets, dailyCap: 7, sendwiaLastError: 'Saldo tidak cukup' }))
+    expect(JSON.stringify(shown)).not.toMatch(/SEALED|wbs_1/)
+    for (const key of Object.keys(secrets)) expect(shown).not.toHaveProperty(key)
+    expect(shown).toMatchObject({ dailyCap: 7, sendwiaLastError: 'Saldo tidak cukup' })
+  })
+
+  it('does not let the settings form write SendWia fields', () => {
+    for (const patch of [{ sendwiaApiKeyEnc: 'x' }, { sendwiaWebhook: null }, { sendwiaInboundSince: 0 }]) {
+      expect(settingsPatchSchema.safeParse(patch).success).toBe(false)
+    }
+    expect(settingsPatchSchema.safeParse({ splitReplies: true }).success).toBe(true)
+    expect(DEFAULT_SETTINGS.splitReplies).toBe(false)
+  })
+})
+
 describe('settingsConflict', () => {
   it('rejects a min delay above the max and an empty sending window', () => {
     expect(settingsConflict({ ...DEFAULT_SETTINGS })).toBeNull()

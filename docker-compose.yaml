@@ -1,10 +1,10 @@
 # LeadMap-AI for Coolify (Docker Compose build pack). Deploy one copy per company:
-# each Coolify resource gets its own volume (database + WhatsApp session) and its own
+# each Coolify resource gets its own volume (database + uploaded photos) and its own
 # environment variables, so two copies share nothing but the code.
 #
 # Host networking: the web app listens on 127.0.0.1:${WEB_PORT} for the server's Caddy,
 # and both processes reach 9Router on the host's 127.0.0.1.
-# Run exactly one copy of each service: the worker owns the WhatsApp session.
+# Run exactly one copy of each service: two workers would send the queue twice.
 
 services:
   web:
@@ -16,7 +16,6 @@ services:
       NODE_ENV: production
       TZ: Asia/Jakarta
       DATABASE_PATH: /app/storage/leadmap.db
-      WA_SESSION_DIR: /app/storage/wa-session
       APP_URL: ${APP_URL}
       APP_USERNAME: ${APP_USERNAME}
       APP_PASSWORD: ${APP_PASSWORD}
@@ -44,8 +43,11 @@ services:
       NODE_ENV: production
       TZ: Asia/Jakarta
       DATABASE_PATH: /app/storage/leadmap.db
-      WA_SESSION_DIR: /app/storage/wa-session
       APP_URL: ${APP_URL}
+      # Same login values as web: they unlock the keys saved in Pengaturan and WhatsApp AI.
+      APP_USERNAME: ${APP_USERNAME}
+      APP_PASSWORD: ${APP_PASSWORD}
+      AUTH_SECRET: ${AUTH_SECRET}
       GOOGLE_PLACES_API_KEY: ${GOOGLE_PLACES_API_KEY}
       AI_BASE_URL: ${AI_BASE_URL:-http://127.0.0.1:20129/v1}
       AI_API_KEY: ${AI_API_KEY}

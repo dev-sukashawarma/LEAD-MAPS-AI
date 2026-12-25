@@ -1,4 +1,4 @@
-import { getAuthConfig } from '@/lib/auth/session'
+import { sealSecret } from '@/lib/ai/config'
 import type { Db } from '@/lib/db/client'
 import { getSettings, type StoredEmailAccount } from '@/lib/settings/repo'
 import { googleOAuthApp } from './google'
@@ -75,7 +75,7 @@ export function emailConfigFromAccount(account: StoredEmailAccount, secret: stri
 /** The account connected in the app wins; SMTP_/IMAP_ variables remain a fallback. */
 export function resolveEmailConfig(db: Db, env: Record<string, string | undefined> = process.env): EmailConfig | null {
   const account = getSettings(db).emailAccount
-  const secret = getAuthConfig()?.secret
+  const secret = sealSecret()
   if (account && secret) {
     try {
       return emailConfigFromAccount(account, secret)

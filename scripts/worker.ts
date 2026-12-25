@@ -3,23 +3,22 @@ import { defaultEnrichDeps } from '@/lib/enrich/website'
 import { loadCities } from '@/lib/places/cities'
 import type { PlacesClient } from '@/lib/places/types'
 import { aiConfigKey, resolveAiConfig, resolvePlacesKey } from '@/lib/ai/config'
-import { getAiResponder, getPlacesClient, getWhatsAppClient } from '@/lib/services'
+import { getAiResponder, getPlacesClient } from '@/lib/services'
 import { emailConfigKey, resolveEmailConfig } from '@/lib/email/config'
 import { createEmailClients } from '@/lib/email/clients'
 import { createTelegramClient } from '@/lib/telegram/client'
 import { processTelegramUpdates } from '@/lib/telegram/monitor'
-import { ensureFirstAccount } from '@/lib/wa-accounts/repo'
-import type { WhatsAppClient } from '@/lib/whatsapp/client'
-import { listWorkspaces, MAIN_WORKSPACE, workspaceDb, workspaceSessionDir } from '@/lib/workspaces'
-import { WhatsAppAccounts } from '@/worker/wa-accounts'
+import { listWorkspaces, MAIN_WORKSPACE, workspaceDb, workspaceLinkDir } from '@/lib/workspaces'
+import { ReplyLinks } from '@/worker/reply-link'
+import { SendwiaLink } from '@/worker/sendwia'
 import { tick, type WorkerContext } from '@/worker/tick'
 
 // Short cycle so lead replies are picked up quickly; each tick is cheap when idle.
 const INTERVAL_MS = 2000
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-/** One workspace's share of the worker: its database, WhatsApp numbers and mailbox. */
-type Runner = { slug: string; db: Db; ctx: WorkerContext; whatsapp: WhatsAppAccounts; emailKey: string; aiKey: string; placesKey: string }
+/** One workspace's share of the worker: its database, WhatsApp (SendWia) and mailbox. */
+type Runner = { slug: string; db: Db; ctx: WorkerContext; whatsapp: SendwiaLink; replies: ReplyLinks; emailKey: string; aiKey: string; placesKey: string }
 
 /** Searches fail with a clear message until the customer saves a Google key in Pengaturan. */
 const noPlaces: PlacesClient = {
@@ -29,10 +28,8 @@ const noPlaces: PlacesClient = {
 }
 
 async function main() {
-  const hasCloudWa = Boolean(process.env.WA_PHONE_NUMBER_ID && process.env.WA_ACCESS_TOKEN)
-  const cloudWa = hasCloudWa ? getWhatsAppClient() : undefined
   // Shared by every workspace: city lists, website reading and the one Telegram bot.
-  // Google Maps and the AI use each workspace's own keys (see refreshKeys).
+  // WhatsApp, Google Maps and the AI use each workspace's own keys (see refreshKeys).
   const shared = {
     loadCities: (country: string) => loadCities(country),
     enrich: defaultEnrichDeps,
@@ -46,15 +43,12 @@ async function main() {
     for (const slug of listWorkspaces()) {
       if (runners.has(slug)) continue
       const db = workspaceDb(slug)
-      const sessionBase = workspaceSessionDir(slug)
-      // The WhatsApp Cloud API (and an SMTP mailbox from the environment) belong to the main workspace.
-      const cloud: WhatsAppClient | undefined = slug === MAIN_WORKSPACE ? cloudWa : undefined
-      ensureFirstAccount(db, sessionBase)
       runners.set(slug, {
         slug,
         db,
-        ctx: { db, ...shared, places: noPlaces, wa: cloud, background: new Map() },
-        whatsapp: new WhatsAppAccounts(db, cloud, sessionBase),
+        ctx: { db, ...shared, places: noPlaces, background: new Map() },
+        whatsapp: new SendwiaLink(db, slug),
+        replies: new ReplyLinks(db, workspaceLinkDir(slug)),
         emailKey: '',
         aiKey: '',
         placesKey: '',
@@ -65,6 +59,7 @@ async function main() {
 
   // The mailbox can be connected or changed from the Email AI page at any time.
   function refreshEmail(runner: Runner) {
+    // An SMTP mailbox from the environment belongs to the main workspace.
     const config = resolveEmailConfig(runner.db, runner.slug === MAIN_WORKSPACE ? process.env : {})
     const key = emailConfigKey(config)
     if (key === runner.emailKey) return
@@ -89,19 +84,22 @@ async function main() {
     }
   }
 
+  // Baileys has background work of its own; a failure there must not stop every workspace.
+  process.on('unhandledRejection', (err) => console.error('Unhandled rejection:', err))
+
   let stopping = false
   const shutdown = () => {
     if (stopping) return
     stopping = true
     console.log('Stopping worker...')
-    // The WhatsApp socket keeps the event loop alive, so exit explicitly.
+    for (const runner of runners.values()) runner.replies.close()
+    // Requests to WhatsApp or the AI may still be running, so exit explicitly.
     setTimeout(() => process.exit(0), 2000)
   }
   process.on('SIGINT', shutdown)
   process.on('SIGTERM', shutdown)
 
   console.log('LeadMap-AI worker started')
-  if (hasCloudWa) console.log('WhatsApp Cloud API configured')
   if (shared.telegram) console.log('Telegram monitoring configured')
 
   while (!stopping) {
@@ -114,8 +112,11 @@ async function main() {
       try {
         refreshEmail(runner)
         refreshKeys(runner)
-        await runner.whatsapp.sync()
-        runner.ctx.wa = runner.whatsapp.isConnected() ? runner.whatsapp : runner.slug === MAIN_WORKSPACE ? cloudWa : undefined
+        runner.whatsapp.sync()
+        runner.replies.sync()
+        // Openers through SendWia, replies through the linked device where there is one.
+        const official = runner.whatsapp.client()
+        runner.ctx.wa = official && runner.replies.wrap(official)
         await tick(runner.ctx)
       } catch (err) {
         console.error(`[${runner.slug}] Worker tick failed:`, err)

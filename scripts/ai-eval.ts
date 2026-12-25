@@ -1,5 +1,4 @@
 import { createRouterResponder } from '@/lib/ai/responder'
-import { splitIntoBubbles } from '@/lib/ai/bubbles'
 
 /**
  * Sample chats to judge how human the AI replies read, before selling or after changing the prompt.
@@ -12,6 +11,7 @@ const ai = createRouterResponder({
   provider: process.env.AI_PROVIDER || 'custom',
 })
 const brief = 'Saya Dimas dari Kopi Nusantara, supplier biji kopi arabika & robusta lokal untuk warung, kafe dan resto. Harga mulai Rp85.000/kg (robusta) dan Rp140.000/kg (arabika). Gratis ongkir area Bandung, minimal order 2 kg. Ada sampel gratis 100 gram. Tujuan: tawarkan sampel gratis lalu order pertama. Nada santai tapi sopan.'
+// The approved template that opened the chat, as the lead got it.
 const opener = 'Halo Kak, saya Dimas dari Kopi Nusantara 👋\n\nBanyak warung sekarang mulai jual kopi susu karena laris buat teman makan.\n\nKebetulan kami supply biji kopi lokal. Boleh saya kirim sampel gratis, Kak?'
 const lead = { kind: 'business' as const, category: 'Warung makan', city: 'Bandung', rating: 4.6, ratingCount: 120, about: null }
 
@@ -34,7 +34,8 @@ for (const [name, msgs] of scenarios) {
   try {
     const d = await ai.respond({ leadName: 'Warung Bu Sari', lead, instructions: brief, messages: [{ role: 'assistant', content: opener }, ...msgs] })
     console.log(`\n=== ${name} [${d.intent}] — lead: "${msgs.at(-1)!.content}"`)
-    splitIntoBubbles(d.reply).forEach((b, i) => console.log(`  💬${i + 1}: ${b.replace(/\n/g, '\n       ')}`))
+    // One message, as sent by default: Meta charges each one.
+    console.log(`  💬 ${d.reply.replace(/\n/g, '\n     ')}`)
   } catch (e) {
     console.log(`\n=== ${name} ERROR`, (e as Error).message)
   }

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { processHumanAlerts } from '@/lib/alerts/human'
 import { addMessage, flagNeedsHuman, getOrCreateConversation, sendManualReply } from '@/lib/conversations/repo'
+import { conversations } from '@/lib/db/schema'
 import { getSettings, updateSettings } from '@/lib/settings/repo'
 import type { TelegramClient } from '@/lib/telegram/client'
 import { testDb } from '../helpers/db'
-import { linkWhatsApp } from '../helpers/wa'
 import { fakeWa } from '../helpers/fakes'
 import { insertLead } from '../helpers/leads'
 
@@ -24,6 +24,7 @@ function waitingChat(db: ReturnType<typeof testDb>, phone = '+6281111111111') {
   addMessage(db, { conversationId: conv.id, direction: 'out', author: 'ai', body: 'Halo Kak' })
   const question = addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body: 'Dipaketin pake JNE?' })
   addMessage(db, { conversationId: conv.id, direction: 'out', author: 'ai', body: 'Aku cek dulu ya Kak' })
+  db.update(conversations).set({ lastInboundAt: new Date() }).run()
   flagNeedsHuman(db, conv.id)
   return { lead, conv, question }
 }
@@ -60,7 +61,7 @@ describe('processHumanAlerts', () => {
     expect(Object.keys(getSettings(db).humanAlerts)).toEqual([`wa:${conv.id}`])
 
     // Answered by hand: the handoff ends and the alert record is dropped.
-    linkWhatsApp(db)
+    db.update(conversations).set({ lastInboundAt: new Date() }).run()
     expect(await sendManualReply(db, fakeWa().client, conv.id, 'JNE bisa Kak')).toEqual({ ok: true })
     await processHumanAlerts(db, { telegram: tg.client })
     expect(getSettings(db).humanAlerts).toEqual({})

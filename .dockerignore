@@ -7,6 +7,11 @@ node_modules
 data/*.db
 data/*.db-*
 data/raw
-data/wa-session
+data/workspaces
+data/uploads
+# Left over from the QR login: old WhatsApp credentials must not end up in an image.
+data/wa-session*
+data/wa-link/
+data/media
 coverage
 *.log

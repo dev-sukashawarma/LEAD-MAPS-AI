@@ -37,7 +37,7 @@ function FeatureList({ className = '' }: { className?: string }) {
 }
 
 const TRUST = [
-  ['⚡', 'Sekali bayar, tanpa biaya langganan bulanan'],
+  ['⚡', 'Sekali bayar untuk aplikasinya. SendWia & pesan WhatsApp, Google Maps, dan AI dibayar terpisah'],
   ['🖥️', 'Aplikasi Windows, data tersimpan di komputermu'],
   ['🔄', 'Update gratis otomatis, tanpa instal ulang'],
   ['💬', 'Bantuan instalasi lewat WhatsApp'],

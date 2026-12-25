@@ -137,7 +137,7 @@ const node = path.join(appStage, 'bpb-node.exe')
 await new Promise((resolve, reject) => {
   const port = 39000 + Math.floor(Math.random() * 1000)
   const tmp = path.join(stageRoot, 'smoke')
-  const env = { ...process.env, PORT: String(port), HOSTNAME: '127.0.0.1', DATABASE_PATH: path.join(tmp, 'smoke.db'), WA_SESSION_DIR: path.join(tmp, 'wa') }
+  const env = { ...process.env, PORT: String(port), HOSTNAME: '127.0.0.1', DATABASE_PATH: path.join(tmp, 'smoke.db') }
   execFileSync(node, ['migrate.cjs'], { cwd: stage, env, stdio: 'ignore' })
   const child = spawn(node, ['server.js'], { cwd: stage, env, stdio: 'ignore' })
   const until = Date.now() + 60_000

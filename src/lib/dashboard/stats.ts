@@ -71,7 +71,7 @@ export function getDashboardData(db: Db, now: Date = new Date()): DashboardData 
     count: byStatus.filter((r) => statuses.includes(r.status)).reduce((sum, r) => sum + r.n, 0),
   }))
 
-  const chats = listConversations(db)
+  const chats = listConversations(db, now)
   const waiting = chats.filter((c) => c.needsReply)
 
   const latestReplies = db

@@ -5,9 +5,9 @@ import { addMessage, getOrCreateConversation } from '@/lib/conversations/repo'
 import { conversations, leads, optOuts } from '@/lib/db/schema'
 import { listEmailCandidates } from '@/lib/email/repo'
 import { addTestLead } from '@/lib/leads/test-lead'
-import { startAiOutreach } from '@/lib/outreach/start'
 import { updateSettings } from '@/lib/settings/repo'
 import { testDb } from '../helpers/db'
+import { startBatch } from '../helpers/outreach'
 import { linkWhatsApp } from '../helpers/wa'
 
 describe('addTestLead', () => {
@@ -24,7 +24,7 @@ describe('addTestLead', () => {
     const db = testDb()
     const first = addTestLead(db, { phone: '081234567890' })
     if (!first.ok) throw new Error('setup')
-    startAiOutreach(db, [first.lead.id], 'Saya Maulana dari PantauReview')
+    startBatch(db, [first.lead.id])
     const conv = getOrCreateConversation(db, first.lead.id)
     addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body: 'stop' })
     db.update(leads).set({ waStatus: 'contacted', status: 'opted_out' }).where(eq(leads.id, first.lead.id)).run()
@@ -35,10 +35,10 @@ describe('addTestLead', () => {
     expect(again.ok && again.lead).toMatchObject({ waStatus: 'new', status: 'active' })
     expect(db.select().from(conversations).all()).toEqual([])
     expect(db.select().from(optOuts).all()).toEqual([])
-    expect(startAiOutreach(db, [first.lead.id], 'Saya Maulana dari PantauReview').queued).toBe(1)
+    expect(startBatch(db, [first.lead.id]).queued).toBe(1)
   })
 
-  it('refuses the linked WhatsApp number and bad input', () => {
+  it('refuses one of our own WhatsApp numbers and bad input', () => {
     const db = testDb()
     linkWhatsApp(db)
     expect(addTestLead(db, { phone: '085717054445' })).toMatchObject({ ok: false, error: expect.stringContaining('tersambung') })

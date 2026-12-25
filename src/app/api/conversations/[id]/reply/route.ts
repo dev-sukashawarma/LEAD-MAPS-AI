@@ -21,9 +21,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Pesan tidak valid' }, { status: 400 })
   }
   const bodyText = parsed.data.body || (parsed.data.mediaUrl ? '[Foto]' : '')
+  const db = await getDb()
   const result = await sendManualReply(
-    await getDb(),
-    getWhatsAppClient(),
+    db,
+    getWhatsAppClient(db),
     Number(id),
     bodyText,
     new Date(),

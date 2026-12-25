@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto'
 import { NextResponse, type NextRequest } from 'next/server'
-import { getAuthConfig } from '@/lib/auth/session'
+import { sealSecret } from '@/lib/ai/config'
 import { getDb } from '@/lib/db/client'
 import { connectGoogleAccount } from '@/lib/email/connect'
 import { exchangeGoogleCode, GOOGLE_STATE_COOKIE, googleOAuthApp } from '@/lib/email/google'
@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
     return back(req, 'Sesi login Google kedaluwarsa. Klik Login dengan Google lagi.')
   }
   const app = googleOAuthApp()
-  const secret = getAuthConfig()?.secret
+  const secret = sealSecret()
   const code = params.get('code')
   if (!app || !secret || !code) return back(req, 'Login Google belum dikonfigurasi di server.')
 

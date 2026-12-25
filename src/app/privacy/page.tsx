@@ -19,7 +19,7 @@ export default function PrivacyPage() {
       <header className="space-y-2">
         <p className="text-sm font-semibold text-amber-600">LeadMap-AI</p>
         <h1 className="text-3xl font-bold text-slate-900">Kebijakan Privasi</h1>
-        <p className="text-sm text-slate-500">Berlaku sejak 21 Oktober 2026.</p>
+        <p className="text-sm text-slate-500">Berlaku sejak 21 Oktober 2026, diperbarui 25 Desember 2026.</p>
       </header>
 
       <Section title="Tentang aplikasi ini">
@@ -34,6 +34,8 @@ export default function PrivacyPage() {
           <li>Data usaha dari Google Maps: nama, alamat, kategori, nomor telepon, website dan rating.</li>
           <li>Email dan profil LinkedIn yang tercantum di website publik usaha tersebut.</li>
           <li>Isi percakapan WhatsApp dan email antara pemilik aplikasi dan calon pelanggan.</li>
+          <li>API key SendWia untuk mengirim dan menerima WhatsApp, disimpan terenkripsi.</li>
+          <li>Kalau balasan lewat scan QR dinyalakan: data login perangkat tertaut WhatsApp, disimpan di perangkat atau server tempat aplikasi ini berjalan.</li>
           <li>Akun email yang dihubungkan pemilik aplikasi, termasuk token akses Google, disimpan terenkripsi.</li>
         </ul>
       </Section>
@@ -58,16 +60,33 @@ export default function PrivacyPage() {
         </p>
       </Section>
 
+      <Section title="WhatsApp lewat SendWia dan Meta">
+        <p>
+          Pesan WhatsApp dikirim dan diterima lewat nomor resmi WhatsApp Business. Karena itu nomor telepon, isi pesan, foto, dan status
+          kirimnya diproses oleh{' '}
+          <a href="https://sendwia.com" className="font-medium text-amber-700 underline" target="_blank" rel="noreferrer">
+            SendWia
+          </a>{' '}
+          (CV Rekatekno Bumindo) sebagai penyedia layanan, dan oleh Meta sebagai penyedia WhatsApp.
+        </p>
+        <p>
+          Foto yang dikirim calon pelanggan disimpan SendWia selama 30 hari. Aplikasi mengunduhnya hanya supaya AI bisa membacanya, misalnya
+          bukti transfer, dan hanya menyimpan tautan serta keterangan singkat isinya di percakapan.
+        </p>
+      </Section>
+
       <Section title="Berbagi data">
         <p>
-          Data tidak dijual atau dibagikan ke pihak lain. Teks percakapan dikirim ke layanan AI yang dipakai aplikasi hanya untuk menulis
-          balasan, lalu disimpan di server aplikasi sendiri.
+          Data tidak dijual. Data hanya dibagikan ke layanan yang dibutuhkan aplikasi: SendWia dan Meta untuk WhatsApp, penyedia email untuk
+          email, dan layanan AI untuk membaca foto dan menulis pesan. Bila pemilik aplikasi menghubungkan Telegram, salinan percakapan juga
+          dikirim ke chat Telegram miliknya.
         </p>
       </Section>
 
       <Section title="Penyimpanan dan penghapusan">
         <p>
-          Data disimpan di server pemilik aplikasi. Akses Gmail bisa dicabut kapan saja lewat tombol Putuskan di aplikasi atau di{' '}
+          Data aplikasi disimpan di server atau komputer pemilik aplikasi. Salinan pesan WhatsApp di SendWia dan Meta mengikuti kebijakan
+          masing-masing. Akses Gmail bisa dicabut kapan saja lewat tombol Putuskan di aplikasi atau di{' '}
           <a href="https://myaccount.google.com/permissions" className="font-medium text-amber-700 underline" target="_blank" rel="noreferrer">
             pengaturan akun Google
           </a>

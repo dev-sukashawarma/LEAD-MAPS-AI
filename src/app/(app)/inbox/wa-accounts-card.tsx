@@ -3,512 +3,426 @@
 import { useCallback, useEffect, useState } from 'react'
 import { pollWhileVisible } from '@/lib/poll'
 import { useConfirm } from '@/components/confirm-dialog'
-import { WARMUP_DAYS, WARMUP_INTRO, WARMUP_STEPS, WARMUP_TIP } from '@/lib/whatsapp/warmup'
+import type { ConnectionView } from '@/lib/sendwia/connection'
+import type { WaAccountView } from '@/lib/wa-accounts/repo'
 
-export type WaAccountView = {
-  id: number
-  name: string
-  label: string | null
-  phone: string | null
-  status: 'disconnected' | 'connecting' | 'qr' | 'connected'
-  error: string | null
-  pendingCommand: 'connect' | 'logout' | 'pairing_code' | null
-  qr: string | null
-  rawQr: string | null
-  pairingCode: string | null
+const SENDWIA_URL = 'https://app.sendwia.com'
+
+const CONNECT_STEPS = [
+  {
+    title: 'Daftar atau masuk di SendWia',
+    body: (
+      <>
+        Buka{' '}
+        <a href={SENDWIA_URL} target="_blank" rel="noreferrer" className="font-semibold text-amber-700 underline">
+          app.sendwia.com
+        </a>
+        .
+      </>
+    ),
+  },
+  { title: 'Hubungkan nomor Official (Meta)', body: 'Nomor Unofficial (scan QR) tidak dipakai aplikasi ini.' },
+  { title: 'Buat API key', body: 'Buka Developer > API Keys, buat kunci Mode Live, lalu pilih semua device akun.' },
+  { title: 'Tempel API key di kolom ini', body: 'Klik Hubungkan. Nomor Official-mu muncul otomatis di bawah.' },
+]
+
+const RULES = [
+  { title: 'Template dulu', body: 'Pesan pertama ke lead harus memakai template yang sudah disetujui Meta. Buat di SendWia, menu Templates.' },
+  { title: 'Balasan bebas 24 jam', body: 'Setelah lead membalas, kamu dan AI bebas membalas selama 24 jam sejak pesan terakhirnya. Lewat dari itu, tunggu lead menulis lagi, kecuali balasannya lewat scan QR.' },
+  { title: 'Penerima harus setuju dihubungi (opt-in)', body: 'Ini aturan Meta. Nomor yang sering diblokir atau dilaporkan penerima bisa dibatasi.' },
+  { title: 'Matikan bot SendWia di nomor ini', body: 'Yang membalas lead adalah AI di aplikasi ini. Kalau bot SendWia juga aktif, lead dibalas dua kali.' },
+  { title: 'Batas awal 250 orang per hari', body: 'Verifikasi bisnis di Meta menaikkan batas ini.' },
+]
+
+const primaryClass = 'rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-600 disabled:opacity-50'
+const secondaryClass = 'rounded-xl border border-slate-200 px-3 py-1.5 text-sm font-medium hover:bg-slate-50 disabled:opacity-50'
+
+function Steps({ items }: { items: { title: string; body: React.ReactNode }[] }) {
+  return (
+    <ol className="space-y-2.5">
+      {items.map((step, i) => (
+        <li key={step.title} className="flex gap-3">
+          <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-amber-500 text-[10px] font-bold text-white">{i + 1}</span>
+          <span className="text-xs leading-relaxed text-slate-600">
+            <b className="text-slate-800">{step.title}.</b> {step.body}
+          </span>
+        </li>
+      ))}
+    </ol>
+  )
 }
 
-const STATUS_DOT: Record<WaAccountView['status'], string> = {
-  connected: 'bg-emerald-500',
-  disconnected: 'bg-slate-300',
-  connecting: 'bg-amber-400',
-  qr: 'bg-amber-400',
+const LINK_STEPS = [
+  { title: 'Buka WhatsApp Business di HP nomor ini', body: 'Nomornya harus mode Coexistence di SendWia. Nomor WABA standar tidak punya aplikasi di HP, jadi tidak bisa di-scan.' },
+  { title: 'Masuk ke Perangkat tertaut', body: 'Android: menu titik tiga. iPhone: Pengaturan.' },
+  { title: 'Tautkan perangkat', body: 'Arahkan kamera ke QR ini. QR berlaku sekitar 3 menit.' },
+]
+
+/** Sends replies from the same number through a linked device, so Meta does not charge them. */
+function ReplyLinkPanel({ account, busy, onAction }: { account: WaAccountView; busy: boolean; onAction: (action: 'connect' | 'logout') => void }) {
+  const { status, qr, error } = account.link
+  const on = status !== 'off'
+  return (
+    <div className="w-full space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <p className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+            <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${status === 'connected' ? 'bg-emerald-500' : on ? 'bg-amber-400' : 'bg-slate-300'}`} />
+            Balasan lewat scan QR (hemat)
+          </p>
+          <p className="text-xs text-slate-500">
+            {status === 'connected'
+              ? 'Aktif. Balasan AI dan balasan manual keluar lewat perangkat tertaut, tanpa biaya per pesan. Kalau terputus, balasan otomatis pindah ke SendWia.'
+              : status === 'qr'
+                ? 'Scan QR di bawah dari HP nomor ini.'
+                : status === 'connecting'
+                  ? error
+                    ? 'Belum tersambung.'
+                    : 'Menyiapkan koneksi... Pastikan worker berjalan.'
+                  : 'Mati. Balasan dikirim lewat SendWia: 1.000 per bulan gratis, selebihnya berbayar.'}
+          </p>
+          {error && <p className="text-xs text-red-600">{error}</p>}
+        </div>
+        <button
+          type="button"
+          onClick={() => onAction(on ? 'logout' : 'connect')}
+          disabled={busy}
+          className={on ? secondaryClass : 'rounded-xl border border-amber-500 px-3 py-1.5 text-sm font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50'}
+        >
+          {status === 'connected' ? 'Putuskan' : on ? 'Batal' : 'Hubungkan'}
+        </button>
+      </div>
+      {status === 'qr' && qr && (
+        <div className="flex flex-wrap items-start gap-5">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={qr} alt={`QR untuk menautkan ${account.name}`} width={200} height={200} className="rounded-xl border border-slate-200 bg-white p-2" />
+          <div className="min-w-[14rem] flex-1">
+            <Steps items={LINK_STEPS} />
+          </div>
+        </div>
+      )}
+    </div>
+  )
 }
 
-/** All WhatsApp numbers linked by QR: scan, rename, disconnect, add or remove. */
+function statusDot(a: WaAccountView): string {
+  if (a.status !== 'connected') return 'bg-slate-300'
+  return a.error ? 'bg-amber-400' : 'bg-emerald-500'
+}
+
+function statusText(a: WaAccountView, keySaved: boolean): string {
+  if (a.legacy) return 'Nomor lama dari scan QR, tidak dipakai lagi. Riwayat chat-nya tetap ada. Keluarkan juga perangkatnya di HP: WhatsApp > Perangkat tertaut.'
+  if (a.status === 'connected') return `Terhubung${a.label && a.phone ? ` sebagai ${a.phone}` : ''}. AI membalas chat dan template pembuka dikirim dari nomor ini.`
+  return keySaved ? 'Tidak terhubung. Periksa nomor ini di SendWia.' : 'Tidak dipakai sampai SendWia dihubungkan lagi.'
+}
+
+/** The SendWia connection and its official WhatsApp numbers. Numbers are added and removed at SendWia. */
 export function WaAccountsCard() {
+  const [connection, setConnection] = useState<ConnectionView | null>(null)
   const [accounts, setAccounts] = useState<WaAccountView[] | null>(null)
-  const [busy, setBusy] = useState<number | 'add' | null>(null)
+  const [busy, setBusy] = useState<number | 'connect' | 'refresh' | 'disconnect' | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [newLabel, setNewLabel] = useState('')
-  const [adding, setAdding] = useState(false)
-  // When a command has waited long, the worker is probably not running.
-  const [waitingSince, setWaitingSince] = useState<number | null>(null)
+  const [apiKey, setApiKey] = useState('')
+  // Connected already, but the form is open to put in another key.
+  const [replacing, setReplacing] = useState(false)
   // The number being renamed, edited in place.
   const [editing, setEditing] = useState<{ id: number; value: string } | null>(null)
-  const [pairingTabs, setPairingTabs] = useState<Record<number, 'qr' | 'code'>>({})
-  const [pairingInputs, setPairingInputs] = useState<Record<number, string>>({})
-  const [copiedKey, setCopiedKey] = useState<string | null>(null)
-  const [showRawQr, setShowRawQr] = useState<Record<number, boolean>>({})
   const { dialog, confirm } = useConfirm()
 
-  function copyToClipboard(text: string, key: string) {
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(text).then(() => {
-        setCopiedKey(key)
-        setTimeout(() => setCopiedKey(null), 2500)
-      })
-    }
-  }
-
-  async function requestPairing(accountId: number) {
-    const phone = (pairingInputs[accountId] ?? '').trim()
-    if (!phone) {
-      setError('Masukkan nomor WhatsApp terlebih dahulu')
-      return
-    }
-    await call(accountId, `/api/wa-accounts/${accountId}`, {
-      method: 'POST',
-      body: JSON.stringify({ action: 'pairing_code', phone }),
-    })
-  }
-
   const load = useCallback(async () => {
-    const res = await fetch('/api/wa-accounts')
-    if (res.ok) setAccounts(await res.json())
+    try {
+      const [conn, list] = await Promise.all([fetch('/api/whatsapp/connection'), fetch('/api/wa-accounts')])
+      if (conn.ok) setConnection(await conn.json())
+      if (list.ok) setAccounts(await list.json())
+    } catch {
+      // Offline for a moment: the next poll tries again.
+    }
   }, [])
 
-  const fast = Boolean(accounts?.some((a) => a.status === 'qr' || a.status === 'connecting'))
+  // A QR changes every few seconds, so follow it closely while someone is scanning.
+  const linking = Boolean(accounts?.some((a) => a.link.status === 'qr' || a.link.status === 'connecting'))
   useEffect(() => {
     load()
-    const stopPolling = pollWhileVisible(load, fast ? 2000 : 8000)
+    const stopPolling = pollWhileVisible(load, linking ? 2000 : 8000)
     return () => stopPolling()
-  }, [load, fast])
+  }, [load, linking])
 
-  const pending = Boolean(accounts?.some((a) => a.pendingCommand))
-  useEffect(() => {
-    setWaitingSince((t) => (pending ? (t ?? Date.now()) : null))
-  }, [pending])
-
-  async function call(id: number | 'add', url: string, init: RequestInit) {
-    setBusy(id)
+  async function call(what: NonNullable<typeof busy>, url: string, method: string, body?: unknown): Promise<boolean> {
+    setBusy(what)
     setError(null)
     try {
-      const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...init })
+      const res = await fetch(url, {
+        method,
+        ...(body !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+      })
       const data = (await res.json().catch(() => ({}))) as { error?: string }
       if (!res.ok) setError(data.error ?? 'Gagal, coba lagi.')
       await load()
       return res.ok
+    } catch {
+      setError('Koneksi terputus, coba lagi.')
+      return false
     } finally {
       setBusy(null)
     }
   }
 
-  async function command(account: WaAccountView, action: 'connect' | 'logout') {
-    if (action === 'logout' && account.status === 'connected') {
+  async function connect(e: React.FormEvent) {
+    e.preventDefault()
+    if (await call('connect', '/api/whatsapp/connection', 'PUT', { apiKey: apiKey.trim() })) {
+      setApiKey('')
+      setReplacing(false)
+    }
+  }
+
+  async function disconnect() {
+    const ok = await confirm({
+      title: 'Putuskan SendWia?',
+      message: 'API key dihapus dari aplikasi ini. Pesan pembuka dan balasan AI di WhatsApp berhenti sampai kamu menghubungkannya lagi. Nomor dan riwayat chat tetap ada.',
+      confirmLabel: 'Putuskan',
+      danger: true,
+    })
+    if (ok) await call('disconnect', '/api/whatsapp/connection', 'DELETE')
+  }
+
+  async function linkReplies(account: WaAccountView, action: 'connect' | 'logout') {
+    if (action === 'connect') {
       const ok = await confirm({
-        title: `Putuskan ${account.name}?`,
-        message: 'Chat di nomor ini berhenti dibalas AI sampai kamu scan QR-nya lagi.',
-        confirmLabel: 'Putuskan',
+        title: `Kirim balasan ${account.name} lewat scan QR?`,
+        message:
+          'Ini cara tidak resmi dan melanggar ketentuan WhatsApp. Kalau terdeteksi, nomor resmi ini bisa diblokir beserta template dan riwayatnya. Nomornya harus mode Coexistence. Pesan pembuka tetap lewat SendWia.',
+        confirmLabel: 'Saya mengerti, lanjut',
         danger: true,
       })
       if (!ok) return
+    } else if (account.link.status === 'connected') {
+      const ok = await confirm({
+        title: 'Putuskan perangkat tertaut?',
+        message: 'Balasan kembali dikirim lewat SendWia. Untuk memakainya lagi, scan QR sekali lagi.',
+        confirmLabel: 'Putuskan',
+      })
+      if (!ok) return
     }
-    await call(account.id, `/api/wa-accounts/${account.id}`, { method: 'POST', body: JSON.stringify({ action }) })
+    await call(account.id, `/api/wa-accounts/${account.id}/link`, 'POST', { action })
   }
 
   async function saveName(e: React.FormEvent) {
     e.preventDefault()
     if (!editing) return
     const { id, value } = editing
-    if (await call(id, `/api/wa-accounts/${id}`, { method: 'PATCH', body: JSON.stringify({ label: value.trim() || null }) })) setEditing(null)
+    if (await call(id, `/api/wa-accounts/${id}`, 'PATCH', { label: value.trim() || null })) setEditing(null)
   }
 
   async function remove(account: WaAccountView) {
     const ok = await confirm({
       title: `Hapus ${account.name}?`,
-      message: 'Nomor ini dikeluarkan dari LeadMap-AI, dan chat-nya pindah ke nomor pertama yang terhubung.',
+      message: account.legacy
+        ? 'Riwayat chat-nya tetap ada. Kalau nomor ini nanti mau kamu hubungkan sebagai nomor Official di SendWia, biarkan saja supaya chat lamanya ikut tersambung.'
+        : 'Riwayat chat-nya tetap ada. Nomor yang masih terdaftar di akun SendWia akan muncul lagi di sini.',
       confirmLabel: 'Hapus nomor',
       danger: true,
     })
-    if (!ok) return
-    await call(account.id, `/api/wa-accounts/${account.id}`, { method: 'DELETE' })
+    if (ok) await call(account.id, `/api/wa-accounts/${account.id}`, 'DELETE')
   }
 
-  async function add(e: React.FormEvent) {
-    e.preventDefault()
-    if (await call('add', '/api/wa-accounts', { method: 'POST', body: JSON.stringify({ label: newLabel.trim() || null }) })) {
-      setNewLabel('')
-      setAdding(false)
-    }
-  }
+  if (!connection || !accounts) return <section className="h-24 animate-pulse rounded-2xl bg-paper shadow-sm" />
 
-  if (!accounts) return <section className="h-24 animate-pulse rounded-2xl bg-paper shadow-sm" />
-
-  const connected = accounts.filter((a) => a.status === 'connected').length
-  const workerSlow = waitingSince !== null && Date.now() - waitingSince > 20_000
+  const current = accounts.filter((a) => !a.legacy)
+  const connected = current.filter((a) => a.status === 'connected').length
+  const showForm = !connection.connected || replacing
 
   return (
     <section className="space-y-4 rounded-2xl bg-paper p-5 shadow-sm">
       {dialog}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="font-semibold">Nomor WhatsApp</h2>
+          <h2 className="font-semibold">Koneksi SendWia</h2>
           <p className="text-sm text-slate-500">
-            {connected > 0
-              ? `${connected} dari ${accounts.length} nomor terhubung. Setiap chat dibalas dari nomor yang dipakai lead.`
-              : 'Belum ada nomor yang terhubung. Klik Hubungkan lalu scan QR-nya dari HP.'}
+            {connection.connected
+              ? 'WhatsApp terhubung lewat nomor resmi (Official) Meta di SendWia.'
+              : 'Belum terhubung. WhatsApp AI memakai nomor resmi (Official) Meta lewat SendWia.'}
           </p>
         </div>
-        {!adding && (
-          <button
-            onClick={() => setAdding(true)}
-            className="rounded-xl border border-amber-500 px-4 py-2 text-sm font-semibold text-amber-700 hover:bg-amber-50"
-          >
-            + Tambah nomor
-          </button>
+        {connection.connected && (
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => call('refresh', '/api/whatsapp/connection', 'POST')} disabled={busy !== null} className={secondaryClass}>
+              {busy === 'refresh' ? 'Memuat...' : 'Muat ulang'}
+            </button>
+            {!replacing && (
+              <button type="button" onClick={() => setReplacing(true)} disabled={busy !== null} className={secondaryClass}>
+                Ganti API key
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={disconnect}
+              disabled={busy !== null}
+              className="rounded-xl border border-slate-200 px-3 py-1.5 text-sm font-medium hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+            >
+              {busy === 'disconnect' ? 'Memutuskan...' : 'Putuskan'}
+            </button>
+          </div>
         )}
       </div>
 
-      {adding && (
-        <form onSubmit={add} className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-slate-200 p-3">
-          <input
-            value={newLabel}
-            onChange={(e) => setNewLabel(e.target.value)}
-            placeholder='Nama nomor, misalnya "CS 2" (opsional)'
-            aria-label="Nama nomor baru"
-            maxLength={40}
-            autoFocus
-            className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-paper px-3.5 py-2 text-sm outline-none focus:border-amber-400 focus:ring-4 focus:ring-amber-100"
-          />
-          <button
-            type="submit"
-            disabled={busy === 'add'}
-            className="rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-600 disabled:opacity-50"
-          >
-            {busy === 'add' ? 'Menyiapkan QR...' : 'Tambah & tampilkan QR'}
-          </button>
-          <button type="button" onClick={() => setAdding(false)} className="px-2 py-2 text-sm text-slate-500 hover:text-slate-800">
-            Batal
-          </button>
-        </form>
+      {connection.connected && (
+        <div className="space-y-1 rounded-xl border border-slate-200 px-4 py-3 text-xs text-slate-600">
+          <p>
+            API key: <span className="font-mono text-slate-800">{connection.keyHint}</span>
+          </p>
+          <p>
+            Pesan masuk:{' '}
+            {connection.webhook ? 'langsung diterima begitu lead menulis (webhook).' : 'dicek tiap beberapa detik selama worker berjalan.'}
+          </p>
+        </div>
+      )}
+      {connection.testMode && (
+        <p className="rounded-xl bg-amber-50 px-4 py-3 text-xs text-amber-800">
+          <b>Mode uji.</b> API key ini berawalan swk_test_, jadi pesan tidak benar-benar terkirim ke lead. Ganti dengan kunci Mode Live untuk mulai menghubungi lead.
+        </p>
+      )}
+      {connection.error && <p className="text-sm break-words text-red-600">SendWia: {connection.error}</p>}
+
+      {showForm && (
+        <div className="space-y-4 rounded-xl border border-dashed border-slate-200 p-4">
+          <Steps items={CONNECT_STEPS} />
+          <form onSubmit={connect} className="flex flex-wrap items-center gap-2">
+            <input
+              type="password"
+              autoComplete="off"
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              placeholder="swk_live_..."
+              aria-label="API key SendWia"
+              className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-paper px-3.5 py-2 text-sm outline-none focus:border-amber-400 focus:ring-4 focus:ring-amber-100"
+            />
+            <button type="submit" disabled={busy !== null || !apiKey.trim()} className={primaryClass}>
+              {busy === 'connect' ? 'Memeriksa...' : 'Hubungkan'}
+            </button>
+            {replacing && (
+              <button
+                type="button"
+                onClick={() => {
+                  setReplacing(false)
+                  setApiKey('')
+                  setError(null)
+                }}
+                className="px-2 py-2 text-sm text-slate-500 hover:text-slate-800"
+              >
+                Batal
+              </button>
+            )}
+          </form>
+          <p className="text-xs text-slate-500">
+            Biayanya: paket langganan SendWia, ditambah biaya per pesan dari Meta. Cek harga terbarunya di SendWia. API key disimpan terenkripsi.
+          </p>
+        </div>
       )}
 
       {error && <p className="text-sm text-red-600">{error}</p>}
-      {workerSlow && <p className="text-sm text-red-600">Worker belum merespons. Pastikan worker berjalan.</p>}
 
-      <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-        {accounts.map((a) => (
-          <li key={a.id} className="space-y-3 p-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0 space-y-0.5">
-                {editing?.id === a.id ? (
-                  <form onSubmit={saveName} className="flex flex-wrap items-center gap-2">
-                    <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${STATUS_DOT[a.status]}`} />
-                    <input
-                      value={editing.value}
-                      onChange={(e) => setEditing({ id: a.id, value: e.target.value })}
-                      onKeyDown={(e) => {
-                        if (e.key !== 'Escape') return
-                        e.stopPropagation() // close the editor, not the panel
-                        setEditing(null)
-                      }}
-                      placeholder={a.phone ?? 'Nama nomor'}
-                      aria-label={`Nama untuk ${a.name}`}
-                      maxLength={40}
-                      autoFocus
-                      className="w-44 rounded-lg border border-slate-200 bg-paper px-3 py-1.5 text-sm outline-none focus:border-amber-400 focus:ring-4 focus:ring-amber-100"
-                    />
-                    <button
-                      type="submit"
-                      disabled={busy === a.id}
-                      className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-600 disabled:opacity-50"
-                    >
-                      Simpan
-                    </button>
-                    <button type="button" onClick={() => setEditing(null)} className="px-1.5 py-1.5 text-xs text-slate-500 hover:text-slate-800">
-                      Batal
-                    </button>
-                  </form>
-                ) : (
-                  <p className="flex items-center gap-2 text-sm font-semibold">
-                    <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${STATUS_DOT[a.status]}`} />
-                    <span className="truncate">{a.name}</span>
-                    <button
-                      onClick={() => setEditing({ id: a.id, value: a.label ?? '' })}
-                      className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-normal text-amber-600 hover:bg-amber-50 hover:text-amber-700"
-                    >
-                      <svg aria-hidden viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-                      </svg>
-                      Ganti nama
-                    </button>
-                  </p>
-                )}
-                <p className="text-xs text-slate-500">
-                  {a.status === 'connected' && <>Terhubung{a.label && a.phone ? ` sebagai ${a.phone}` : ''}. AI membalas chat dan mengirim pesan pembuka.</>}
-                  {a.status === 'qr' && (a.pairingCode ? 'Tautkan dengan kode 8 digit di HP Anda.' : 'Scan QR atau tautkan via nomor HP di bawah.')}
-                  {a.status === 'connecting' && 'Menyiapkan koneksi ke WhatsApp...'}
-                  {a.status === 'disconnected' && 'Belum terhubung.'}
-                </p>
-                {a.error && <p className="text-xs text-red-600">{a.error}</p>}
-              </div>
-              <div className="flex shrink-0 gap-2">
-                {a.status === 'connected' || a.status === 'qr' || Boolean(a.pairingCode) ? (
-                  <button
-                    onClick={() => command(a, 'logout')}
-                    disabled={busy === a.id}
-                    className="rounded-xl border border-slate-200 px-3 py-1.5 text-sm font-medium hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
-                  >
-                    {a.status === 'connected' ? 'Putuskan' : 'Batal'}
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => command(a, 'connect')}
-                    disabled={busy === a.id || a.status === 'connecting'}
-                    className="rounded-xl bg-amber-500 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-amber-600 disabled:opacity-50"
-                  >
-                    {a.status === 'connecting' ? 'Menghubungkan...' : 'Hubungkan'}
-                  </button>
-                )}
-                {accounts.length > 1 && (
-                  <button
-                    onClick={() => remove(a)}
-                    disabled={busy === a.id}
-                    className="rounded-xl px-2 py-1.5 text-sm text-slate-400 hover:text-red-600 disabled:opacity-50"
-                    aria-label={`Hapus ${a.name}`}
-                  >
-                    Hapus
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {((a.status === 'qr' && a.qr) || Boolean(a.pairingCode) || (a.status === 'connecting' && a.pendingCommand === 'pairing_code')) && (() => {
-              const tab = pairingTabs[a.id] ?? (a.pairingCode ? 'code' : 'qr')
-              return (
-                <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
-                  {/* Switcher Tab */}
-                  <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
-                    <button
-                      type="button"
-                      onClick={() => setPairingTabs((prev) => ({ ...prev, [a.id]: 'qr' }))}
-                      className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                        tab === 'qr'
-                          ? 'bg-amber-500 text-white shadow-sm'
-                          : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-                      }`}
-                    >
-                      <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
-                      </svg>
-                      Scan QR Code
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPairingTabs((prev) => ({ ...prev, [a.id]: 'code' }))}
-                      className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                        tab === 'code'
-                          ? 'bg-amber-500 text-white shadow-sm'
-                          : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-                      }`}
-                    >
-                      <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
-                      </svg>
-                      Input Nomor HP (Kode Manual)
-                    </button>
+      {(accounts.length > 0 || connection.connected) && (
+        <div className="space-y-2">
+          <div>
+            <h3 className="text-sm font-semibold">Nomor WhatsApp</h3>
+            <p className="text-xs text-slate-500">
+              {connected > 0 && `${connected} dari ${current.length} nomor terhubung. Setiap chat dibalas dari nomor yang dipakai lead. `}
+              {connection.connected && (
+                <>
+                  Tambah atau lepas nomor di{' '}
+                  <a href={SENDWIA_URL} target="_blank" rel="noreferrer" className="font-semibold text-amber-700 underline">
+                    app.sendwia.com
+                  </a>
+                  , lalu klik Muat ulang.
+                </>
+              )}
+            </p>
+          </div>
+          {accounts.length > 0 && (
+            <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+              {accounts.map((a) => (
+                <li key={a.id} className="flex flex-wrap items-start justify-between gap-3 p-4">
+                  <div className="min-w-0 space-y-0.5">
+                    {editing?.id === a.id ? (
+                      <form onSubmit={saveName} className="flex flex-wrap items-center gap-2">
+                        <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${statusDot(a)}`} />
+                        <input
+                          value={editing.value}
+                          onChange={(e) => setEditing({ id: a.id, value: e.target.value })}
+                          onKeyDown={(e) => {
+                            if (e.key !== 'Escape') return
+                            e.stopPropagation() // close the editor, not the panel
+                            setEditing(null)
+                          }}
+                          placeholder={a.phone ?? 'Nama nomor'}
+                          aria-label={`Nama untuk ${a.name}`}
+                          maxLength={40}
+                          autoFocus
+                          className="w-44 rounded-lg border border-slate-200 bg-paper px-3 py-1.5 text-sm outline-none focus:border-amber-400 focus:ring-4 focus:ring-amber-100"
+                        />
+                        <button
+                          type="submit"
+                          disabled={busy !== null}
+                          className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-600 disabled:opacity-50"
+                        >
+                          Simpan
+                        </button>
+                        <button type="button" onClick={() => setEditing(null)} className="px-1.5 py-1.5 text-xs text-slate-500 hover:text-slate-800">
+                          Batal
+                        </button>
+                      </form>
+                    ) : (
+                      <p className="flex items-center gap-2 text-sm font-semibold">
+                        <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${statusDot(a)}`} />
+                        <span className="truncate">{a.name}</span>
+                        {a.legacy && (
+                          <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">Nomor lama</span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setEditing({ id: a.id, value: a.label ?? '' })}
+                          className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-normal text-amber-600 hover:bg-amber-50 hover:text-amber-700"
+                        >
+                          <svg aria-hidden viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                          </svg>
+                          Ganti nama
+                        </button>
+                      </p>
+                    )}
+                    <p className="text-xs text-slate-500">{statusText(a, connection.connected)}</p>
+                    {a.error && <p className="text-xs text-red-600">{a.error}</p>}
                   </div>
-
-                  {/* Tab: QR Code */}
-                  {tab === 'qr' && (
-                    <div className="flex flex-wrap items-start gap-6">
-                      <div className="flex flex-col items-center">
-                        {a.qr ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={a.qr}
-                            alt={`QR code untuk menautkan ${a.name}`}
-                            width={220}
-                            height={220}
-                            className="rounded-xl border border-slate-200 bg-white p-2 shadow-sm"
-                          />
-                        ) : (
-                          <div className="flex h-[220px] w-[220px] items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-xs text-slate-400">
-                            Menyiapkan QR Code...
-                          </div>
-                        )}
-
-                        {a.rawQr && (
-                          <div className="mt-2.5 flex w-[220px] flex-col gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => copyToClipboard(a.rawQr!, `rawqr-${a.id}`)}
-                              className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors shadow-xs"
-                            >
-                              {copiedKey === `rawqr-${a.id}` ? (
-                                <span className="font-semibold text-emerald-600">✓ Kode QR Tersalin!</span>
-                              ) : (
-                                <>
-                                  <svg className="h-3.5 w-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
-                                  </svg>
-                                  <span>Salin Teks Kode QR</span>
-                                </>
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setShowRawQr((prev) => ({ ...prev, [a.id]: !prev[a.id] }))}
-                              className="text-[11px] text-slate-500 hover:text-slate-700 text-center underline underline-offset-2"
-                            >
-                              {showRawQr[a.id] ? 'Sembunyikan teks mentah' : 'Tampilkan teks mentah QR'}
-                            </button>
-                            {showRawQr[a.id] && (
-                              <textarea
-                                readOnly
-                                value={a.rawQr}
-                                rows={3}
-                                className="w-full rounded border border-slate-200 bg-white p-1.5 text-[10px] font-mono text-slate-600 outline-none select-all resize-none"
-                                onClick={(e) => (e.target as HTMLTextAreaElement).select()}
-                              />
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="flex-1 min-w-[260px] space-y-2">
-                        <h4 className="text-sm font-semibold text-slate-800">Cara Scan QR:</h4>
-                        <ol className="list-decimal space-y-2 pl-5 text-sm text-slate-600">
-                          <li>Buka WhatsApp di HP yang memakai nomor ini.</li>
-                          <li>
-                            Ketuk <b>Pengaturan</b> (iPhone) atau menu <b>⋮</b> (Android), lalu <b>Perangkat tertaut</b>.
-                          </li>
-                          <li>
-                            Ketuk <b>Tautkan perangkat</b> dan arahkan kamera ke QR di samping.
-                          </li>
-                          <li className="text-xs text-slate-500">
-                            QR diperbarui otomatis dan berlaku sekitar 3 menit. Jika kamera HP bermasalah, gunakan tab <b>Input Nomor HP (Kode Manual)</b> di atas.
-                          </li>
-                        </ol>
-                      </div>
-                    </div>
+                  {a.status !== 'connected' && (
+                    <button
+                      type="button"
+                      onClick={() => remove(a)}
+                      disabled={busy !== null}
+                      className="shrink-0 rounded-xl px-2 py-1.5 text-sm text-slate-400 hover:text-red-600 disabled:opacity-50"
+                      aria-label={`Hapus ${a.name}`}
+                    >
+                      Hapus
+                    </button>
                   )}
-
-                  {/* Tab: Pairing Code (Manual Input) */}
-                  {tab === 'code' && (
-                    <div className="space-y-4">
-                      {!a.pairingCode ? (
-                        <div className="max-w-md space-y-3 rounded-xl border border-amber-200 bg-white p-4 shadow-xs">
-                          <div className="space-y-1.5">
-                            <label className="text-xs font-semibold text-slate-700">
-                              Nomor WhatsApp Aktif di HP
-                            </label>
-                            <div className="flex gap-2">
-                              <input
-                                type="tel"
-                                placeholder="Contoh: 08123456789 atau 628123456789"
-                                value={pairingInputs[a.id] ?? ''}
-                                onChange={(e) => setPairingInputs((prev) => ({ ...prev, [a.id]: e.target.value }))}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.preventDefault()
-                                    requestPairing(a.id)
-                                  }
-                                }}
-                                disabled={busy === a.id}
-                                className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm outline-none focus:border-amber-400 focus:ring-4 focus:ring-amber-100"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => requestPairing(a.id)}
-                                disabled={busy === a.id}
-                                className="shrink-0 rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-amber-600 disabled:opacity-50"
-                              >
-                                {busy === a.id ? 'Meminta...' : 'Dapatkan Kode'}
-                              </button>
-                            </div>
-                            <p className="text-[11px] text-slate-500">
-                              Pastikan HP sedang aktif dan aplikasi WhatsApp terbuka. Kode 8 digit akan muncul setelah tombol diklik.
-                            </p>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="max-w-md space-y-3 rounded-xl border border-amber-300 bg-amber-50/70 p-4">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-semibold uppercase tracking-wider text-amber-900">
-                              Kode Tautan WhatsApp (8 Digit)
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPairingInputs((prev) => ({ ...prev, [a.id]: '' }))
-                                requestPairing(a.id)
-                              }}
-                              className="text-xs text-amber-700 underline hover:text-amber-900"
-                            >
-                              Ganti nomor / minta baru
-                            </button>
-                          </div>
-
-                          <div className="flex items-center justify-between gap-3 rounded-xl border-2 border-dashed border-amber-400 bg-white px-5 py-3 shadow-inner">
-                            <span className="font-mono text-2xl font-bold tracking-widest text-slate-900 sm:text-3xl">
-                              {a.pairingCode}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => copyToClipboard(a.pairingCode!.replace('-', ''), `code-${a.id}`)}
-                              className="shrink-0 rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-amber-600"
-                            >
-                              {copiedKey === `code-${a.id}` ? '✓ Tersalin!' : 'Salin Kode'}
-                            </button>
-                          </div>
-
-                          <div className="space-y-1.5 pt-1">
-                            <h5 className="text-xs font-semibold text-slate-800">Cara Memasukkan Kode di HP:</h5>
-                            <ol className="list-decimal space-y-1 pl-4 text-xs text-slate-600">
-                              <li>Buka WhatsApp di HP Anda.</li>
-                              <li>
-                                Buka menu titik tiga <b>⋮</b> (Android) atau <b>Pengaturan</b> (iPhone) &gt; <b>Perangkat tertaut</b>.
-                              </li>
-                              <li>
-                                Ketuk <b>Tautkan perangkat</b>.
-                              </li>
-                              <li>
-                                Ketuk <b>Tautkan dengan nomor telepon saja</b> di bagian paling bawah layar.
-                              </li>
-                              <li>
-                                Ketik kode <b>{a.pairingCode}</b> yang tertera di atas.
-                              </li>
-                            </ol>
-                          </div>
-                        </div>
-                      )}
-                    </div>
+                  {!a.legacy && (a.status === 'connected' || a.link.status !== 'off') && (
+                    <ReplyLinkPanel account={a} busy={busy !== null} onAction={(action) => linkReplies(a, action)} />
                   )}
-                </div>
-              )
-            })()}
-          </li>
-        ))}
-      </ul>
-
-      {connected === 0 && (
-        <p className="rounded-xl bg-amber-50 px-4 py-3 text-xs text-amber-800">
-          Pakai nomor khusus bisnis. Ini cara tidak resmi (seperti WhatsApp Web): mengirim banyak pesan ke orang yang belum
-          menyimpan nomormu bisa membuat nomor diblokir WhatsApp. Batas harian dan jeda kirim (berlaku per nomor) diatur di
-          Pengaturan.
-        </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
 
       {/* Open by default until a number is connected. */}
       <details open={connected === 0} className="group rounded-xl border border-amber-200 bg-amber-50/60 px-4 py-3 text-sm text-slate-700">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-3 font-semibold text-amber-900">
-          <span>🔥 Panduan: nomor WhatsApp baru wajib dipanaskan {WARMUP_DAYS} hari</span>
+          <span>Aturan nomor resmi WhatsApp</span>
           <span className="text-amber-700 transition group-open:rotate-180">⌄</span>
         </summary>
-        <p className="mt-3 text-xs leading-relaxed text-slate-600">{WARMUP_INTRO}</p>
-        <ol className="mt-3 space-y-2.5">
-          {WARMUP_STEPS.map((step, i) => (
-            <li key={step.title} className="flex gap-3">
-              <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-amber-500 text-[10px] font-bold text-white">{i + 1}</span>
-              <span className="text-xs leading-relaxed">
-                <b className="text-slate-800">{step.title}.</b> {step.body}
-              </span>
-            </li>
-          ))}
-        </ol>
-        <p className="mt-3 text-xs text-amber-800">💡 {WARMUP_TIP}</p>
+        <div className="mt-3">
+          <Steps items={RULES} />
+        </div>
       </details>
     </section>
   )

@@ -1,21 +1,38 @@
-import { and, asc, eq, gt, lt, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, gte, lt, sql } from 'drizzle-orm'
 import { isOptOut, optOutConfirmation } from '@/lib/ai/optout'
 import type { AiResponder } from '@/lib/ai/responder'
-import { addMessage, flagNeedsHuman, isWithinReplyWindow, usesLinkedWhatsApp } from '@/lib/conversations/repo'
+import { addMessage, canReplyNow, flagNeedsHuman } from '@/lib/conversations/repo'
 import type { Db } from '@/lib/db/client'
 import {
   conversations,
   jobs,
   leads,
   messages,
-  optOuts,
 } from '@/lib/db/schema'
+import { markOptedOut } from '@/lib/leads/opt-out'
 import { imagesForLead, instructionsForLead } from '@/lib/outreach/start'
-import { getSettings } from '@/lib/settings/repo'
+import { getSettings, updateSettings } from '@/lib/settings/repo'
 import type { WhatsAppClient } from '@/lib/whatsapp/client'
+import { classifyWaError } from '@/lib/whatsapp/errors'
 import { splitIntoBubbles, typingDelayMs } from '@/lib/ai/bubbles'
 
 const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/** Confirms an opt-out. Best effort: SendWia may already refuse messages to someone who wrote STOP. */
+async function sendGoodbye(
+  db: Db,
+  wa: WhatsAppClient,
+  chat: { id: number; waAccountId: number | null; phone: string },
+  text: string,
+  now: Date,
+): Promise<void> {
+  try {
+    const { messageId } = await wa.sendText(chat.phone, text, chat.waAccountId)
+    addMessage(db, { conversationId: chat.id, direction: 'out', author: 'ai', body: text, waMessageId: messageId, status: 'sent' }, now)
+  } catch (err) {
+    console.error(`Opt-out confirmation in chat ${chat.id} failed:`, err)
+  }
+}
 
 export async function processAiJobs(
   db: Db,
@@ -32,7 +49,7 @@ export async function processAiJobs(
     .all()
 
   let count = 0
-  const { aiAutoReply, aiStopped, aiHandoffOnInterest, maxAiReplies, replyDelaySec } = getSettings(db)
+  const { aiAutoReply, aiStopped, aiHandoffOnInterest, maxAiReplies, replyDelaySec, splitReplies } = getSettings(db)
 
   for (const job of pending) {
     if (job.type !== 'ai_reply') continue
@@ -51,34 +68,17 @@ export async function processAiJobs(
       continue
     }
 
+    // They asked to stop earlier: no reply reaches them any more, whatever they write now.
+    if (lead.status === 'opted_out') {
+      db.update(jobs).set({ status: 'done' }).where(eq(jobs.id, job.id)).run()
+      continue
+    }
+
     // Step 1: Check keyword opt-out without AI
     if (isOptOut(msg.body)) {
-      db.insert(optOuts)
-        .values({ phoneE164: lead.phoneE164, reason: 'keyword', createdAt: now })
-        .onConflictDoNothing()
-        .run()
-
-      db.update(leads)
-        .set({ status: 'opted_out', intent: 'opt_out' })
-        .where(eq(leads.id, lead.id))
-        .run()
-
+      markOptedOut(db, { id: lead.id, phoneE164: lead.phoneE164 }, 'keyword', now)
       // The opt-out always counts; no confirmation is sent while the AI is stopped.
-      if (!aiStopped) {
-        try {
-          const confirmation = optOutConfirmation(lead.country)
-          await wa.sendText(lead.phoneE164, confirmation, conv.waAccountId)
-          addMessage(db, {
-            conversationId: conv.id,
-            direction: 'out',
-            author: 'ai',
-            body: confirmation,
-            status: 'sent',
-          }, now)
-        } catch (err) {
-          // Ignored or logged
-        }
-      }
+      if (!aiStopped) await sendGoodbye(db, wa, { ...conv, phone: lead.phoneE164 }, optOutConfirmation(lead.country), now)
 
       db.update(jobs).set({ status: 'done' }).where(eq(jobs.id, job.id)).run()
       count++
@@ -100,6 +100,17 @@ export async function processAiJobs(
         continue
       }
       if (now.getTime() - msg.createdAt.getTime() < replyDelaySec * 1000) continue
+    } else {
+      // A restart in the middle of this answer: part of it was sent already, so do not start over.
+      const started = db
+        .select({ id: messages.id })
+        .from(messages)
+        .where(and(eq(messages.conversationId, conv.id), eq(messages.author, 'ai'), gte(messages.createdAt, job.createdAt)))
+        .get()
+      if (started) {
+        db.update(jobs).set({ status: 'done' }).where(eq(jobs.id, job.id)).run()
+        continue
+      }
     }
 
     // No loops with auto-replies: a message the lead already sent before is not answered again.
@@ -126,8 +137,8 @@ export async function processAiJobs(
       continue
     }
 
-    // Step 3: Check 24-hour window
-    if (!usesLinkedWhatsApp(db) && !isWithinReplyWindow(conv, now)) {
+    // Step 3: too late for a free reply (Meta's 24 hours, unless the linked device can answer)
+    if (!canReplyNow(db, conv, now)) {
       flagNeedsHuman(db, conv.id)
       db.update(jobs).set({ status: 'done' }).where(eq(jobs.id, job.id)).run()
       continue
@@ -161,8 +172,6 @@ export async function processAiJobs(
       )
       const unsentImages = campaignImages.filter((img) => Boolean(img) && !alreadySentImages.has(img))
 
-      // The lead sees "typing..." while the AI writes, instead of silence.
-      await wa.sendTyping?.(lead.phoneE164, conv.waAccountId).catch(() => {})
       const decision = await ai.respond({
         leadName: lead.name,
         lead: { kind: lead.kind, category: lead.category, city: lead.city, rating: lead.rating, ratingCount: lead.ratingCount, about: lead.about },
@@ -181,23 +190,22 @@ export async function processAiJobs(
       const shouldSendPhotos = Boolean(decision.sendPhotos || leadAskedPhotos) && unsentImages.length > 0
 
       const leadPhone = lead.phoneE164
-      /** Sends the reply as a few short bubbles, with "typing..." and a human pause before each next one. */
+      /** Sends the reply as one message, or as a few short ones with a human pause in between (each is charged). */
       const sendReply = async (text: string) => {
-        const bubbles = splitIntoBubbles(text)
+        const bubbles = splitReplies ? splitIntoBubbles(text) : [text.trim()]
         for (const [i, bubble] of bubbles.entries()) {
-          if (i > 0) {
-            await wa.sendTyping?.(leadPhone, conv.waAccountId).catch(() => {})
-            await sleep(typingDelayMs(bubble))
-          }
-          const { messageId } = await wa.sendText(leadPhone, bubble, conv.waAccountId)
+          if (i > 0) await sleep(typingDelayMs(bubble))
+          // Tied to the job: when a restart repeats it, SendWia refuses a second answer instead of delivering it.
+          const idempotencyKey = `reply-${job.id}-${job.createdAt.getTime()}-${i}`
+          const { messageId } = await wa.sendText(leadPhone, bubble, conv.waAccountId, { idempotencyKey })
           addMessage(db, { conversationId: conv.id, direction: 'out', author: 'ai', body: bubble, waMessageId: messageId, status: 'sent' }, new Date(now.getTime() + i))
         }
       }
       const sendUnsentPhotos = async () => {
-        if (!shouldSendPhotos || !wa.sendImage || !leadPhone) return
+        if (!shouldSendPhotos) return
         for (const imgUrl of unsentImages) {
           try {
-            await new Promise((r) => setTimeout(r, 1500))
+            await sleep(1500)
             const imgRes = await wa.sendImage(leadPhone, imgUrl, undefined, conv.waAccountId)
             addMessage(
               db,
@@ -219,26 +227,9 @@ export async function processAiJobs(
       }
 
       if (decision.intent === 'opt_out') {
-        db.insert(optOuts)
-          .values({ phoneE164: lead.phoneE164, reason: 'ai_detected', createdAt: now })
-          .onConflictDoNothing()
-          .run()
-
-        db.update(leads)
-          .set({ status: 'opted_out', intent: 'opt_out' })
-          .where(eq(leads.id, lead.id))
-          .run()
-
+        markOptedOut(db, { id: lead.id, phoneE164: leadPhone }, 'ai_detected', now)
         // The AI writes the goodbye in the lead's own language; fall back to a fixed one.
-        const confirmation = decision.reply.trim() || optOutConfirmation(lead.country)
-        await wa.sendText(lead.phoneE164, confirmation, conv.waAccountId)
-        addMessage(db, {
-          conversationId: conv.id,
-          direction: 'out',
-          author: 'ai',
-          body: confirmation,
-          status: 'sent',
-        }, now)
+        await sendGoodbye(db, wa, { ...conv, phone: leadPhone }, decision.reply.trim() || optOutConfirmation(lead.country), now)
       } else if (decision.intent === 'auto_reply') {
         // An automated away notice or closed message: stay quiet and wait for the person.
       } else if (decision.intent === 'needs_human') {
@@ -267,7 +258,12 @@ export async function processAiJobs(
         db.update(leads).set({ intent: decision.intent }).where(eq(leads.id, lead.id)).run()
       }
     } catch (err) {
+      console.error(`AI reply in chat ${conv.id} failed:`, err)
       flagNeedsHuman(db, conv.id)
+      // Out of balance, a refused key and the like stop every message: say so in the banner.
+      if (classifyWaError(err) === 'pause_all') {
+        updateSettings(db, { globalPause: true, pauseReason: err instanceof Error ? err.message : String(err) })
+      }
     }
 
     db.update(jobs).set({ status: 'done' }).where(eq(jobs.id, job.id)).run()
@@ -277,8 +273,8 @@ export async function processAiJobs(
   return { processed: count }
 }
 
-/** Only lead messages this recent are followed up; older chats are left to the owner. */
-export const RECOVERY_MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000
+/** Only lead messages this recent are followed up: after 24 hours WhatsApp no longer allows a free reply. */
+export const RECOVERY_MAX_AGE_MS = 24 * 60 * 60 * 1000
 /** Finished jobs are kept this long (longer than RECOVERY_MAX_AGE_MS, so a retry is never repeated). */
 export const DONE_JOB_TTL_MS = 3 * 24 * 60 * 60 * 1000
 

@@ -17,6 +17,7 @@ type Settings = {
   aiAutoReply: boolean
   aiHandoffOnInterest: boolean
   maxAiReplies: number
+  splitReplies: boolean
   replyDelaySec: number
   emailDailyCap: number
   emailMinDelaySec: number
@@ -39,6 +40,7 @@ const DEFAULTS: Form = {
   aiAutoReply: true,
   aiHandoffOnInterest: false,
   maxAiReplies: 10,
+  splitReplies: false,
   replyDelaySec: 5,
   emailDailyCap: 30,
   emailMinDelaySec: 60,
@@ -190,6 +192,7 @@ export default function SettingsPage() {
           aiAutoReply: data.aiAutoReply ?? DEFAULTS.aiAutoReply,
           aiHandoffOnInterest: data.aiHandoffOnInterest ?? DEFAULTS.aiHandoffOnInterest,
           maxAiReplies: data.maxAiReplies ?? DEFAULTS.maxAiReplies,
+          splitReplies: data.splitReplies ?? DEFAULTS.splitReplies,
           replyDelaySec: data.replyDelaySec ?? DEFAULTS.replyDelaySec,
           emailDailyCap: data.emailDailyCap ?? DEFAULTS.emailDailyCap,
           emailMinDelaySec: data.emailMinDelaySec ?? DEFAULTS.emailMinDelaySec,
@@ -235,7 +238,7 @@ export default function SettingsPage() {
       <header>
         <h1 className="text-2xl font-bold tracking-tight text-slate-800">Pengaturan</h1>
         <p className="mt-1 text-sm text-slate-500">
-          Isi kunci API, atur kecepatan kirim pesan pembuka, dan cara AI membalas chat. Nilai bawaan sudah aman untuk nomor WhatsApp biasa.
+          Isi kunci API, atur kecepatan kirim pesan pembuka, dan cara AI membalas chat. Nilai bawaan cocok untuk nomor resmi WhatsApp yang baru.
         </p>
       </header>
 
@@ -253,7 +256,7 @@ export default function SettingsPage() {
 
       <Section
         title="Kunci API"
-        description="Dua hal yang perlu diisi sebelum mulai: API key Google untuk mencari lead di Google Maps, dan token AI untuk menulis pesan serta membalas chat. Key disimpan terenkripsi di perangkat ini."
+        description="Dua hal yang perlu diisi sebelum mulai: API key Google untuk mencari lead di Google Maps, dan token AI untuk membalas chat dan menulis email. Key disimpan terenkripsi di perangkat ini. API key SendWia (WhatsApp) diisi di WhatsApp AI, tombol Kelola nomor."
       >
         <KeysCard />
       </Section>
@@ -261,12 +264,12 @@ export default function SettingsPage() {
       <form onSubmit={save} className="space-y-6">
         <Section
           title="Pesan pembuka WhatsApp"
-          description="Pesan pertama ke lead baru. Mengirim terlalu banyak atau terlalu cepat bisa membuat nomor WhatsApp diblokir."
+          description="Template pertama ke lead baru; setiap pesan dikenai biaya. Kirim hanya ke orang yang sudah setuju dihubungi: nomor yang banyak diblokir atau dilaporkan bisa dibatasi Meta."
         >
           <div className="grid gap-5 sm:grid-cols-2">
             <Field
               label="Batas harian per nomor"
-              hint={form.unlimitedDaily ? 'Tanpa batas: hanya jeda antar pesan yang mengatur kecepatan.' : 'Nomor biasa aman di 20–30 per hari; naikkan pelan-pelan.'}
+              hint={form.unlimitedDaily ? 'Aplikasi tidak membatasi jumlahnya, tetapi batas harian dari Meta tetap berlaku.' : 'Meta membatasi nomor baru ke 250 orang per hari sebelum verifikasi bisnis. Mulai dari sedikit, lalu naikkan pelan-pelan.'}
             >
               <NumberInput value={form.dailyCap} onChange={(v) => set('dailyCap', v)} min={1} max={1000} unit="pesan" disabled={form.unlimitedDaily} />
               <label className="mt-2.5 inline-flex cursor-pointer items-center gap-2 text-sm text-slate-700">
@@ -332,7 +335,7 @@ export default function SettingsPage() {
 
         <Section
           title="Balasan AI"
-          description="Berlaku saat lead membalas, di WhatsApp maupun email. Balasan AI tidak dibatasi jam kirim maupun batas harian."
+          description="Berlaku saat lead membalas, di WhatsApp maupun email. Balasan AI tidak dibatasi jam kirim maupun batas harian, tetapi di WhatsApp hanya bisa dikirim dalam 24 jam sejak pesan terakhir lead (aturan Meta), kecuali balasan nomornya lewat scan QR."
         >
           <Toggle
             title="AI membalas otomatis"
@@ -347,6 +350,13 @@ export default function SettingsPage() {
             onChange={(v) => set('aiHandoffOnInterest', v)}
             disabled={!form.aiAutoReply}
           />
+          <Toggle
+            title="Pecah balasan jadi beberapa pesan"
+            description="Balasan WhatsApp yang panjang dikirim sebagai beberapa pesan pendek, seperti orang mengetik. Lewat SendWia setiap pesan dihitung biayanya sendiri; lewat scan QR tidak. Kalau mati, satu balasan dikirim sebagai satu pesan."
+            checked={form.splitReplies}
+            onChange={(v) => set('splitReplies', v)}
+            disabled={!form.aiAutoReply}
+          />
           <div className="grid gap-5 sm:grid-cols-2">
             <Field label="Maksimal balasan AI per chat" hint="Setelah itu chat diserahkan ke kamu dan ditandai Perlu dibalas manusia.">
               <NumberInput value={form.maxAiReplies} onChange={(v) => set('maxAiReplies', v)} min={1} max={50} unit="balasan" disabled={!form.aiAutoReply} />
@@ -359,11 +369,11 @@ export default function SettingsPage() {
 
         <Section
           title="Notifikasi perlu dibalas"
-          description="Saat AI tidak bisa menjawab (atau lead mengirim pesan otomatis), kamu dikabari sekali per chat, lengkap dengan pesan lead dan link untuk membalas."
+          description="Saat AI tidak bisa menjawab (atau lead mengirim pesan otomatis), kamu dikabari sekali per chat, lengkap dengan pesan lead dan link untuk membalas. Disarankan lewat Telegram (lihat di bawah), yang tidak terikat aturan 24 jam WhatsApp."
         >
           <Field
             label="Nomor WhatsApp-mu"
-            hint="Notifikasi dikirim dari nomor WA aplikasi ke nomor ini; jangan isi nomor yang tersambung ke aplikasi. Kosongkan kalau cukup lewat Telegram. Kalau bot Telegram terhubung (lihat di bawah), notifikasi juga dikirim ke sana."
+            hint="Notifikasi WhatsApp hanya sampai kalau kamu menulis ke nomor bisnismu dalam 24 jam terakhir (aturan Meta), dan setiap pesannya bisa dikenai biaya. Kalau balasan lewat scan QR aktif, notifikasi ikut lewat sana tanpa dua batasan itu. Jangan isi nomor yang tersambung ke aplikasi. Kosongkan kalau cukup lewat Telegram; kalau dua-duanya diisi, notifikasi dikirim ke keduanya."
           >
             <input
               type="tel"

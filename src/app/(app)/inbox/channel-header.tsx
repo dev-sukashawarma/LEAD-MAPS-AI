@@ -26,7 +26,8 @@ async function loadSummary(channel: 'whatsapp' | 'email'): Promise<Summary | nul
   }
   const [accounts, queue] = await Promise.all([fetch('/api/wa-accounts'), fetch('/api/outreach/status')])
   if (!accounts.ok || !queue.ok) return null
-  const list = (await accounts.json()) as { status: string }[]
+  // Old QR numbers never send again, so they do not count.
+  const list = ((await accounts.json()) as { status: string; legacy: boolean }[]).filter((a) => !a.legacy)
   const q = (await queue.json()) as { pending: number; sentLast24h: number; failed: number }
   const connected = list.filter((a) => a.status === 'connected').length
   return {
@@ -65,7 +66,7 @@ export function ChannelHeader({ channel, onOpen }: { channel: 'whatsapp' | 'emai
               {copy.item} pembuka terkirim 24 jam
               {summary.failed > 0 && (
                 <span className="text-red-600 font-medium">
-                  {' '}· {summary.failed} gagal ({channel === 'whatsapp' ? 'nomor bukan WA' : 'gagal kirim'})
+                  {' '}· {summary.failed} gagal
                 </span>
               )}
             </>

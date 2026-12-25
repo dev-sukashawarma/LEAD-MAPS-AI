@@ -9,8 +9,10 @@ import {
   type Lead,
   type Message,
 } from '@/lib/db/schema'
-import { accountName, listWaAccounts, usesLinkedWhatsApp } from '@/lib/wa-accounts/repo'
+import { accountName, getWaAccount, listWaAccounts, replyLinkReady } from '@/lib/wa-accounts/repo'
 import type { WhatsAppClient } from '@/lib/whatsapp/client'
+import { isEchoOf, LINKED_ID_PREFIX } from '@/lib/whatsapp/echo'
+import { UncertainSendError } from '@/lib/whatsapp/send-errors'
 
 export const REPLY_WINDOW_MS = 24 * 60 * 60_000
 
@@ -30,9 +32,11 @@ export type ConversationListItem = Conversation & {
   intent: string | null
   optedOut: boolean
   lastMessage: string | null
-  /** The lead's latest message is unanswered and the AI is not going to answer it. */
+  /** The lead's latest message is unanswered, the AI is not going to answer it, and a person still can. */
   needsReply: boolean
-  /** Which of our numbers the chat is on, only when more than one number is linked. */
+  /** The same, but the 24 hours are over: nobody can answer until the lead writes again. */
+  missed: boolean
+  /** Which of our numbers the chat is on, only when there is more than one. */
   waAccountName: string | null
 }
 
@@ -63,7 +67,33 @@ export function getOrCreateConversation(db: Db, leadId: number, now: Date = new 
   return db.select().from(conversations).where(eq(conversations.leadId, leadId)).get()!
 }
 
+/**
+ * The report of a reply sent through the linked device can arrive before the reply itself is recorded. That
+ * report was then taken for a message typed by the owner: drop it and keep its id.
+ */
+function takeEarlyEcho(db: Db, msg: NewMessage): string | null {
+  if (!msg.waMessageId?.startsWith(LINKED_ID_PREFIX)) return null
+  const echo = db
+    .select()
+    .from(messages)
+    .where(and(eq(messages.conversationId, msg.conversationId), eq(messages.author, 'human')))
+    .orderBy(desc(messages.id))
+    .limit(3)
+    .all()
+    .find(
+      (m) =>
+        m.waMessageId !== null &&
+        !m.waMessageId.startsWith(LINKED_ID_PREFIX) &&
+        Date.now() - m.createdAt.getTime() < 60_000 &&
+        isEchoOf({ body: msg.body, mediaUrl: msg.mediaUrl ?? null }, m.body),
+    )
+  if (!echo) return null
+  db.delete(messages).where(eq(messages.id, echo.id)).run()
+  return echo.waMessageId
+}
+
 export function addMessage(db: Db, msg: NewMessage, now: Date = new Date()): Message {
+  const echoId = takeEarlyEcho(db, msg)
   const row = db
     .insert(messages)
     .values({
@@ -73,6 +103,7 @@ export function addMessage(db: Db, msg: NewMessage, now: Date = new Date()): Mes
       body: msg.body,
       mediaUrl: msg.mediaUrl ?? null,
       waMessageId: msg.waMessageId ?? null,
+      echoId,
       status: msg.status ?? null,
       createdAt: now,
     })
@@ -84,6 +115,14 @@ export function addMessage(db: Db, msg: NewMessage, now: Date = new Date()): Mes
 
 export function isWithinReplyWindow(conv: Pick<Conversation, 'lastInboundAt'>, now: Date): boolean {
   return conv.lastInboundAt !== null && now.getTime() - conv.lastInboundAt.getTime() <= REPLY_WINDOW_MS
+}
+
+/**
+ * Whether a free reply can go out now. Meta's 24 hours bind the official route; the linked device, like the phone
+ * itself, may answer later too. Neither may write to someone who never replied: that takes a template.
+ */
+export function canReplyNow(db: Db, conv: Pick<Conversation, 'lastInboundAt' | 'waAccountId'>, now: Date): boolean {
+  return isWithinReplyWindow(conv, now) || (conv.lastInboundAt !== null && replyLinkReady(db, conv.waAccountId))
 }
 
 export function setConversationMode(db: Db, id: number, mode: 'ai' | 'human', now: Date = new Date()): void {
@@ -144,7 +183,7 @@ export function flagNeedsHuman(db: Db, id: number): void {
   db.update(conversations).set({ needsHuman: true }).where(eq(conversations.id, id)).run()
 }
 
-export function listConversations(db: Db): ConversationListItem[] {
+export function listConversations(db: Db, now: Date = new Date()): ConversationListItem[] {
   const rows = db
     .select({ conversation: conversations, lead: leads })
     .from(conversations)
@@ -172,6 +211,8 @@ export function listConversations(db: Db): ConversationListItem[] {
   )
   return rows.map(({ conversation, lead }) => {
     const last = lastByConv.get(conversation.id)
+    const waiting = waitingForHuman(conversation.needsHuman, last?.direction, pendingConvs.has(conversation.id))
+    const open = canReplyNow(db, conversation, now)
     return {
       ...conversation,
       leadName: lead.name,
@@ -179,7 +220,8 @@ export function listConversations(db: Db): ConversationListItem[] {
       intent: lead.intent,
       optedOut: lead.status === 'opted_out',
       lastMessage: last?.body ?? null,
-      needsReply: waitingForHuman(conversation.needsHuman, last?.direction, pendingConvs.has(conversation.id)),
+      needsReply: waiting && open && lead.status === 'active',
+      missed: waiting && !open && lead.status === 'active',
       waAccountName: nameOf(conversation.waAccountId),
     }
   })
@@ -197,6 +239,7 @@ export function getConversationDetail(
     .where(eq(conversations.id, id))
     .get()
   if (!row) return null
+  const open = canReplyNow(db, row.conversation, now)
   const list = db
     .select()
     .from(messages)
@@ -206,14 +249,14 @@ export function getConversationDetail(
   return {
     ...row,
     messages: list,
-    canReply: row.lead.status === 'active' && (usesLinkedWhatsApp(db) || isWithinReplyWindow(row.conversation, now)),
-    needsReply: waitingForHuman(row.conversation.needsHuman, list.at(-1)?.direction, hasPendingAiReply(db, id)),
+    canReply: row.lead.status === 'active' && open,
+    needsReply: open && row.lead.status === 'active' && waitingForHuman(row.conversation.needsHuman, list.at(-1)?.direction, hasPendingAiReply(db, id)),
   }
 }
 
 export async function sendManualReply(
   db: Db,
-  wa: WhatsAppClient,
+  wa: WhatsAppClient | null,
   id: number,
   body: string,
   now: Date = new Date(),
@@ -223,56 +266,89 @@ export async function sendManualReply(
   if (!detail) return { ok: false, error: 'Percakapan tidak ditemukan' }
   if (!detail.lead.phoneE164) return { ok: false, error: 'Lead tidak punya nomor' }
   if (!detail.canReply) {
-    return { ok: false, error: 'Di luar jendela 24 jam: hanya template yang boleh dikirim' }
+    return { ok: false, error: 'Di luar jendela 24 jam: tunggu lead menulis lagi, baru bisa dibalas' }
   }
-  if (usesLinkedWhatsApp(db)) {
-    // The QR-linked account lives in the worker, which sends this on its next tick.
+  if (!wa) return { ok: false, error: 'WhatsApp belum terhubung. Isi API key SendWia di WhatsApp AI → Kelola nomor.' }
+  const from = detail.conversation.waAccountId
+  if (replyLinkReady(db, from)) {
+    // The worker owns the linked device; it sends this within a few seconds.
     addMessage(db, { conversationId: id, direction: 'out', author: 'human', body, mediaUrl, status: 'pending' }, now)
-  } else {
-    let messageId: string
-    if (mediaUrl && wa.sendImage) {
-      const res = await wa.sendImage(detail.lead.phoneE164, mediaUrl, body === '[Foto]' ? undefined : body, detail.conversation.waAccountId)
-      messageId = res.messageId
-    } else {
-      const res = await wa.sendText(detail.lead.phoneE164, body, detail.conversation.waAccountId)
-      messageId = res.messageId
-    }
-    addMessage(db, { conversationId: id, direction: 'out', author: 'human', body, mediaUrl, waMessageId: messageId, status: 'sent' }, now)
+    db.update(conversations).set({ needsHuman: false }).where(eq(conversations.id, id)).run()
+    return { ok: true }
   }
+  let messageId: string
+  try {
+    ;({ messageId } = mediaUrl
+      ? await wa.sendImage(detail.lead.phoneE164, mediaUrl, body === '[Foto]' ? undefined : body, from)
+      : await wa.sendText(detail.lead.phoneE164, body, from))
+  } catch (err) {
+    console.error(`Manual reply in chat ${id} failed:`, err)
+    return { ok: false, error: `Gagal terkirim: ${err instanceof Error ? err.message : String(err)}` }
+  }
+  addMessage(db, { conversationId: id, direction: 'out', author: 'human', body, mediaUrl, waMessageId: messageId, status: 'sent' }, now)
   // Someone answered by hand, so the handoff is dealt with and the AI takes the lead's next
   // message again. "Ambil Alih" is how to keep the AI out of the chat.
   db.update(conversations).set({ needsHuman: false }).where(eq(conversations.id, id)).run()
   return { ok: true }
 }
 
-export { usesLinkedWhatsApp }
+/** A queued reply older than this is not sent any more: the chat has moved on and the owner sees it failed. */
+const MANUAL_REPLY_TTL_MS = 10 * 60_000
+/** After a restart the linked device needs a moment; until then its replies wait instead of taking the paid route. */
+const LINK_GRACE_MS = 60_000
 
-/** Sends manual replies queued from the Inbox through the worker's WhatsApp account. */
-export async function processManualReplies(db: Db, wa: WhatsAppClient): Promise<number> {
+/**
+ * Sends manual replies queued for the linked device; without it they take the official route after all.
+ * Runs without a client too, so replies nobody can send are shown as failed instead of waiting forever.
+ */
+export async function processManualReplies(db: Db, wa: WhatsAppClient | undefined, now: Date = new Date()): Promise<number> {
+  // Cut off by a restart while sending: it may have left, so it is never repeated.
+  db.update(messages).set({ status: 'unknown' }).where(and(eq(messages.author, 'human'), eq(messages.status, 'sending'))).run()
+
   const pending = db
-    .select({ id: messages.id, body: messages.body, mediaUrl: messages.mediaUrl, phone: leads.phoneE164, waAccountId: conversations.waAccountId })
+    .select({ message: messages, conversation: conversations, lead: leads })
     .from(messages)
     .innerJoin(conversations, eq(messages.conversationId, conversations.id))
     .innerJoin(leads, eq(conversations.leadId, leads.id))
-    .where(and(eq(messages.author, 'human'), eq(messages.status, 'pending')))
+    .where(and(eq(messages.author, 'human'), eq(messages.direction, 'out'), eq(messages.status, 'pending')))
     .orderBy(asc(messages.id))
     .all()
-  for (const m of pending) {
+  const setStatus = (id: number, status: string, waMessageId?: string) =>
+    db.update(messages).set({ status, ...(waMessageId ? { waMessageId } : {}) }).where(eq(messages.id, id)).run()
+
+  let sent = 0
+  for (const { message: m, conversation, lead } of pending) {
+    const age = now.getTime() - m.createdAt.getTime()
+    const fail = (reason: unknown) => {
+      console.error(`Manual reply ${m.id} failed:`, reason)
+      setStatus(m.id, 'failed')
+      // Queueing it had cleared this; the lead still waits.
+      flagNeedsHuman(db, conversation.id)
+    }
+    if (!lead.phoneE164 || lead.status !== 'active') {
+      setStatus(m.id, 'failed')
+      continue
+    }
+    if (age > MANUAL_REPLY_TTL_MS) {
+      fail('waited too long')
+      continue
+    }
+    if (!wa) continue
+    const account = conversation.waAccountId === null ? undefined : getWaAccount(db, conversation.waAccountId)
+    if (account?.linkStatus === 'connecting' && age < LINK_GRACE_MS) continue
+
+    setStatus(m.id, 'sending')
+    const options = { idempotencyKey: `manual-${m.id}-${m.createdAt.getTime()}` }
     try {
-      if (!m.phone) throw new Error('Lead has no phone number')
-      let messageId: string
-      if (m.mediaUrl && wa.sendImage) {
-        const res = await wa.sendImage(m.phone, m.mediaUrl, m.body === '[Foto]' ? undefined : m.body, m.waAccountId)
-        messageId = res.messageId
-      } else {
-        const res = await wa.sendText(m.phone, m.body, m.waAccountId)
-        messageId = res.messageId
-      }
-      db.update(messages).set({ status: 'sent', waMessageId: messageId }).where(eq(messages.id, m.id)).run()
+      const { messageId } = m.mediaUrl
+        ? await wa.sendImage(lead.phoneE164, m.mediaUrl, m.body === '[Foto]' ? undefined : m.body, conversation.waAccountId, options)
+        : await wa.sendText(lead.phoneE164, m.body, conversation.waAccountId, options)
+      setStatus(m.id, 'sent', messageId)
+      sent++
     } catch (err) {
-      console.error(`Manual reply ${m.id} failed:`, err)
-      db.update(messages).set({ status: 'failed' }).where(eq(messages.id, m.id)).run()
+      if (err instanceof UncertainSendError) setStatus(m.id, 'unknown')
+      else fail(err)
     }
   }
-  return pending.length
+  return sent
 }

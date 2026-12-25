@@ -50,8 +50,8 @@ export default function LoginPage() {
             Bisnis jalan 24 jam, <span className="text-amber-400">tanpa nambah orang.</span>
           </h1>
           <p className="text-sm text-stone-400">
-            Cari calon pembeli dari Google Maps otomatis, validasi nomor WhatsApp, lalu jalankan
-            outreach dan balasan cerdas 24 jam dengan AI.
+            Cari calon pembeli dari Google Maps otomatis, sapa lewat template WhatsApp resmi atau email,
+            lalu biarkan AI membalas 24 jam.
           </p>
         </div>
         <p className="text-xs text-stone-500">© Bot Pencari Buyer · bot24jam.com</p>

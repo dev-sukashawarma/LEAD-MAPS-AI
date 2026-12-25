@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { addMessage, flagNeedsHuman, getOrCreateConversation } from '@/lib/conversations/repo'
+import { conversations } from '@/lib/db/schema'
 import { dailyActivity, getDashboardData } from '@/lib/dashboard/stats'
 import { createSearch } from '@/lib/searches/run'
 import { testDb } from '../helpers/db'
@@ -38,6 +39,7 @@ describe('getDashboardData', () => {
     const conv = getOrCreateConversation(db, contacted.id, NOW)
     addMessage(db, { conversationId: conv.id, direction: 'out', author: 'ai', body: 'Hello' }, NOW)
     addMessage(db, { conversationId: conv.id, direction: 'in', author: 'lead', body: 'Price please?' }, new Date(NOW.getTime() + 60_000))
+    db.update(conversations).set({ lastInboundAt: NOW }).run()
     flagNeedsHuman(db, conv.id)
 
     const data = getDashboardData(db, NOW)

@@ -36,7 +36,8 @@ export type AiConfig = {
 
 /** Secret used to seal keys in the database; the same one the email password uses. */
 export function sealSecret(): string | null {
-  return getAuthConfig()?.secret ?? null
+  // The desktop app passes DATA_SECRET, which stays the same when the owner changes the password.
+  return process.env.DATA_SECRET || getAuthConfig()?.secret || null
 }
 
 export function openSecret(sealed: string | null | undefined): string | null {

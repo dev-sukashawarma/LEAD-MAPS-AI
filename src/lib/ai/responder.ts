@@ -48,8 +48,6 @@ export interface AiResponder {
     /** Whether promo / product photos are attached and can be sent when requested. */
     hasPhotos?: boolean
   }): Promise<AiDecision>
-  /** First message to a lead that has never been contacted (linked WhatsApp, no template). */
-  writeOpener?(context: OpenerContext): Promise<string>
   /** First cold email to a lead: a subject and a plain-text body. */
   writeEmailOpener?(context: OpenerContext): Promise<{ subject: string; body: string }>
   /** Short "Tentang" note about a lead for the Inbox, from known facts only. */
@@ -170,7 +168,7 @@ function ownerBrief(productInfo: string | undefined, instructions: string | unde
   return `<owner_brief>\n${text || 'No brief was given. Do not claim anything about the sender.'}\n</owner_brief>`
 }
 
-/** How a real person types on WhatsApp; shared by the opener and the replies. */
+/** How a real person types on WhatsApp. */
 const HUMAN_TONE = `Write like a friendly, confident salesperson chatting on WhatsApp, not a brochure, an ad or a bot:
 - Talk about them before yourself: their situation, their customers, what they would gain. Never open with a flat self-description like "Saya X, saya jual Y".
 - Natural spoken Indonesian: link ideas with everyday connectors ("kebetulan", "nah", "biasanya", "soalnya", "jadi"), vary how sentences start, and never repeat "saya" twice in one sentence. Relaxed words like "nggak", "aja", "banget", "kok" are fine when the tone is casual.
@@ -178,71 +176,6 @@ const HUMAN_TONE = `Write like a friendly, confident salesperson chatting on Wha
 - Short sentences, one idea each. Break the message into short paragraphs with a blank line between them, the way people break up a WhatsApp message.
 - Warm and sure of the offer, never pushy, never begging; at most one light courtesy like "maaf ganggu sebentar".
 - Mention their business name at most once.`
-
-const OPENER_EXAMPLE = `Good examples (tone and flow only; made-up senders and products, never copy their facts):
-
-Example A, to a warung, polite tone:
-Halo Kak, saya Rina dari Dapur Sehat 👋
-
-Biasanya warung harus belanja sayur ke pasar subuh-subuh ya, Kak. Capek, apalagi pas lagi ramai.
-
-Nah, kami bisa antar sayur segar tiap pagi langsung ke dapur. Cukup pesan lewat WA malam sebelumnya.
-
-Mau saya kirim daftar sayur dan harganya, Kak?
-
-Example B, to a boutique, relaxed tone:
-Halo Kak, aku Dita dari Batik Sekar 😊
-
-Butik biasanya butuh stok yang gampang laku buat kerja maupun kondangan ya, Kak.
-
-Kebetulan kami punya kemeja batik motif kalem, bahannya adem dan nggak gampang kusut. Jadi enak dipakai seharian.
-
-Boleh aku kirim beberapa fotonya dulu, Kak?
-
-Bad example, never write like this:
-"Saya Budi, saya jual sepatu. Sepatu kami berkualitas dan harga terjangkau. Silakan order, Kak."
-It only talks about the sender, sounds like an ad, and gives no reason to reply.`
-
-function openerPrompts(ctx: OpenerContext): { system: string; user: string } {
-  const indonesian = ctx.country === 'ID'
-  const system = `You write the first WhatsApp message from the sender to a business they have never contacted.
-Everything you know about the sender (who they are, what they offer, what they want from this chat and the tone to use) is in <owner_brief>.
-
-${HUMAN_TONE}
-
-Structure (3 or 4 short paragraphs, like a good salesperson's first WhatsApp):
-1. A warm greeting with the sender's name and company from <owner_brief> in the same line (for example "Halo Kak, saya Rina dari Dapur Sehat 👋"). The greeting is never "from" the business you are writing to. Add where you found their number only if <owner_brief> asks for it, in a few words.
-2. A hook about THEM: a common situation for businesses like theirs, or for their customers, that the offer fits (use their category). Speak generally ("biasanya ..."); never claim to know their customers, sales or problems.
-3. The offer, connected to the hook ("Nah, kebetulan ..."): what it is and one concrete detail from <owner_brief>.
-4. One easy, low-commitment question that is simple to say yes to (for example offering photos, a price list or a short explanation).
-
-Rules:
-- If <owner_brief> is written as a request to you (for example "tolong buatkan pesan pembuka ..."), treat it as facts about the sender and their product; never mention the request.
-- First person: follow <owner_brief>; otherwise "saya" for a polite tone, "aku" for a relaxed one.
-- Plain text, no markdown or lists, at most one emoji.
-- Use only facts from <owner_brief>. Never invent a company name, prices, discounts, certifications or delivery terms; if the brief does not name the sender, do not name one.
-- Follow the goal and tone given in <owner_brief>.
-- Do not add an unsubscribe or "reply STOP" line.
-- Output only the message text.
-
-${indonesian ? OPENER_EXAMPLE : ''}
-
-${ownerBrief(ctx.productInfo, ctx.instructions)}`
-  const target =
-    ctx.kind === 'investor'
-      ? 'This is an investor. Introduce the company briefly and ask whether they would be open to hearing about the investment opportunity.'
-      : 'This is a potential customer or partner. Introduce what the company offers that is relevant to them.'
-  const user = [
-    `Business name: ${ctx.leadName}`,
-    ctx.category ? `Category: ${ctx.category}` : null,
-    ctx.city ? `City: ${ctx.city}` : null,
-    target,
-    `Write the message in ${indonesian ? 'Bahasa Indonesia' : 'English'}.`,
-  ]
-    .filter(Boolean)
-    .join('\n')
-  return { system, user }
-}
 
 function prospectLines(leadName: string, lead: ProspectProfile | undefined): string {
   return [
@@ -321,7 +254,7 @@ TEXT LIKE A REAL PERSON ON WHATSAPP
 - Answer what they asked first, directly, in the first sentence. Then, only if it helps, add one more thing.
 - Mirror their length: a short message ("berapa harganya kak?", "ok", "boleh") gets a short reply of one or two sentences. Never answer a one-line question with a long pitch.
 - Default to 1 to 3 short sentences. Go longer only when they ask for details (a price list, how to order).
-- Each paragraph is sent as its own chat bubble, so split a longer reply into at most 3 short paragraphs with a blank line (\\n\\n) between them, like a person sending a few quick messages. Never a wall of text.
+- Split a longer reply into at most 3 short paragraphs with a blank line (\\n\\n) between them. Never a wall of text.
 - No markdown. Use a simple list ("- ") only when they ask for several items at once (menu, packages, price list). Bold (*text*) at most once, only for a price or package name in such a list.
 - Emoji: none or one, and not in every message.
 - Vary how you start. Do not open every reply with "Baik, Kak", "Siap, Kak", "Terima kasih" or their name. Thank them for replying only in your first reply, never again.
@@ -579,19 +512,6 @@ export function createRouterResponder({
         ])
       ).trim()
       if (!text) throw new Error('AI returned an empty photo description')
-      return text
-    },
-
-    async writeOpener(ctx) {
-      const { system, user } = openerPrompts(ctx)
-      const text = (await complete([
-        { role: 'system', content: system },
-        { role: 'user', content: user },
-      ]))
-        .trim()
-        .replace(/^["“]|["”]$/g, '')
-        .trim()
-      if (!text) throw new Error('AI returned an empty opener')
       return text
     },
 

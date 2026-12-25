@@ -1,7 +1,7 @@
 # Deploy ke Coolify
 
 Satu repo, satu resource Coolify per perusahaan. Tiap resource punya volume sendiri
-(database + sesi WhatsApp), login sendiri, nomor WA sendiri dan bot Telegram sendiri.
+(database + foto yang diunggah), login sendiri, akun SendWia sendiri dan bot Telegram sendiri.
 
 | Resource | Domain | Port di server |
 |---|---|---|
@@ -20,14 +20,14 @@ dan Coolify cukup membuka aplikasi di `127.0.0.1:<port>`.
 3. **Domains:** kosongkan.
 4. **Networking → Port mappings:** `127.0.0.1:3100:3000` (Buyer Haraka: `127.0.0.1:3101:3000`).
 5. **Persistent Storage → + Add → Volume:** destination path `/app/storage`.
-   Database dan sesi WhatsApp tersimpan di sini; tanpa volume, data hilang tiap redeploy.
+   Database dan foto yang diunggah tersimpan di sini; tanpa volume, data hilang tiap redeploy.
 6. **Environment Variables:**
 
 | Nama | Isi |
 |---|---|
-| `APP_URL` | `https://<domain>` |
+| `APP_URL` | `https://<domain>`, alamat publik; dipakai juga untuk webhook SendWia |
 | `APP_USERNAME`, `APP_PASSWORD` | login aplikasi (beda per resource) |
-| `AUTH_SECRET` | `openssl rand -hex 32` (beda per resource) |
+| `AUTH_SECRET` | `openssl rand -hex 32` (beda per resource). Mengunci API key yang disimpan di aplikasi: bila diganti, key harus diisi ulang |
 | `GOOGLE_PLACES_API_KEY` | kunci Google Places |
 | `AI_BASE_URL` | `https://router-okx.akbaralatas.com/v1` |
 | `AI_API_KEY` | kunci 9Router |
@@ -36,6 +36,9 @@ dan Coolify cukup membuka aplikasi di `127.0.0.1:<port>`.
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | opsional, Email AI: akun email pengirim (port 465 = SSL, 587 = STARTTLS) |
 | `IMAP_HOST`, `IMAP_PORT` | opsional, Email AI: membaca balasan (993 = SSL); login sama dengan SMTP kecuali diisi `IMAP_USER`/`IMAP_PASSWORD` |
 | `EMAIL_FROM`, `EMAIL_FROM_NAME` | opsional: alamat dan nama pengirim (bawaan: `SMTP_USER`) |
+
+   API key SendWia tidak diisi di sini, tapi di aplikasi (lihat langkah 3). Variabel `WA_*` dan `MEDIA_DIR`
+   dari versi lama tidak dipakai lagi dan boleh dihapus.
 
 7. **Deploy**. Healthcheck memakai `/api/health`.
 
@@ -61,18 +64,71 @@ buyerharaka.akbaralatas.com {
 
 ## 3. Hubungkan WhatsApp dan Telegram
 
-Login, lalu **Inbox → Hubungkan WhatsApp** (scan QR dengan nomor perusahaan itu) dan
-**Pengaturan → Pemantauan Telegram → Hubungkan Telegram**.
+WhatsApp memakai nomor **Official (Meta)** lewat [SendWia](https://app.sendwia.com):
+
+1. Di SendWia: hubungkan nomor perusahaan itu sebagai nomor **Official (Meta)**, atur pembayaran pesannya,
+   dan buat template pesan pembuka di menu **Templates** (tunggu sampai disetujui Meta).
+2. Di SendWia, menu **Developer → API Keys**: buat key live (`swk_live_...`) dengan pilihan **Semua device akun ini**.
+   Key uji (`swk_test_...`) tidak pernah mengirim pesan sungguhan.
+3. Login ke aplikasi, buka **WhatsApp AI → Kelola nomor**, lalu tempel key itu. Nomor Official muncul sendiri.
+   Tiap akun pengguna di aplikasi mengisi key-nya sendiri.
+
+**Webhook** (pesan masuk dan status kirim) didaftarkan otomatis ke SendWia saat key disimpan, di alamat
+`https://<domain>/api/webhook/sendwia/<workspace>` (`main` untuk akun utama). Tidak ada yang perlu diisi di
+dashboard SendWia, tapi:
+
+- `APP_URL` harus alamat `https` publik. Kalau kosong, `http`, atau alamat lokal, webhook tidak dipasang dan worker
+  mengecek pesan masuk tiap beberapa detik.
+- Alamat itu harus tembus lewat Caddy tanpa login tambahan (jangan pasang `basic_auth` atau batasan IP di
+  `/api/webhook/sendwia/*`). Setiap kiriman diperiksa tanda tangannya oleh aplikasi. Tes dari luar server:
+  `curl -i -X POST https://<domain>/api/webhook/sendwia/main` harus menjawab `401` dari aplikasi
+  (`Invalid signature`), bukan `404`, `502` atau halaman login.
+- Domain berganti? Ubah `APP_URL` lalu redeploy; webhook lama diganti otomatis.
+
+Telegram: **Pengaturan → Pemantauan Telegram → Hubungkan Telegram**.
+
+## Opsional: balasan lewat scan QR
+
+Pesan pembuka selalu template lewat SendWia. Balasan (AI, manual, foto, notifikasi ke pemilik) bisa dialihkan ke perangkat
+tertaut di **nomor yang sama** supaya tidak dihitung Meta: **WhatsApp AI → Kelola nomor → Balasan lewat scan QR**.
+
+- Nomornya harus mode **Coexistence**. Nomor lain yang di-scan ditolak dan dikeluarkan lagi.
+- Tidak resmi (Baileys): melanggar ketentuan WhatsApp, dan yang berisiko diblokir adalah nomor Official itu sendiri.
+- Pesan masuk tetap dibaca dari SendWia. Kalau perangkatnya terputus, balasan otomatis lewat SendWia lagi (bisa berbayar).
+- Login perangkat tersimpan di `wa-link/<id nomor>` di samping database. Isinya akses penuh ke nomor: jangan dibagikan.
+
+## Pindah dari versi scan QR
+
+Versi ini tidak lagi memakai nomor lama yang ditautkan lewat scan QR. Urutannya:
+
+1. **Cadangkan database dulu.** Migrasi `0018` menghapus kolom-kolom login QR dan tidak bisa dibatalkan.
+   **Stop** resource di Coolify, lalu di server (`<uuid>` = UUID resource):
+
+   ```bash
+   V=$(docker volume ls -q | grep '<uuid>')
+   docker run --rm -v "$V":/s:ro -v /root:/b alpine tar -czf "/b/leadmap-sebelum-sendwia-$(date +%Y%m%d).tar.gz" -C /s .
+   ```
+
+   Aplikasi desktop: klik kanan ikon tray → Keluar, lalu salin seluruh folder data
+   (`%APPDATA%\Bot Pencari Buyer`) sebelum memasang versi baru.
+2. **Redeploy.** Migrasi berjalan sendiri saat start. Lead, chat dan pengaturan tetap ada. Pesan pembuka yang masih
+   antre dan belum terkirim dihapus dari antrian, dan lead-nya kembali ke daftar lead untuk dikirimi template.
+3. **Hubungkan SendWia** seperti langkah 3 di atas. Nomor lama bisa dipakai lagi hanya kalau nomor itu dihubungkan
+   sebagai nomor Official di SendWia; chat lamanya lalu ikut tersambung ke nomor itu.
+4. Di HP nomor lama: WhatsApp → **Perangkat tertaut**, keluarkan perangkat lama aplikasi ini.
+5. Setelah semuanya jalan, folder sesi lama boleh dihapus dengan tangan: `/app/storage/wa-session*` dan
+   `/app/storage/workspaces/*/wa-session*` di volume, atau `wa-session*` di folder data aplikasi desktop.
 
 ## Memulihkan data lama (Lead Maps AI)
 
-Backup ada di `/root/leadmap-ai-backup-20261020-1628.tar.gz` (database + sesi WA).
+Backup ada di `/root/leadmap-ai-backup-20261020-1628.tar.gz`. Isinya dari versi scan QR; yang dipulihkan cukup
+databasenya (migrasi berjalan saat start), lalu hubungkan SendWia seperti langkah 3.
 **Stop** resource di Coolify, lalu di server (`<uuid>` = UUID resource di Coolify):
 
 ```bash
 V=$(docker volume ls -q | grep '<uuid>')
-T=$(mktemp -d) && tar -xzf /root/leadmap-ai-backup-20261020-1628.tar.gz -C "$T" data/leadmap.db data/wa-session
-docker run --rm -v "$V":/s -v "$T/data":/b alpine sh -c 'cp -a /b/leadmap.db /b/wa-session /s/ && chown -R 1000:1000 /s'
+T=$(mktemp -d) && tar -xzf /root/leadmap-ai-backup-20261020-1628.tar.gz -C "$T" data/leadmap.db
+docker run --rm -v "$V":/s -v "$T/data":/b alpine sh -c 'cp -a /b/leadmap.db /s/ && chown -R 1000:1000 /s'
 rm -rf "$T"
 ```
 
@@ -86,8 +142,8 @@ Docker Compose di Coolify berjalan baik untukmu.
 
 ## Catatan
 
-- Satu container per resource saja: worker memegang sesi WhatsApp, dua worker pada sesi yang sama
-  akan saling memutus.
+- Jalankan satu worker saja per database (satu container per resource): dua worker bisa mengirim antrian yang
+  sama dua kali dan saling memutus perangkat tertaut.
 - Update: push ke `main`, lalu **Redeploy**. Migrasi database berjalan otomatis saat start.
 
 ## Aplikasi desktop Windows (installer .exe, ±30 MB)
@@ -106,9 +162,10 @@ jadi pemilik tidak perlu mengetik password di PC sendiri. Menutup jendela **tida
 tray); klik kanan ikon tray → Keluar untuk berhenti.
 
 - **Login**: `%APPDATA%\Bot Pencari Buyer\login.json` (password dienkripsi Windows DPAPI, `AUTH_SECRET` acak).
-- **Data** (database, sesi WhatsApp, upload, foto, log, profil Edge): `%APPDATA%\Bot Pencari Buyer\`, tidak
+- **Data** (database, foto yang diunggah, log, profil Edge): `%APPDATA%\Bot Pencari Buyer\`, tidak
   terhapus saat uninstall/update.
-- **Kunci API** Google Places dan token AI diisi pelanggan di Pengaturan → Kunci API.
+- **Kunci API** Google Places dan token AI diisi pelanggan di Pengaturan → Kunci API; API key SendWia di
+  WhatsApp AI → Kelola nomor. Tanpa alamat publik, pesan masuk WhatsApp dicek tiap beberapa detik.
 - Migrasi Drizzle dijalankan setiap aplikasi dibuka.
 
 ### Build installer (di Windows)

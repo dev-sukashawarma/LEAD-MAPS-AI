@@ -1,63 +1,75 @@
-import { describe, expect, it } from 'vitest'
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { POST } from '@/app/api/upload/route'
 import { GET } from '@/app/api/media/uploads/[filename]/route'
+import { MAX_IMAGE_BYTES } from '@/lib/media/store'
+import { GIF, JPEG, PNG, WEBP } from '../helpers/images'
+
+let dir: string
+
+beforeEach(() => {
+  dir = mkdtempSync(path.join(tmpdir(), 'uploads-'))
+  vi.stubEnv('UPLOADS_DIR', dir)
+})
+afterEach(() => {
+  vi.unstubAllEnvs()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+const file = (name: string, data: Uint8Array) => new File([new Uint8Array(data)], name)
+
+function upload(files: File[], field = 'files') {
+  const body = new FormData()
+  for (const f of files) body.append(field, f)
+  return POST(new Request('http://localhost/api/upload', { method: 'POST', body }))
+}
 
 describe('Upload API routes', () => {
   it('uploads multi-image files and allows fetching them', async () => {
-    const formData = new FormData()
-
-    // 1x1 PNG image buffer
-    const pngBytes = new Uint8Array([
-      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
-      0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
-      0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
-      0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
-      0x42, 0x60, 0x82,
-    ])
-
-    const file1 = new File([pngBytes], 'produk1.png', { type: 'image/png' })
-    const file2 = new File([pngBytes], 'promo2.png', { type: 'image/png' })
-
-    formData.append('files', file1)
-    formData.append('files', file2)
-
-    const req = new Request('http://localhost/api/upload', {
-      method: 'POST',
-      body: formData,
-    })
-
-    const res = await POST(req)
+    const res = await upload([file('produk1.png', PNG), file('promo 2.JPG', JPEG)])
     expect(res.status).toBe(201)
-    const data = await res.json()
-    expect(data.files).toHaveLength(2)
-    expect(data.files[0].url).toContain('/api/media/uploads/')
-    expect(data.files[0].originalName).toBe('produk1.png')
-    expect(data.files[1].originalName).toBe('promo2.png')
+    const { files } = await res.json()
+    expect(files.map((f: { originalName: string }) => f.originalName)).toEqual(['produk1.png', 'promo 2.JPG'])
+    expect(files[0].url).toBe(`/api/media/uploads/${files[0].filename}`)
+    expect(files[1].filename).toMatch(/promo_2\.jpg$/)
+    expect(readdirSync(dir).sort()).toEqual(files.map((f: { filename: string }) => f.filename).sort())
 
-    // Test GET /api/media/uploads/[filename]
-    const filename = data.files[0].filename
-    const getRes = await GET(new Request(`http://localhost/api/media/uploads/${filename}`), {
-      params: Promise.resolve({ filename }),
-    })
-    expect(getRes.status).toBe(200)
-    expect(getRes.headers.get('Content-Type')).toBe('image/png')
-    const fetchedBytes = new Uint8Array(await getRes.arrayBuffer())
-    expect(fetchedBytes.length).toBe(pngBytes.length)
+    const { filename } = files[0]
+    const got = await GET(new Request(`http://localhost/api/media/uploads/${filename}`), { params: Promise.resolve({ filename }) })
+    expect(got.status).toBe(200)
+    expect(got.headers.get('Content-Type')).toBe('image/png')
+    expect(Buffer.from(await got.arrayBuffer())).toEqual(PNG)
   })
 
-  it('rejects non-image uploads', async () => {
-    const formData = new FormData()
-    const textFile = new File(['hello world text file'], 'doc.txt', { type: 'text/plain' })
-    formData.append('files', textFile)
+  it('accepts a single file and names it after its content, not its extension', async () => {
+    const res = await upload([file('../../nakal.php', JPEG)], 'file')
+    expect(res.status).toBe(201)
+    expect((await res.json()).files[0].filename).toMatch(/^promo-\d+-[0-9a-f]{8}-nakal\.jpg$/)
+  })
 
-    const req = new Request('http://localhost/api/upload', {
-      method: 'POST',
-      body: formData,
-    })
-
-    const res = await POST(req)
+  it.each([
+    ['text', Buffer.from('hello world text file')],
+    ['WebP', WEBP],
+    ['GIF', GIF],
+  ])('rejects %s, which WhatsApp does not take', async (_name, data) => {
+    const res = await upload([file('foto.jpg', data)])
     expect(res.status).toBe(400)
-    const data = await res.json()
-    expect(data.error).toContain('bukan format gambar')
+    expect((await res.json()).error).toContain('JPG atau PNG')
+    expect(readdirSync(dir)).toEqual([])
+  })
+
+  it('takes photos up to 5 MB', async () => {
+    const sized = (bytes: number) => file('besar.jpg', Buffer.concat([JPEG, Buffer.alloc(bytes - JPEG.length)]))
+    expect(MAX_IMAGE_BYTES).toBe(5 * 1024 * 1024)
+    expect((await upload([sized(MAX_IMAGE_BYTES)])).status).toBe(201)
+    const res = await upload([sized(MAX_IMAGE_BYTES + 1)])
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toContain('5 MB')
+  })
+
+  it('needs a file', async () => {
+    expect((await upload([])).status).toBe(400)
   })
 })

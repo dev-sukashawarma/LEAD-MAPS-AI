@@ -3,7 +3,7 @@ import { Instrument_Serif, JetBrains_Mono } from 'next/font/google'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { getCurrentUser } from '@/lib/auth/current-user'
-import { WARMUP_DAYS, WARMUP_INTRO, WARMUP_STEPS, WARMUP_TIP } from '@/lib/whatsapp/warmup'
+import { OFFICIAL_COST, OFFICIAL_INTRO, OFFICIAL_LIMIT, OFFICIAL_STEPS, SENDWIA_APP_URL } from '@/lib/whatsapp/official-guide'
 import { Toc, type TocItem } from './toc'
 import '../landing.css'
 
@@ -199,17 +199,17 @@ export default async function GuidePage() {
                   API key Google (untuk mencari lead) dan token AI (untuk chat) di <Menu>Pengaturan → Kunci API</Menu>.{' '}
                   <a href="#kunci-api" className="text-(--gold-hi)">Lihat detail →</a>
                 </Step>
-                <Step title={`Panaskan nomor WhatsApp ${WARMUP_DAYS} hari, lalu sambungkan`}>
-                  Nomor baru wajib dipanaskan dulu agar tidak diblokir. <a href="#whatsapp" className="text-(--gold-hi)">Lihat detail →</a>
+                <Step title="Hubungkan WhatsApp lewat SendWia">
+                  Siapkan nomor Official (Meta) dan template pesan pembuka di SendWia, lalu tempel API key-nya di aplikasi. <a href="#whatsapp" className="text-(--gold-hi)">Lihat detail →</a>
                 </Step>
                 <Step title="Cari lead">
                   Ketik jenis usaha dan kotanya di <Menu>Cari Lead</Menu>. <a href="#cari-lead" className="text-(--gold-hi)">Lihat detail →</a>
                 </Step>
                 <Step title="Atur kecepatan kirim">
-                  Mulai pelan: 10–20 pesan per hari per nomor. <a href="#kecepatan" className="text-(--gold-hi)">Lihat detail →</a>
+                  Mulai pelan: 10–20 pesan pembuka per hari per nomor. <a href="#kecepatan" className="text-(--gold-hi)">Lihat detail →</a>
                 </Step>
                 <Step title="Mulai chat AI">
-                  Pilih lead, tulis arahan untuk AI, lalu biarkan AI menyapa dan membalas. <a href="#mulai-chat" className="text-(--gold-hi)">Lihat detail →</a>
+                  Pilih lead dan template pembuka, tulis arahan untuk AI, lalu biarkan AI membalas. <a href="#mulai-chat" className="text-(--gold-hi)">Lihat detail →</a>
                 </Step>
               </Steps>
             </Section>
@@ -222,7 +222,8 @@ export default async function GuidePage() {
                     jendela aplikasi.
                   </>,
                   <>
-                    <b>Nomor WhatsApp khusus bisnis</b>, bukan nomor pribadi utama. Nomor baru harus dipanaskan {WARMUP_DAYS} hari.
+                    <b>Akun SendWia</b> dengan nomor WhatsApp <b>Official (Meta)</b> dan paket yang mencakup akses REST API. Daftar di{' '}
+                    <ExtLink href={SENDWIA_APP_URL}>app.sendwia.com</ExtLink>. {OFFICIAL_COST}
                   </>,
                   <>
                     <b>Akun Google Cloud</b> dengan billing aktif, untuk API key Google Places (pencarian Google Maps). Google memberi kuota
@@ -310,7 +311,7 @@ export default async function GuidePage() {
                 </Step>
               </Steps>
 
-              <H3>2. Token AI (untuk menulis pesan dan membalas chat)</H3>
+              <H3>2. Token AI (untuk membalas chat dan menulis email)</H3>
               <Steps>
                 <Step title="Pilih penyedia AI">
                   Pilih di <b>Penyedia AI</b>: OpenAI (ChatGPT), Google Gemini, Claude (Anthropic), OpenRouter, DeepSeek, atau Lainnya
@@ -331,37 +332,96 @@ export default async function GuidePage() {
             </Section>
 
             <Section id="whatsapp" title="Sambungkan WhatsApp">
-              <H3>Nomor baru? Panaskan dulu {WARMUP_DAYS} hari</H3>
-              <P>{WARMUP_INTRO}</P>
+              <P>{OFFICIAL_INTRO}</P>
               <Steps>
-                {WARMUP_STEPS.map((s) => (
+                {OFFICIAL_STEPS.map((s) => (
                   <Step key={s.title} title={s.title}>
                     {s.body}
                   </Step>
                 ))}
               </Steps>
-              <Callout title="Tips">{WARMUP_TIP}</Callout>
+              <Callout title="Biaya pesan">{OFFICIAL_COST}</Callout>
 
-              <H3>Menyambungkan nomor ke aplikasi</H3>
+              <H3>Menempel API key di aplikasi</H3>
               <Steps>
                 <Step title="Buka Kelola nomor">
-                  Di menu <Menu>WhatsApp AI</Menu>, klik <b>Kelola nomor</b>, lalu <b>Hubungkan</b> pada Nomor 1.
+                  Di menu <Menu>WhatsApp AI</Menu>, klik <b>Kelola nomor</b>.
                 </Step>
-                <Step title="Scan QR dari HP">
-                  Di HP yang memakai nomor itu, buka WhatsApp → <b>Perangkat tertaut</b> (Android: menu titik tiga; iPhone: Pengaturan)
-                  → <b>Tautkan perangkat</b>, lalu scan QR yang tampil di aplikasi.
+                <Step title="Tempel API key SendWia">
+                  Key-nya diawali <b>swk_live_</b>. Klik <b>Hubungkan</b>; key dicek ke SendWia lalu disimpan terenkripsi. Key uji (
+                  <b>swk_test_</b>) juga diterima, tapi tidak pernah mengirim pesan sungguhan.
                 </Step>
-                <Step title="Atau pakai kode, tanpa scan">
-                  Pilih <b>Tautkan dengan nomor telepon saja</b>, masukkan nomornya, lalu ketik kode yang muncul di WhatsApp HP-mu.
-                </Step>
-                <Step title="Selesai">
-                  Status berubah jadi <b>Terhubung</b>. Mau pakai beberapa nomor? Klik <b>+ Tambah nomor</b>; batas harian berlaku per
-                  nomor.
+                <Step title="Cek nomornya">
+                  Nomor Official dari akun SendWia-mu muncul sendiri. Menambah atau menghapus nomor dilakukan di SendWia; setelah itu
+                  klik <b>Muat ulang</b>. Batas harian berlaku per nomor.
                 </Step>
               </Steps>
-              <Callout tone="warn" title="Ini cara tidak resmi (seperti WhatsApp Web)">
-                Mengirim banyak pesan ke orang yang belum menyimpan nomormu tetap berisiko diblokir WhatsApp. Ikuti pemanasan, mulai
-                pelan, dan jangan memakai nomor pribadi utama. HP tidak perlu terus online, tapi jangan logout perangkat tertaut.
+              <Callout title="Matikan bot SendWia di nomor ini">
+                Yang membalas lead adalah AI di aplikasi ini. Kalau bot bawaan SendWia juga aktif di nomor yang sama, lead bisa dibalas dua
+                kali.
+              </Callout>
+
+              <H3>Cara kerja template dan variabel</H3>
+              <Bullets
+                items={[
+                  <>
+                    <b>Pesan pertama selalu template.</b> Kamu menulisnya di SendWia, menu <b>Templates</b>, dan Meta yang menyetujui. AI
+                    tidak menulis pesan WhatsApp pertama.
+                  </>,
+                  <>
+                    <b>Variabel</b> adalah bagian yang berubah untuk tiap lead. Saat memulai chat, kamu memilih isinya: nama usaha, kota,
+                    kategori, atau teks tetap yang sama untuk semua.
+                  </>,
+                  <>
+                    Contoh: “Halo {'{{1}}'}, kami supplier kopi untuk usaha di {'{{2}}'}. Boleh kami kirim daftar harganya?” dengan{' '}
+                    {'{{1}}'} = nama dan {'{{2}}'} = kota.
+                  </>,
+                  <>
+                    Variabel hanya didukung di isi pesan. Template dengan variabel di judul atau tombol, carousel, dan kode OTP tidak bisa
+                    dipakai di sini.
+                  </>,
+                ]}
+              />
+
+              <H3>Jendela 24 jam</H3>
+              <P>
+                Setelah lead membalas, kamu dan AI bebas mengirim pesan dan foto selama <b className="text-(--text)">24 jam sejak pesan
+                terakhirnya</b>. Setiap kali lead menulis lagi, hitungannya mulai dari awal. Lewat dari itu, Meta tidak mengizinkan balasan
+                bebas: tunggu lead menulis lagi.
+              </P>
+              <H3>Opsional: balasan lewat scan QR (hemat)</H3>
+              <P>
+                Balasan lewat SendWia gratis 1.000 pesan per nomor per bulan, selebihnya berbayar. Kalau chat-mu lebih ramai dari itu,
+                balasan AI dan balasan manual bisa dikirim lewat perangkat tertaut di nomor yang sama. Pesan pembuka tetap template
+                lewat SendWia.
+              </P>
+              <Bullets
+                items={[
+                  <>
+                    <b>Syarat:</b> nomornya terhubung dalam mode <b>Coexistence</b> di SendWia, jadi masih aktif di aplikasi WhatsApp
+                    Business di HP. Nomor WABA standar tidak bisa.
+                  </>,
+                  <>
+                    <b>Cara:</b> <Menu>WhatsApp AI → Kelola nomor</Menu>, klik <b>Hubungkan</b> di bagian <b>Balasan lewat scan QR</b>,
+                    lalu scan dari HP nomor itu lewat <b>Perangkat tertaut</b>.
+                  </>,
+                  <>
+                    <b>Kalau terputus</b>, balasan otomatis pindah lagi ke SendWia, sehingga bisa dikenai biaya.
+                  </>,
+                ]}
+              />
+              <Callout tone="warn" title="Ini cara tidak resmi">
+                Membalas otomatis lewat perangkat tertaut melanggar ketentuan WhatsApp. Kalau terdeteksi, nomor Official-mu bisa diblokir
+                beserta template dan riwayatnya. Pakai hanya kalau kamu menerima risikonya.
+              </Callout>
+              <H3>Pesan masuk: tidak ada yang perlu diatur</H3>
+              <P>
+                Di aplikasi desktop, balasan lead dicek ke SendWia tiap beberapa detik. Kalau aplikasinya dipasang di server dengan alamat
+                https publik, SendWia mengirimnya langsung saat itu juga (webhook), dan pemasangannya otomatis.
+              </P>
+              <Callout tone="warn" title="Kirim hanya ke orang yang setuju dihubungi">
+                Meta mewajibkan penerima sudah setuju menerima pesan WhatsApp dari usahamu. Nomor yang tampil di Google Maps bukan berarti
+                pemiliknya sudah setuju. Kalau banyak yang memblokir atau melaporkan, Meta bisa membatasi nomormu. {OFFICIAL_LIMIT}
               </Callout>
             </Section>
 
@@ -415,8 +475,8 @@ export default async function GuidePage() {
               title="Atur kecepatan kirim"
               intro={
                 <>
-                  Buka <Menu>Pengaturan</Menu>, bagian <b className="text-(--text)">Pesan pembuka WhatsApp</b>. Nilai bawaan sudah aman
-                  untuk nomor biasa.
+                  Buka <Menu>Pengaturan</Menu>, bagian <b className="text-(--text)">Pesan pembuka WhatsApp</b>. Nilai bawaan sengaja
+                  dibuat pelan.
                 </>
               }
             >
@@ -424,10 +484,10 @@ export default async function GuidePage() {
                 items={[
                   <>
                     <b>Batas harian per nomor</b>: jumlah pesan pembuka per hari. Mulai dari 10–20, naikkan sedikit tiap beberapa hari bila
-                    lancar.
+                    lancar. Meta punya batasnya sendiri: nomor baru biasanya 250 orang per hari sebelum verifikasi bisnis.
                   </>,
                   <>
-                    <b>Jeda antar pesan</b>: jarak antar pesan pembuka (ditambah jeda acak agar terlihat manusiawi).
+                    <b>Jeda antar pesan</b>: jarak antar pesan pembuka (acak di antara dua angka yang kamu isi).
                   </>,
                   <>
                     <b>Jam kirim</b>: pesan dikirim di jam kerja sesuai waktu lokal lead; di luar itu menunggu di antrian. Atau nyalakan{' '}
@@ -443,17 +503,23 @@ export default async function GuidePage() {
             <Section id="mulai-chat" title="Mulai chat AI">
               <Steps>
                 <Step title="Buka WhatsApp AI → + Mulai chat AI">
-                  Pastikan nomor WhatsApp sudah <b>Terhubung</b>.
+                  Pastikan nomor WhatsApp sudah <b>Terhubung</b> dan minimal satu template sudah disetujui Meta.
                 </Step>
-                <Step title="Pilih lead">Centang lead yang ingin disapa (bisa banyak sekaligus).</Step>
+                <Step title="Pilih lead">
+                  Centang lead yang ingin disapa (bisa banyak sekaligus). Pilih yang sudah setuju dihubungi lewat WhatsApp.
+                </Step>
+                <Step title="Pilih nomor dan template pembuka">
+                  Pilih <b>Kirim dari</b> nomor mana, pilih template, lalu isi tiap variabelnya: nama, kota, kategori, atau teks tetap.
+                </Step>
                 <Step title="Tulis arahan untuk AI">
                   Tulis siapa kamu, apa yang dijual, harga dan promo, cara order atau rekening, tujuan chat, dan gaya bahasanya. Arahan
-                  ini satu-satunya sumber fakta AI: yang tidak kamu tulis tidak akan dikarang.
+                  ini dipakai AI untuk membalas, dan satu-satunya sumber faktanya: yang tidak kamu tulis tidak akan dikarang.
                 </Step>
                 <Step title="Tambah foto (opsional)">
-                  <b>Foto produk atau foto promosi</b> dikirim AI otomatis saat calon pembeli minta foto, katalog, atau daftar harga.
+                  <b>Foto produk atau foto promosi</b> (JPG atau PNG, maksimal 5 MB) dikirim AI otomatis saat calon pembeli minta foto,
+                  katalog, atau daftar harga.
                 </Step>
-                <Step title="Pilih Kirim dari, lalu mulai">
+                <Step title="Mulai">
                   Pesan pembuka masuk antrian dan dikirim bertahap sesuai jeda dan batas harian. Saat lead membalas, AI yang menjawab.
                 </Step>
               </Steps>
@@ -468,7 +534,7 @@ export default async function GuidePage() {
 
             <Section id="balasan-ai" title="Balasan AI & ambil alih">
               <P>
-                AI membalas seperti orang: menunggu lead selesai mengetik, menjawab singkat dalam beberapa bubble, mengikuti bahasa dan
+                AI membalas seperti orang: menunggu lead selesai mengetik, menjawab singkat dalam satu pesan, mengikuti bahasa dan
                 gaya lead, dan menggiring ke penawaran. Atur di <Menu>Pengaturan → Balasan AI</Menu>:
               </P>
               <Bullets
@@ -477,14 +543,20 @@ export default async function GuidePage() {
                     <b>AI membalas otomatis</b>: matikan bila ingin membalas semua chat sendiri.
                   </>,
                   <>
-                    <b>Serahkan ke manusia saat calon pembeli tertarik</b>: AI cukup membuka obrolan, lalu berhenti dan mengabarimu begitu
+                    <b>Serahkan ke manusia saat calon pembeli tertarik</b>: AI menjawab dulu, lalu berhenti dan mengabarimu begitu
                     lead tertarik, supaya kamu yang closing.
                   </>,
                   <>
                     <b>Maksimal balasan AI per chat</b> dan <b>Tunggu sebelum membalas</b>.
                   </>,
                   <>
-                    <b>Notifikasi perlu dibalas</b>: isi <b>Nomor WhatsApp-mu</b> agar dikabari saat ada chat yang butuh kamu.
+                    <b>Pecah balasan jadi beberapa pesan</b>: lebih mirip orang mengetik, tapi tiap pesan dihitung dan bisa ditagih
+                    sendiri. Bawaannya mati.
+                  </>,
+                  <>
+                    <b>Notifikasi perlu dibalas</b>: hubungkan <b>Telegram</b> agar selalu dikabari saat ada chat yang butuh kamu. Bisa
+                    juga isi <b>Nomor WhatsApp-mu</b>, tapi notifikasi WhatsApp hanya sampai kalau kamu mengirim pesan ke nomor bot
+                    dalam 24 jam terakhir (aturan Meta).
                   </>,
                 ]}
               />
@@ -496,7 +568,8 @@ export default async function GuidePage() {
                   </>,
                   <>
                     Chat bertanda <b>Perlu dibalas manusia</b> (misalnya ada bukti transfer, nego harga, atau pertanyaan di luar arahan):
-                    balas sendiri dari kolom chat. Klik <b>Serahkan ke AI</b> bila ingin AI melanjutkan.
+                    balas sendiri dari kolom chat, selama masih dalam 24 jam sejak pesan terakhir lead. Klik <b>Serahkan ke AI</b> bila
+                    ingin AI melanjutkan.
                   </>,
                   <>
                     <b>Saklar AI</b> di bawah menu kiri (“AI aktif — Klik untuk hentikan semua”) menghentikan semua pengiriman dan balasan
@@ -549,7 +622,7 @@ export default async function GuidePage() {
               </P>
               <H3>Di mana data saya?</H3>
               <P>
-                Semua data (database lead dan chat, sesi WhatsApp, foto, log) ada di laptopmu, di folder yang terbuka lewat klik kanan
+                Data aplikasi (database lead dan chat, foto yang kamu unggah, log) ada di laptopmu, di folder yang terbuka lewat klik kanan
                 ikon tray → <b className="text-(--text)">Buka folder data</b>. Uninstall dan update tidak menghapusnya.
               </P>
               <Callout title="Cadangkan data">
@@ -562,9 +635,15 @@ export default async function GuidePage() {
               <P>
                 Aplikasi mengecek versi baru otomatis beberapa jam sekali (atau klik kanan ikon tray → <b className="text-(--text)">Cek
                 update</b>). Bila ada, versi baru diunduh di belakang lalu muncul pertanyaan <b className="text-(--text)">Pasang
-                sekarang?</b>. Aplikasi tertutup dan terbuka lagi sendiri dalam beberapa detik. Tidak perlu uninstall, dan data, WhatsApp,
-                serta login tidak berubah.
+                sekarang?</b>. Aplikasi tertutup dan terbuka lagi sendiri dalam beberapa detik. Tidak perlu uninstall, dan data serta
+                login tidak berubah.
               </P>
+              <Callout tone="warn" title="Pindah dari versi scan QR">
+                Versi ini memakai nomor WhatsApp resmi lewat SendWia, jadi nomor yang dulu disambungkan lewat scan QR berhenti dipakai.
+                Cadangkan folder data dulu sebelum update. Setelah update: hubungkan nomor Official di SendWia lalu tempel API key-nya,
+                keluarkan perangkat lama di WhatsApp HP (Perangkat tertaut), dan hapus folder <b>wa-session</b> di folder data. Lead
+                yang masih antri kembali ke daftar lead baru, dan riwayat chat tetap ada.
+              </Callout>
             </Section>
 
             <Section id="masalah" title="Mengatasi masalah">
@@ -574,7 +653,8 @@ export default async function GuidePage() {
                   <p>
                     1) Saklar di kiri bawah harus <b>AI aktif</b>. 2) <Menu>Pengaturan → Balasan AI</Menu>: <b>AI membalas otomatis</b>{' '}
                     menyala. 3) <Menu>Pengaturan → Kunci API</Menu>: klik <b>Tes balasan AI</b>; bila gagal, cek key atau saldo di akun
-                    penyedia AI. 4) Chat itu tidak sedang ditandai <b>Perlu dibalas manusia</b> dan belum melewati maksimal balasan AI.
+                    penyedia AI. 4) Chat itu tidak sedang ditandai <b>Perlu dibalas manusia</b> dan belum melewati maksimal balasan AI. 5) Pesan
+                    terakhir lead belum lewat 24 jam.
                   </p>
                 </Faq>
                 <Faq q="Pencarian gagal atau hasilnya kosong">
@@ -583,17 +663,45 @@ export default async function GuidePage() {
                     billing project aktif. Hasil kosong bisa juga karena kata kunci terlalu sempit: coba kata lain atau kota lain.
                   </p>
                 </Faq>
-                <Faq q="WhatsApp terputus atau QR tidak muncul">
+                <Faq q="API key SendWia ditolak">
                   <p>
-                    Buka <Menu>WhatsApp AI → Kelola nomor</Menu> dan klik <b>Hubungkan</b> lagi. Kalau di HP perangkatnya sudah tidak ada
-                    di Perangkat tertaut, tautkan ulang. Pastikan internet laptop stabil.
+                    Salin ulang key secara utuh dari SendWia, <b>Developer → API Keys</b>: harus diawali <b>swk_live_</b> dan belum dihapus.
+                    Pastikan paket SendWia-mu mencakup REST API, key-nya berlaku untuk semua device akun, dan akunmu punya nomor{' '}
+                    <b>Official (Meta)</b>. Nomor Unofficial tidak dipakai.
                   </p>
                 </Faq>
-                <Faq q="Nomor WhatsApp diblokir">
+                <Faq q="Saldo SendWia habis atau pengiriman dijeda sendiri">
                   <p>
-                    Biasanya karena nomor masih baru atau terlalu banyak pesan ke orang yang belum menyimpan nomormu. Ajukan banding lewat
-                    aplikasi WhatsApp di HP. Untuk nomor berikutnya: panaskan {WARMUP_DAYS} hari, turunkan batas harian, perbesar jeda,
-                    dan pastikan pesan pembuka relevan untuk penerimanya.
+                    Kalau saldo habis, batas pengeluaran tercapai, atau pembayaran Meta belum dipasang, semua pengiriman dijeda supaya
+                    antrian tidak gagal satu per satu. Alasannya tampil di aplikasi. Isi saldo atau perbaiki pembayarannya di SendWia,
+                    lalu klik <b>Lanjutkan Pengiriman</b>. Pesan yang belum terkirim tetap ada di antrian.
+                  </p>
+                </Faq>
+                <Faq q="Template tidak muncul, masih pending, atau ditolak">
+                  <p>
+                    Hanya template yang sudah disetujui Meta yang bisa dipilih. Cek statusnya di SendWia, menu <b>Templates</b>. Masih
+                    ditinjau: tunggu keputusan Meta. Ditolak: baca alasannya, perbaiki isinya, lalu ajukan lagi. Kalau mengirim dari
+                    beberapa nomor sekaligus, template-nya harus tersedia untuk semua nomor itu.
+                  </p>
+                </Faq>
+                <Faq q="Pesan WhatsApp gagal terkirim">
+                  <p>
+                    Penyebab yang umum: nomor lead tidak terdaftar di WhatsApp (ditandai <b>Bukan WA</b>), lead sudah meminta berhenti, atau
+                    sudah lewat 24 jam sejak pesan terakhir lead sehingga balasan bebas tidak diizinkan. Gangguan jaringan dicoba lagi
+                    otomatis.
+                  </p>
+                </Faq>
+                <Faq q="Nomor WhatsApp tidak terhubung">
+                  <p>
+                    Buka <Menu>WhatsApp AI → Kelola nomor</Menu> dan klik <b>Muat ulang</b>. Kalau tetap tidak terhubung, cek status nomor
+                    itu di SendWia; menyambungkannya kembali juga dilakukan di sana.
+                  </p>
+                </Faq>
+                <Faq q="Nomor WhatsApp dibatasi Meta">
+                  <p>
+                    Biasanya karena terlalu banyak penerima yang memblokir atau melaporkan. Cek status nomor di SendWia atau WhatsApp Manager
+                    dan ikuti petunjuk Meta di sana. Setelah pulih: kirim hanya ke orang yang setuju dihubungi, turunkan batas harian, dan
+                    pastikan template-nya relevan untuk penerimanya.
                   </p>
                 </Faq>
                 <Faq q="Jendela tertutup, apakah bot berhenti?">

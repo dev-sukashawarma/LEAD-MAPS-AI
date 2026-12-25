@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
-import { getAuthConfig } from '@/lib/auth/session'
+import { sealSecret } from '@/lib/ai/config'
 import { getDb } from '@/lib/db/client'
 import { connectEmailAccount, disconnectEmailAccount } from '@/lib/email/connect'
 import { revokeGoogleToken } from '@/lib/email/google'
@@ -23,7 +23,7 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Data email tidak valid' }, { status: 400 })
   }
-  const secret = getAuthConfig()?.secret
+  const secret = sealSecret()
   if (!secret) return NextResponse.json({ error: 'Login aplikasi belum dikonfigurasi' }, { status: 500 })
   const result = await connectEmailAccount((await getDb()), parsed.data, secret)
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 })
@@ -33,7 +33,7 @@ export async function POST(req: Request) {
 export async function DELETE() {
   const db = await getDb()
   const account = getSettings(db).emailAccount
-  const secret = getAuthConfig()?.secret
+  const secret = sealSecret()
   if (account?.authType === 'google' && account.refreshTokenEnc && secret) {
     // Tell Google the app no longer needs the mailbox; ignore failures.
     await revokeGoogleToken(decryptSecret(account.refreshTokenEnc, secret)).catch(() => {})

@@ -1,28 +1,34 @@
+import { randomUUID } from 'node:crypto'
 import { and, asc, count, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm'
 import { buildTemplateParams, finishCampaignIfEmpty } from '@/lib/campaigns/repo'
 import { addMessage, getOrCreateConversation } from '@/lib/conversations/repo'
 import type { Db } from '@/lib/db/client'
-import { campaigns, conversations, leads, outbox, type OutboxItem } from '@/lib/db/schema'
+import { campaigns, conversations, leads, optOuts, outbox } from '@/lib/db/schema'
 import { getSettings, updateSettings } from '@/lib/settings/repo'
-import type { AiResponder } from '@/lib/ai/responder'
-import { AI_OPENER_TEMPLATE } from '@/lib/outreach/start'
+import { SendwiaError } from '@/lib/sendwia/api'
+import { isTestMode, isTestLead } from '@/lib/sendwia/config'
+import { renderTemplate } from '@/lib/sendwia/templates'
+import { markOptedOut } from '@/lib/leads/opt-out'
 import { connectedAccounts, updateWaAccount } from '@/lib/wa-accounts/repo'
 import type { WhatsAppClient } from '@/lib/whatsapp/client'
-import { classifyWaError, MAX_SEND_ATTEMPTS, RETRY_BACKOFF_MS } from '@/lib/whatsapp/errors'
+import { classifyWaError, CONNECTION_HOLD_MS, MAX_SEND_ATTEMPTS, RETRY_BACKOFF_MS } from '@/lib/whatsapp/errors'
 import { isWithinWorkingHours, nextWorkingStart, pickDelayMs } from './schedule'
 
 const DAY_MS = 24 * 60 * 60_000
+
+/** This many different leads refused in a row means something is wrong with the batch, not with them. */
+const FAILURES_BEFORE_PAUSE = 3
+const failuresInARow = new WeakMap<Db, number>()
 
 export async function processOutbox(
   db: Db,
   wa: WhatsAppClient,
   now: Date = new Date(),
-  ai?: AiResponder,
 ): Promise<{ processed: boolean }> {
   const currentSettings = getSettings(db)
   if (currentSettings.globalPause || currentSettings.aiStopped) return { processed: false }
 
-  // Each linked number has its own pace and daily cap; without one (Cloud API) the global ones apply.
+  // Each number has its own pace and daily cap; without one the global ones apply.
   const connected = connectedAccounts(db)
   const fallback = connected[0]?.id ?? null
   const since = new Date(now.getTime() - DAY_MS)
@@ -44,6 +50,15 @@ export async function processOutbox(
     return sentLast24h < currentSettings.dailyCap
   }
 
+  /** The number sends nothing before this time: the usual pace after a send, a longer wait after a connection problem. */
+  const holdSender = (sender: number | null, ms: number) => {
+    const until = now.getTime() + ms
+    if (sender === null) updateSettings(db, { nextAllowedAt: until })
+    else updateWaAccount(db, sender, { nextAllowedAt: new Date(until) })
+  }
+  // A test key delivers nothing: only the owner's own test contact may be "sent" to, real leads keep waiting.
+  const testMode = isTestMode(db)
+
   // Find candidate outbox items
   const candidates = db
     .select({
@@ -56,7 +71,8 @@ export async function processOutbox(
     .innerJoin(leads, eq(outbox.leadId, leads.id))
     .where(
       and(
-        eq(outbox.status, 'pending'),
+        // 'sending' at this point was cut off by a restart; its key makes repeating it safe.
+        inArray(outbox.status, ['pending', 'sending']),
         lte(outbox.sendAfter, now),
         eq(campaigns.status, 'running'),
       ),
@@ -69,9 +85,17 @@ export async function processOutbox(
     const sender = item.waAccountId ?? fallback
     if (item.waAccountId !== null && !connected.some((a) => a.id === item.waAccountId)) continue
     if (!senderReady(sender)) continue
+    if (testMode && !isTestLead(lead)) continue
 
     if (!lead.phoneE164) {
       db.update(outbox).set({ status: 'failed', lastError: 'No phone number' }).where(eq(outbox.id, item.id)).run()
+      finishCampaignIfEmpty(db, campaign.id)
+      continue
+    }
+
+    // They may have asked to stop after they were queued, also by email or through another lead.
+    if (lead.status === 'opted_out' || db.select().from(optOuts).where(eq(optOuts.phoneE164, lead.phoneE164)).get()) {
+      db.update(outbox).set({ status: 'failed', lastError: 'Lead minta berhenti dihubungi' }).where(eq(outbox.id, item.id)).run()
       finishCampaignIfEmpty(db, campaign.id)
       continue
     }
@@ -85,38 +109,21 @@ export async function processOutbox(
       continue
     }
 
+    const template = campaign.template
+    if (!template) {
+      db.update(outbox).set({ status: 'failed', lastError: 'Batch lama tanpa template WhatsApp' }).where(eq(outbox.id, item.id)).run()
+      finishCampaignIfEmpty(db, campaign.id)
+      continue
+    }
+
     // Lock item
     const attempts = item.attempts + 1
-    db.update(outbox).set({ status: 'sending', attempts }).where(eq(outbox.id, item.id)).run()
+    const idempotencyKey = item.idempotencyKey ?? randomUUID()
+    db.update(outbox).set({ status: 'sending', attempts, idempotencyKey }).where(eq(outbox.id, item.id)).run()
 
     try {
-      let messageId: string
-      let body: string
-      let author: 'ai' | 'template'
-      if (campaign.templateName === AI_OPENER_TEMPLATE) {
-        // Linked WhatsApp: the AI writes a personal first message, sent as plain text.
-        if (!ai?.writeOpener) throw new Error('AI is not configured for opening messages')
-        body = await ai.writeOpener({
-          leadName: lead.name,
-          category: lead.category,
-          city: lead.city,
-          country: lead.country,
-          kind: lead.kind,
-          productInfo: currentSettings.productInfo,
-          instructions: campaign.instructions?.trim() ? campaign.instructions : currentSettings.aiInstructions,
-        })
-        ;({ messageId } = await wa.sendText(lead.phoneE164, body, sender))
-        author = 'ai'
-      } else {
-        const params = buildTemplateParams(campaign.variableMap, lead)
-        ;({ messageId } = await wa.sendTemplate(lead.phoneE164, {
-          name: campaign.templateName,
-          lang: campaign.templateLang,
-          params,
-        }))
-        body = `[Template: ${campaign.templateName}] ${params.join(' | ')}`
-        author = 'template'
-      }
+      const params = buildTemplateParams(campaign.variableMap, lead)
+      const { messageId } = await wa.sendTemplate(lead.phoneE164, { id: template.id, params }, sender, { idempotencyKey })
 
       // Success
       db.update(outbox)
@@ -135,48 +142,66 @@ export async function processOutbox(
       addMessage(db, {
         conversationId: conv.id,
         direction: 'out',
-        author,
-        body,
+        author: 'template',
+        body: renderTemplate(template, params),
         waMessageId: messageId,
         status: 'sent',
       }, now)
 
-      // Promo / product photos attached to this campaign are not blasted on the first cold message;
+      // Promo / product photos attached to this campaign do not go with the first message;
       // they are sent by the AI responder when the lead asks or agrees to see them.
 
-      const nextAllowedAt = now.getTime() + pickDelayMs(currentSettings)
-      if (sender === null) updateSettings(db, { nextAllowedAt })
-      else updateWaAccount(db, sender, { nextAllowedAt: new Date(nextAllowedAt) })
+      failuresInARow.delete(db)
+      holdSender(sender, pickDelayMs(currentSettings))
       finishCampaignIfEmpty(db, campaign.id)
       return { processed: true }
     } catch (err) {
       const action = classifyWaError(err)
-      const errMsg = err instanceof Error ? err.message : String(err)
+      const metaCode = err instanceof SendwiaError && err.providerCode !== undefined ? ` (Meta ${err.providerCode})` : ''
+      const errMsg = `${err instanceof Error ? err.message : String(err)}${metaCode}`
+      // A clear refusal: a later attempt is a new request. But once any try got lost (a timeout, a 5xx) the
+      // opener may have arrived, so the key stays for good and repeating it cannot reach the lead twice.
+      const refused = err instanceof SendwiaError && err.status < 500 && !err.maybeDelivered
+      if (refused && item.idempotencyKey === null) {
+        db.update(outbox).set({ idempotencyKey: null }).where(eq(outbox.id, item.id)).run()
+      }
 
       if (action === 'invalid_recipient') {
         db.update(outbox).set({ status: 'failed', lastError: errMsg }).where(eq(outbox.id, item.id)).run()
         db.update(leads).set({ waStatus: 'invalid' }).where(eq(leads.id, lead.id)).run()
         finishCampaignIfEmpty(db, campaign.id)
+      } else if (action === 'opted_out') {
+        db.update(outbox).set({ status: 'failed', lastError: errMsg }).where(eq(outbox.id, item.id)).run()
+        markOptedOut(db, { id: lead.id, phoneE164: lead.phoneE164 }, 'sendwia_stop', now)
+        finishCampaignIfEmpty(db, campaign.id)
       } else if (action === 'pause_all') {
-        db.update(outbox).set({ status: 'pending', lastError: errMsg }).where(eq(outbox.id, item.id)).run()
+        db.update(outbox).set({ status: 'pending', attempts: item.attempts, lastError: errMsg }).where(eq(outbox.id, item.id)).run()
         updateSettings(db, { globalPause: true, pauseReason: errMsg })
+        return { processed: false } // no extra wait: once resumed, this lead is next
       } else if (action === 'outside_window' || action === 'fail') {
         db.update(outbox).set({ status: 'failed', lastError: errMsg }).where(eq(outbox.id, item.id)).run()
         finishCampaignIfEmpty(db, campaign.id)
-      } else {
-        // action === 'retry'
-        if (attempts >= MAX_SEND_ATTEMPTS) {
-          db.update(outbox).set({ status: 'failed', lastError: errMsg }).where(eq(outbox.id, item.id)).run()
-          finishCampaignIfEmpty(db, campaign.id)
-        } else {
-          const backoff = RETRY_BACKOFF_MS[attempts - 1] ?? 1_800_000
-          const sendAfter = new Date(now.getTime() + backoff)
-          db.update(outbox)
-            .set({ status: 'pending', sendAfter, lastError: errMsg })
-            .where(eq(outbox.id, item.id))
-            .run()
+        const failures = (failuresInARow.get(db) ?? 0) + 1
+        failuresInARow.set(db, failures)
+        if (failures >= FAILURES_BEFORE_PAUSE) {
+          failuresInARow.delete(db)
+          updateSettings(db, { globalPause: true, pauseReason: `${failures} pesan pembuka berturut-turut ditolak. Terakhir: ${errMsg}` })
         }
+      } else if (attempts >= MAX_SEND_ATTEMPTS) {
+        db.update(outbox).set({ status: 'failed', lastError: errMsg }).where(eq(outbox.id, item.id)).run()
+        finishCampaignIfEmpty(db, campaign.id)
+      } else {
+        // action === 'retry': the connection or SendWia is the problem, not this lead
+        const wait = err instanceof SendwiaError && err.retryAfter ? err.retryAfter * 1000 : 0
+        const backoff = Math.max(wait, RETRY_BACKOFF_MS[Math.min(attempts, RETRY_BACKOFF_MS.length) - 1])
+        db.update(outbox)
+          .set({ status: 'pending', sendAfter: new Date(now.getTime() + backoff), lastError: errMsg })
+          .where(eq(outbox.id, item.id))
+          .run()
+        holdSender(sender, Math.max(wait, CONNECTION_HOLD_MS))
+        return { processed: false }
       }
+      holdSender(sender, pickDelayMs(currentSettings))
       return { processed: false }
     }
   }

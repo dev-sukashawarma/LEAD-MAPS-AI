@@ -1,40 +1,38 @@
 import { createCampaign } from '@/lib/campaigns/repo'
 import { asc, desc, eq } from 'drizzle-orm'
 import type { Db } from '@/lib/db/client'
-import { campaigns, outbox } from '@/lib/db/schema'
-
-/** Batches whose first message is written by the AI and sent as plain text (linked WhatsApp). */
-export const AI_OPENER_TEMPLATE = 'ai_opener'
+import { campaigns, outbox, type VariableSource } from '@/lib/db/schema'
+import type { CampaignTemplate } from '@/lib/sendwia/templates'
 
 const dateLabel = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
-/**
- * Queues the chosen leads for an AI-written first message; ineligible leads are skipped.
- * `waAccountId` picks the number that sends them (and keeps their chats): one number, several
- * numbers taking turns (so the batch finishes sooner), or empty for the first connected one.
- */
-export function startAiOutreach(
-  db: Db,
-  leadIds: number[],
-  instructions: string | null = null,
-  now: Date = new Date(),
-  waAccountId: number | number[] | null = null,
-  images?: string[],
-) {
+export type StartOutreachInput = {
+  leadIds: number[]
+  template: CampaignTemplate
+  /** One source per template variable, in order. */
+  variables: VariableSource[]
+  /** Brief for the AI's replies in this batch. */
+  instructions?: string | null
+  /** Numbers that send, taking turns; empty means the first connected one. A lead's chat stays on its number. */
+  waAccountIds?: number[]
+  images?: string[]
+}
+
+/** Queues an opening template for the chosen leads; ineligible leads are skipped. The AI answers whoever replies. */
+export function startOutreach(db: Db, input: StartOutreachInput, now: Date = new Date()) {
   const result = createCampaign(
     db,
     {
       name: `Chat AI ${dateLabel.format(now)}`,
-      templateName: AI_OPENER_TEMPLATE,
-      templateLang: 'auto',
-      variables: [],
-      leadIds,
-      instructions,
-      images,
+      template: input.template,
+      variables: input.variables,
+      leadIds: input.leadIds,
+      instructions: input.instructions,
+      images: input.images,
     },
     now,
   )
-  const senders = waAccountId === null ? [] : Array.isArray(waAccountId) ? waAccountId : [waAccountId]
+  const senders = input.waAccountIds ?? []
   if (senders.length > 0) {
     const rows = db.select({ id: outbox.id }).from(outbox).where(eq(outbox.campaignId, result.campaignId)).orderBy(asc(outbox.id)).all()
     rows.forEach((row, i) => {

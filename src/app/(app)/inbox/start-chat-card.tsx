@@ -1,8 +1,12 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { uploadImage } from '@/lib/image-client'
 import { pollWhileVisible } from '@/lib/poll'
 import { Select } from '@/components/select'
+import type { VariableSource } from '@/lib/db/schema'
+import type { TemplateView } from '@/lib/sendwia/templates'
+import { defaultInputs, inputsReady, TemplatePicker, variableSources, type VariableInput } from './template-picker'
 
 type Candidate = {
   id: number
@@ -58,12 +62,11 @@ const CHANNELS = {
     status: '/api/outreach/status',
     pause: '/api/outreach/pause',
     start: '/api/outreach/start',
-    preview: '/api/ai/preview',
     title: 'Mulai chat AI',
     opener: 'pesan pembuka',
-    notReady: 'Hubungkan WhatsApp dulu.',
+    notReady: 'Hubungkan WhatsApp dulu di Kelola nomor.',
     noCandidates: 'Belum ada lead baru. Cari dan simpan lead di menu Cari Lead.',
-    queued: (n: number) => `${n} lead masuk antrian. AI mengirim pesan pembuka satu per satu; percakapan muncul di bawah begitu terkirim.`,
+    queued: (n: number) => `${n} lead masuk antrian. Template pembuka dikirim satu per satu; percakapan muncul di daftar chat begitu terkirim.`,
   },
   email: {
     candidates: '/api/email/candidates',
@@ -107,66 +110,6 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-async function compressImage(file: File, maxDim = 1600, quality = 0.85): Promise<File> {
-  if (file.size <= 250 * 1024 || typeof window === 'undefined') return file
-  return new Promise((resolve) => {
-    const img = new Image()
-    const url = URL.createObjectURL(file)
-    img.onload = () => {
-      URL.revokeObjectURL(url)
-      let { width, height } = img
-      if (width > maxDim || height > maxDim) {
-        if (width > height) {
-          height = Math.round((height * maxDim) / width)
-          width = maxDim
-        } else {
-          width = Math.round((width * maxDim) / height)
-          height = maxDim
-        }
-      }
-      const canvas = document.createElement('canvas')
-      canvas.width = width
-      canvas.height = height
-      const ctx = canvas.getContext('2d')
-      if (!ctx) return resolve(file)
-      ctx.drawImage(img, 0, 0, width, height)
-      canvas.toBlob(
-        (blob) => {
-          if (!blob || blob.size >= file.size) return resolve(file)
-          const newName = file.name.replace(/\.[^.]+$/, '.jpg')
-          resolve(new File([blob], newName, { type: 'image/jpeg' }))
-        },
-        'image/jpeg',
-        quality,
-      )
-    }
-    img.onerror = () => {
-      URL.revokeObjectURL(url)
-      resolve(file)
-    }
-    img.src = url
-  })
-}
-
-async function uploadSingleImage(file: File): Promise<string> {
-  const compressed = await compressImage(file).catch(() => file)
-  const formData = new FormData()
-  formData.append('file', compressed)
-  const res = await fetch('/api/upload', {
-    method: 'POST',
-    body: formData,
-  })
-  if (!res.ok) {
-    const data = await readJson<{ error?: string }>(res)
-    throw new Error(data.error ?? `Upload "${file.name}" gagal (kode ${res.status})`)
-  }
-  const data = await readJson<{ files?: Array<{ url: string }> }>(res)
-  if (!data.files?.[0]?.url) {
-    throw new Error(data.error ?? `Upload "${file.name}" gagal`)
-  }
-  return data.files[0].url
-}
-
 async function readJson<T>(res: Response): Promise<T & { error?: string }> {
   try {
     return await res.json()
@@ -198,11 +141,9 @@ function QueueProgress({
   const [showFailed, setShowFailed] = useState(false)
   const [resumingNow, setResumingNow] = useState(false)
   if (status.recent.length === 0 && (!status.failedItems || status.failedItems.length === 0)) return null
-  const isNoWa = (err: string | null) =>
-    err?.toLowerCase().includes('tidak terdaftar') ||
-    err?.toLowerCase().includes('bukan') ||
-    err?.toLowerCase().includes('no phone') ||
-    err?.toLowerCase().includes('131026')
+  // Meta's code for a number that is not on WhatsApp; any other failure is shown as it was reported.
+  const reasonOf = (err: string | null) =>
+    channel === 'whatsapp' && err && /\b131026\b/.test(err) ? 'Nomor tidak terdaftar di WhatsApp' : (err ?? 'tidak diketahui')
   const item = channel === 'email' ? 'Email' : 'Pesan'
   const nextAt = Math.max(status.nextSendAt ? new Date(status.nextSendAt).getTime() : 0, status.cappedUntil ? new Date(status.cappedUntil).getTime() : 0)
   const pendingShown = status.recent.filter((q) => q.status === 'pending').length
@@ -217,7 +158,7 @@ function QueueProgress({
       await fetch('/api/settings', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ unlimitedDaily: true, globalPause: false }),
+        body: JSON.stringify({ unlimitedDaily: true }),
       })
       await onReload?.()
     } finally {
@@ -242,6 +183,7 @@ function QueueProgress({
             </p>
             <p className="text-[11px] text-amber-700">
               Antrian dijadwalkan lanjut besok ±{clockFormat.format(new Date(status.cappedUntil))}. Ingin kirim sekarang di jam saat ini?
+              {channel === 'whatsapp' && ' Batas harian dari Meta tetap berlaku.'}
             </p>
           </div>
           <button
@@ -272,19 +214,15 @@ function QueueProgress({
             estimatedTime.getTime() - Date.now() > 14 * 60 * 60_000
 
           const at = (isTomorrow ? 'Besok ±' : '±') + clockFormat.format(estimatedTime)
-          const notRegistered = isNoWa(q.lastError)
-          const failureText = notRegistered
-            ? 'Nomor tidak terdaftar di aplikasi WhatsApp'
-            : (q.lastError ?? 'tidak diketahui')
           const [tone, label] =
             q.status === 'sent'
               ? ['bg-emerald-500', `${item} terkirim ${q.sentAt ? clockFormat.format(new Date(q.sentAt)) : ''}`]
               : q.status === 'sending'
-                ? ['animate-pulse bg-amber-500', `AI sedang menulis dan mengirim ${item.toLowerCase()}...`]
+                ? ['animate-pulse bg-amber-500', channel === 'email' ? 'AI sedang menulis dan mengirim email...' : 'Sedang mengirim pesan...']
                 : q.status === 'failed'
-                  ? ['bg-rose-500', `Gagal: ${failureText}`]
+                  ? ['bg-rose-500', `Gagal: ${reasonOf(q.lastError)}`]
                   : q.lastError
-                    ? ['bg-amber-400', `Dicoba lagi ${at} (${notRegistered ? 'Tidak terdaftar di WA' : q.lastError})`]
+                    ? ['bg-amber-400', `Dicoba lagi ${at} (${reasonOf(q.lastError)})`]
                     : ['bg-slate-300', `Menunggu giliran, dikirim ${at}`]
           return (
             <li key={q.id} className="flex items-start gap-2 text-xs">
@@ -299,14 +237,14 @@ function QueueProgress({
       </ul>
       {hiddenPending > 0 && (
         <div className="rounded-lg border border-slate-200 bg-slate-50 py-1.5 px-2.5 text-center text-[11px] text-slate-500">
-          + <b className="text-slate-700">{hiddenPending} lead lainnya</b> masih menunggu antrian di belakang (AI mengirim satu per satu secara berurutan)
+          + <b className="text-slate-700">{hiddenPending} lead lainnya</b> masih menunggu antrian di belakang (dikirim satu per satu secara berurutan)
         </div>
       )}
       {status.failedItems && status.failedItems.length > 0 && (
         <div className="mt-2.5 rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-xs">
           <div className="flex items-center justify-between font-semibold text-rose-800">
             <span>
-              {status.failedItems.length} lead {channel === 'whatsapp' ? 'tidak ada di aplikasi WhatsApp' : 'gagal dikirim'}
+              {status.failedItems.length} lead gagal dikirim
             </span>
             <button
               type="button"
@@ -319,11 +257,9 @@ function QueueProgress({
           {showFailed && (
             <ul className="mt-2 max-h-48 space-y-1.5 overflow-y-auto divide-y divide-rose-100 text-slate-700">
               {status.failedItems.map((f) => (
-                <li key={f.id} className="flex items-center justify-between pt-1.5">
+                <li key={f.id} className="pt-1.5">
                   <span className="font-medium text-slate-800">{f.leadName}</span>
-                  <span className="rounded bg-rose-100 px-2 py-0.5 text-[11px] font-medium text-rose-700">
-                    {channel === 'whatsapp' ? 'Bukan nomor WA' : 'Gagal'}
-                  </span>
+                  <span className="block text-[11px] break-words text-rose-700">{reasonOf(f.lastError)}</span>
                 </li>
               ))}
             </ul>
@@ -347,8 +283,10 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
   const cfg = CHANNELS[channel]
   const [candidates, setCandidates] = useState<Candidate[]>([])
   const [status, setStatus] = useState<Status | null>(null)
-  // WhatsApp linked by QR, or an email account set up in the environment.
+  // A WhatsApp number connected through SendWia, or an email account.
   const [ready, setReady] = useState<boolean | null>(null)
+  // A SendWia test key delivers nothing: only the owner's own test contact may be started.
+  const [testMode, setTestMode] = useState(false)
   const [kind, setKind] = useState<KindFilter>('all')
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<number[]>([])
@@ -370,7 +308,10 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
   const [numbers, setNumbers] = useState<{ id: number; name: string }[]>([])
   // A number's id, or 'all' for every connected number in turn (the default with several numbers).
   const [fromId, setFromId] = useState<number | 'all' | null>(null)
-  // Promotional / product photos to send after the first message
+  // WhatsApp: the Meta-approved template that opens each chat, and what fills its variables.
+  const [template, setTemplate] = useState<TemplateView | null>(null)
+  const [inputs, setInputs] = useState<VariableInput[]>([])
+  // Product photos the AI sends when a lead replies and asks for them
   const [images, setImages] = useState<AttachedImage[]>([])
   const [zoomImage, setZoomImage] = useState<string | null>(null)
   const [isDragging, setIsDragging] = useState(false)
@@ -394,7 +335,7 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
     for (const item of newItems) {
       if (!item.file) continue
       try {
-        const url = await uploadSingleImage(item.file)
+        const url = await uploadImage(item.file)
         setImages((prev) =>
           prev.map((img) => (img.id === item.id ? { ...img, url, status: 'ready' } : img)),
         )
@@ -417,7 +358,7 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
     if (!item || !item.file) return
     setImages((prev) => prev.map((img) => (img.id === id ? { ...img, status: 'uploading', error: undefined } : img)))
     try {
-      const url = await uploadSingleImage(item.file)
+      const url = await uploadImage(item.file)
       setImages((prev) => prev.map((img) => (img.id === id ? { ...img, url, status: 'ready' } : img)))
     } catch (err) {
       const isFailedFetch = err instanceof Error && err.message.toLowerCase().includes('failed to fetch')
@@ -454,7 +395,7 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
       if (img.url) {
         urls.push(img.url)
       } else if (img.file) {
-        const url = await uploadSingleImage(img.file)
+        const url = await uploadImage(img.file)
         img.url = url
         img.status = 'ready'
         urls.push(url)
@@ -462,6 +403,11 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
     }
     return urls
   }
+
+  const pickTemplate = useCallback((next: TemplateView | null, keepInputs = false) => {
+    setTemplate(next)
+    if (!keepInputs) setInputs(next ? defaultInputs(next) : [])
+  }, [])
 
   const loadCandidates = useCallback(async (): Promise<Candidate[]> => {
     const res = await fetch(cfg.candidates)
@@ -478,7 +424,8 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
     if (channel === 'email') {
       setReady(Boolean(data?.configured))
     } else {
-      const wa = await fetch('/api/wa-accounts')
+      const [wa, connection] = await Promise.all([fetch('/api/wa-accounts'), fetch('/api/whatsapp/connection')])
+      if (connection.ok) setTestMode(Boolean(((await connection.json()) as { testMode?: boolean }).testMode))
       if (wa.ok) {
         const connected = ((await wa.json()) as { id: number; name: string; status: string }[]).filter((a) => a.status === 'connected')
         setReady(connected.length > 0)
@@ -542,6 +489,8 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
 
   const allVisibleSelected = visible.length > 0 && visible.every((c) => selected.includes(c.id))
   const briefReady = brief.trim().length >= 20
+  const templateBlocker =
+    channel === 'email' ? null : !template ? 'Pilih template pesan pembuka dulu.' : !inputsReady(inputs) ? 'Isi semua variabel template dulu.' : null
 
   function toggle(id: number) {
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
@@ -555,7 +504,7 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
 
   async function tryOpener() {
     const lead = selectedLeads[0]
-    if (!lead) return
+    if (!lead || !('preview' in cfg)) return
     setBusy('preview')
     setMessage(null)
     setPreview(null)
@@ -576,6 +525,8 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
   }
 
   async function start(leadIds: number[] = selected): Promise<boolean> {
+    const opener: { templateId: number; variables: VariableSource[] } | null =
+      channel === 'whatsapp' && template ? { templateId: template.id, variables: variableSources(inputs) } : null
     setBusy('start')
     setMessage(null)
     try {
@@ -591,7 +542,7 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
           leadIds,
           instructions: brief,
           images: imageUrls,
-          ...(channel === 'whatsapp' && numbers.length > 1 ? { waAccountId: fromId } : {}),
+          ...(channel === 'whatsapp' ? { ...opener, waAccountId: fromId } : {}),
         }),
       })
       const data = await readJson<{ queued?: number; skipped?: number }>(res)
@@ -638,6 +589,8 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
       // Send the test right away when everything is in place; otherwise say what is missing.
       if (!ready) {
         setTestMessage({ ok: false, text: `${data.name} ditambahkan, tapi belum bisa dikirim: ${cfg.notReady}` })
+      } else if (templateBlocker) {
+        setTestMessage({ ok: false, text: `${data.name} ditambahkan dan dipilih. ${templateBlocker} Lalu klik ${cfg.title}.` })
       } else if (!briefReady) {
         setTestMessage({ ok: false, text: `${data.name} ditambahkan dan dipilih. Tulis arahan untuk AI di bawah, lalu klik ${cfg.title}.` })
       } else if (await start([data.id])) {
@@ -669,15 +622,18 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
 
   const startBlocker = !ready
     ? cfg.notReady
-    : !briefReady
-      ? 'Tulis arahan untuk AI dulu.'
-      : selected.length === 0
-        ? 'Pilih minimal satu lead.'
-        : hasUploading
-          ? 'Mohon tunggu foto selesai diunggah...'
-          : hasUploadError
-            ? 'Ada foto yang gagal diunggah. Hapus atau coba lagi.'
-            : null
+    : (templateBlocker ??
+      (!briefReady
+        ? 'Tulis arahan untuk AI dulu.'
+        : selected.length === 0
+          ? 'Pilih minimal satu lead.'
+          : hasUploading
+            ? 'Mohon tunggu foto selesai diunggah...'
+            : hasUploadError
+              ? 'Ada foto yang gagal diunggah. Hapus atau coba lagi.'
+              : testMode && selected.some((id) => id !== testLead?.id)
+                ? 'API key SendWia masih Mode Uji. Pakai "Tes ke nomor sendiri", atau ganti ke kunci Mode Live untuk menghubungi lead.'
+                : null))
 
   return (
     <section className="space-y-5 rounded-2xl bg-paper p-5 shadow-sm">
@@ -692,12 +648,12 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
                 <>
                   {' · '}
                   <span className="font-semibold text-rose-600">
-                    {status.failed} gagal ({channel === 'whatsapp' ? 'nomor bukan WA' : 'gagal kirim'})
+                    {status.failed} gagal
                   </span>
                 </>
               )}
               {status.paused ? (
-                <span className="font-semibold text-red-600"> · Dijeda</span>
+                <span className="font-semibold text-red-600"> · Dijeda{channel === 'whatsapp' && status.pauseReason ? `: ${status.pauseReason}` : ''}</span>
               ) : status.cappedUntil ? (
                 <span className="font-semibold text-amber-700">
                   {' '}
@@ -830,7 +786,7 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
                 <p className="text-xs text-slate-500">
                   {channel === 'email'
                     ? 'Email-mu ditambahkan sebagai lead uji. AI mengirim email pembuka ke sana; balas emailnya untuk mencoba balasan AI.'
-                    : 'Nomormu ditambahkan sebagai lead uji. AI mengirim pesan pembuka ke nomor itu; balas dari HP-mu untuk mencoba balasan AI. Pakai nomor selain nomor WA yang tersambung.'}{' '}
+                    : 'Nomormu ditambahkan sebagai lead uji. Template pembuka dikirim ke nomor itu (dikenai biaya seperti pesan biasa); balas dari HP-mu untuk mencoba balasan AI. Pakai nomor selain nomor WA yang tersambung.'}{' '}
                   Menambah kontak yang sama lagi akan mengulang tesnya dari awal.
                 </p>
                 <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
@@ -928,12 +884,61 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
         </div>
       </div>
 
+      {channel === 'whatsapp' && (
+        <div className="space-y-3">
+          <div>
+            <h3 className="text-sm font-semibold">3. Template pesan pembuka</h3>
+            <p className="text-xs text-slate-500">
+              Meta mewajibkan pesan pertama memakai template yang sudah disetujui. Buat template baru di SendWia, menu Templates.
+            </p>
+          </div>
+          {numbers.length > 1 && (
+            <div className="flex items-center gap-2 text-sm">
+              <span className="font-semibold">Kirim dari</span>
+              <span className="w-64">
+                <Select
+                  ariaLabel="Nomor WhatsApp pengirim"
+                  value={String(fromId ?? '')}
+                  onChange={(value) => setFromId(value === 'all' ? 'all' : Number(value))}
+                  options={[
+                    { value: 'all', label: `Semua nomor (${numbers.length}, bergantian)` },
+                    ...numbers.map((n) => ({ value: String(n.id), label: n.name })),
+                  ]}
+                />
+              </span>
+            </div>
+          )}
+          {ready === false ? (
+            <p className="text-xs text-slate-500">{cfg.notReady}</p>
+          ) : (
+            <TemplatePicker
+              from={fromId}
+              senders={numbers.map((n) => n.id).join(',')}
+              template={template}
+              onPick={pickTemplate}
+              inputs={inputs}
+              onInputs={setInputs}
+              leads={selectedLeads}
+            />
+          )}
+        </div>
+      )}
+
       <div className="space-y-2">
         <label className="block space-y-1.5">
-          <span className="text-sm font-semibold">3. Arahan untuk AI</span>
+          <span className="text-sm font-semibold">{channel === 'whatsapp' ? '4. Arahan untuk balasan AI' : '3. Arahan untuk AI'}</span>
           <span className="block text-xs text-slate-500">
-            Tulis siapa kamu, apa yang ditawarkan, tujuannya, dan gaya bahasanya. AI hanya memakai fakta dari sini, untuk {cfg.opener}{' '}
-            maupun balasan ke lead dalam batch ini.
+            {channel === 'whatsapp' ? (
+              <>
+                Dipakai AI saat lead membalas template pembuka. Tulis siapa kamu, apa yang ditawarkan, tujuannya, dan gaya bahasanya. AI hanya
+                memakai fakta dari sini untuk membalas lead dalam batch ini.
+              </>
+            ) : (
+              <>
+                Tulis siapa kamu, apa yang ditawarkan, tujuannya, dan gaya bahasanya. AI hanya memakai fakta dari sini, untuk {cfg.opener}{' '}
+                maupun balasan ke lead dalam batch ini.
+              </>
+            )}
           </span>
           <textarea
             value={brief}
@@ -949,7 +954,7 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
               <div>
                 <span className="text-sm font-semibold text-slate-800">Foto produk atau foto promosi (multi image)</span>
                 <span className="block text-xs text-slate-500">
-                  Upload satu atau beberapa foto produk, katalog, atau flyer promo untuk dikirimkan otomatis ke nomor WhatsApp lead setelah pesan pembuka.
+                  Upload foto produk, katalog, atau flyer promo. Foto tidak ikut pesan pembuka: AI mengirimnya saat lead membalas dan memintanya.
                 </span>
               </div>
               {images.length > 0 && (
@@ -999,7 +1004,7 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
                   Klik untuk upload foto produk / promosi (bisa multi-foto)
                 </span>
                 <span className="mt-0.5 text-xs text-slate-500">
-                  atau tarik & lepas file gambar ke sini (JPG, PNG, WebP hingga 10MB per foto)
+                  atau tarik & lepas file gambar ke sini (JPG atau PNG, maksimal 5 MB per foto; format lain diubah ke JPG)
                 </span>
               </div>
             ) : (
@@ -1107,29 +1112,15 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
         )}
 
         <div className="flex flex-wrap items-center gap-3">
-          {channel === 'whatsapp' && numbers.length > 1 && (
-            <label className="flex items-center gap-2 text-sm">
-              <span className="font-semibold">Kirim dari</span>
-              <span className="w-64">
-                <Select
-                  ariaLabel="Nomor WhatsApp pengirim"
-                  value={String(fromId ?? '')}
-                  onChange={(value) => setFromId(value === 'all' ? 'all' : Number(value))}
-                  options={[
-                    { value: 'all', label: `Semua nomor (${numbers.length}, bergantian)` },
-                    ...numbers.map((n) => ({ value: String(n.id), label: n.name })),
-                  ]}
-                />
-              </span>
-            </label>
+          {channel === 'email' && (
+            <button
+              onClick={tryOpener}
+              disabled={busy !== null || selectedLeads.length === 0 || !briefReady}
+              className="rounded-xl border border-amber-500 px-4 py-2.5 text-sm font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50"
+            >
+              {busy === 'preview' ? 'AI menulis...' : `Coba ${cfg.opener}`}
+            </button>
           )}
-          <button
-            onClick={tryOpener}
-            disabled={busy !== null || selectedLeads.length === 0 || !briefReady}
-            className="rounded-xl border border-amber-500 px-4 py-2.5 text-sm font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-50"
-          >
-            {busy === 'preview' ? 'AI menulis...' : `Coba ${cfg.opener}`}
-          </button>
           <button
             onClick={() => start()}
             disabled={busy !== null || startBlocker !== null}
@@ -1139,6 +1130,12 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
           </button>
           {startBlocker && <span className="text-xs text-slate-500">{startBlocker}</span>}
         </div>
+        {channel === 'whatsapp' && (
+          <p className="text-xs text-slate-500">
+            Setiap pesan pembuka dikenai biaya. Aturan Meta: kirim hanya ke orang yang sudah setuju dihubungi (opt-in); nomor yang banyak diblokir atau
+            dilaporkan bisa dibatasi.
+          </p>
+        )}
 
         {message && <p className={`text-sm ${message.ok ? 'text-emerald-600' : 'text-red-600'}`}>{message.text}</p>}
 
@@ -1153,23 +1150,6 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
               {preview.subject && <div className="mb-2 border-b border-amber-200 pb-2 font-semibold">Subjek: {preview.subject}</div>}
               {preview.text}
             </div>
-            {channel === 'whatsapp' && images.length > 0 && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3">
-                <span className="mb-2 block text-xs font-semibold text-amber-900">
-                  Foto produk/promosi yang akan dikirim ({images.length} foto):
-                </span>
-                <div className="flex gap-2 overflow-x-auto pb-1">
-                  {images.map((img) => (
-                    <img
-                      key={img.id}
-                      src={img.preview}
-                      alt={img.name}
-                      className="h-16 w-16 shrink-0 rounded-lg border border-amber-200 object-cover"
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
         )}
       </div>

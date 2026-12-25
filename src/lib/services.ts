@@ -5,22 +5,23 @@ import { emailConfigKey, resolveEmailConfig } from '@/lib/email/config'
 import { createSmtpSender, type EmailSender } from '@/lib/email/sender'
 import { createPlacesClient } from '@/lib/places/client'
 import type { PlacesClient } from '@/lib/places/types'
-import { createWhatsAppClient, type WhatsAppClient } from '@/lib/whatsapp/client'
+import type { SendwiaApi } from '@/lib/sendwia/api'
+import { SendwiaWhatsApp } from '@/lib/sendwia/client'
+import { getSendwiaApi } from '@/lib/sendwia/config'
+import type { WhatsAppClient } from '@/lib/whatsapp/client'
 
-let cachedWa: WhatsAppClient | null = null
+const waCache = new WeakMap<Db, { api: SendwiaApi; client: WhatsAppClient }>()
 
-export function getWhatsAppClient(): WhatsAppClient {
-  if (cachedWa) return cachedWa
-  const phoneNumberId = process.env.WA_PHONE_NUMBER_ID ?? ''
-  const accessToken = process.env.WA_ACCESS_TOKEN ?? ''
-  const graphVersion = process.env.WA_GRAPH_VERSION ?? 'v23.0'
-
-  cachedWa = createWhatsAppClient({
-    phoneNumberId,
-    accessToken,
-    graphVersion,
-  })
-  return cachedWa
+/** WhatsApp of a workspace through its own SendWia key; null until one is saved. */
+export function getWhatsAppClient(db: Db): WhatsAppClient | null {
+  const api = getSendwiaApi(db)
+  if (!api) return null
+  let cached = waCache.get(db)
+  if (cached?.api !== api) {
+    cached = { api, client: new SendwiaWhatsApp(db, api) }
+    waCache.set(db, cached)
+  }
+  return cached.client
 }
 
 const aiCache = new Map<string, AiResponder>()

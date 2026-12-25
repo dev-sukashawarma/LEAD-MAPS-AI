@@ -201,16 +201,15 @@ namespace BotPencariBuyer
             psi.RedirectStandardError = true;
             var env = psi.EnvironmentVariables;
             // Keys come from Pengaturan -> Kunci API; never pick up variables from the PC.
-            foreach (var k in new[] { "GOOGLE_PLACES_API_KEY", "AI_API_KEY", "AI_BASE_URL", "AI_MODEL", "AI_PROVIDER", "NODE_OPTIONS" }) env.Remove(k);
+            foreach (var k in new[] { "GOOGLE_PLACES_API_KEY", "AI_API_KEY", "AI_BASE_URL", "AI_MODEL", "AI_PROVIDER", "SENDWIA_BASE_URL", "NODE_OPTIONS" }) env.Remove(k);
             env["NODE_ENV"] = "production";
             env["NEXT_TELEMETRY_DISABLED"] = "1";
             env["DATABASE_PATH"] = Path.Combine(dataDir, "leadmap.db");
-            env["WA_SESSION_DIR"] = Path.Combine(dataDir, "wa-session");
             env["UPLOADS_DIR"] = Path.Combine(dataDir, "uploads");
-            env["MEDIA_DIR"] = Path.Combine(dataDir, "media");
             env["APP_USERNAME"] = login.Username;
             env["APP_PASSWORD"] = login.Password;
             env["AUTH_SECRET"] = login.Secret;
+            env["DATA_SECRET"] = DataSecret();
             env["APP_URL"] = "http://localhost:" + port;
             env["PORT"] = port.ToString();
             env["HOSTNAME"] = "127.0.0.1";
@@ -354,6 +353,22 @@ namespace BotPencariBuyer
         }
 
         /**
+         * Seals the saved API keys and mailbox password. Unlike login.Secret it survives a new password or a
+         * login reset, so nobody has to type their keys again. Starts as the login secret that sealed them so far.
+         */
+        string DataSecret()
+        {
+            var file = Path.Combine(dataDir, "data-secret.txt");
+            if (File.Exists(file))
+            {
+                var saved = File.ReadAllText(file).Trim();
+                if (saved.Length > 0) return saved;
+            }
+            File.WriteAllText(file, login.Secret);
+            return login.Secret;
+        }
+
+        /**
          * New password (and optionally username) without asking for the old one: whoever can use this
          * Windows account already has the data. Restarts so the server and worker use the new login.
          */
@@ -428,7 +443,7 @@ namespace BotPencariBuyer
             var auto = Environment.GetEnvironmentVariable("BPB_UPDATE_AUTOINSTALL") == "1";
             if (!auto)
             {
-                var answer = MessageBox.Show("Versi baru " + pendingVersion + " siap dipasang.\n\nAplikasi akan tertutup dan terbuka lagi sendiri dalam beberapa detik. Data, WhatsApp dan login tidak berubah.\n\nPasang sekarang?",
+                var answer = MessageBox.Show("Versi baru " + pendingVersion + " siap dipasang.\n\nAplikasi akan tertutup dan terbuka lagi sendiri dalam beberapa detik. Data dan login tidak berubah.\n\nPasang sekarang?",
                     Program.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Information);
                 if (answer != DialogResult.Yes) return;
             }
