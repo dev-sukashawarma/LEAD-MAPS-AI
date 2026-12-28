@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { pollWhileVisible } from '@/lib/poll'
 import { useConfirm } from '@/components/confirm-dialog'
 import type { ChatgercepView } from '@/lib/chatgercep/connection'
@@ -126,6 +126,8 @@ export function WaAccountsCard() {
   const [accounts, setAccounts] = useState<WaAccountView[] | null>(null)
   // Our number whose leads ChatGercep answers: nothing is sent through SendWia there after the opener.
   const [chatgercepId, setChatgercepId] = useState<number | null>(null)
+  // Admin only: once refused, a login does not ask again on every poll.
+  const askChatgercep = useRef(true)
   const [busy, setBusy] = useState<number | 'connect' | 'refresh' | 'disconnect' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [apiKey, setApiKey] = useState('')
@@ -137,10 +139,11 @@ export function WaAccountsCard() {
 
   const load = useCallback(async () => {
     try {
-      const [conn, list, cg] = await Promise.all([fetch('/api/whatsapp/connection'), fetch('/api/wa-accounts'), fetch('/api/chatgercep/connection')])
+      const [conn, list, cg] = await Promise.all([fetch('/api/whatsapp/connection'), fetch('/api/wa-accounts'), askChatgercep.current ? fetch('/api/chatgercep/connection') : null])
       if (conn.ok) setConnection(await conn.json())
       if (list.ok) setAccounts(await list.json())
-      if (cg.ok) setChatgercepId(((await cg.json()) as ChatgercepView).accountId)
+      if (cg?.status === 403) askChatgercep.current = false
+      if (cg?.ok) setChatgercepId(((await cg.json()) as ChatgercepView).accountId)
     } catch {
       // Offline for a moment: the next poll tries again.
     }

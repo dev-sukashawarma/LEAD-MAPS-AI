@@ -10,7 +10,7 @@ const secondaryClass = 'rounded-xl border border-slate-200 px-3 py-1.5 text-sm f
 const inputClass =
   'w-full rounded-xl border border-slate-200 bg-paper px-3.5 py-2 text-sm outline-none focus:border-amber-400 focus:ring-4 focus:ring-amber-100'
 
-/** Connects ChatGercep, which answers the leads of one number over its linked device instead of the AI here. */
+/** Connects ChatGercep, which answers the leads of one number over its linked device instead of the AI here. Admin only: other logins see nothing. */
 export function ChatgercepCard() {
   const [view, setView] = useState<ChatgercepView | null>(null)
   const [busy, setBusy] = useState<'connect' | 'check' | 'disconnect' | null>(null)
@@ -21,20 +21,31 @@ export function ChatgercepCard() {
   const [replacing, setReplacing] = useState(false)
   const { dialog, confirm } = useConfirm()
 
+  // False when this login may not use the feature.
   const load = useCallback(async (method: 'GET' | 'POST') => {
     try {
       const res = await fetch(API, { method })
       if (res.ok) setView(await res.json())
+      return res.status !== 403
     } catch {
       // Offline for a moment: the next look tries again.
+      return true
     }
   }, [])
 
   // Shows what is saved at once, asks ChatGercep whether the number is ready, then follows what the worker reports.
   useEffect(() => {
-    load('GET').then(() => load('POST'))
-    const stopPolling = pollWhileVisible(() => load('GET'), 15_000)
-    return () => stopPolling()
+    let stopPolling: (() => void) | undefined
+    let closed = false
+    load('GET').then((allowed) => {
+      if (!allowed || closed) return
+      load('POST')
+      stopPolling = pollWhileVisible(() => load('GET'), 15_000)
+    })
+    return () => {
+      closed = true
+      stopPolling?.()
+    }
   }, [load])
 
   async function call(what: NonNullable<typeof busy>, method: string, body?: unknown): Promise<boolean> {
@@ -80,7 +91,7 @@ export function ChatgercepCard() {
     if (ok) await call('disconnect', 'DELETE')
   }
 
-  if (!view) return <section className="h-24 animate-pulse rounded-2xl bg-paper shadow-sm" />
+  if (!view) return null
 
   const problem = view.connected && (view.accountId === null || view.error !== null)
 

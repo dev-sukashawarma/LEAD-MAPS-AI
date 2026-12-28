@@ -8,7 +8,8 @@ import { testDb } from '../helpers/db'
 import { stubLogin } from '../helpers/env'
 import { linkWhatsApp } from '../helpers/wa'
 
-const session = vi.hoisted(() => ({ db: null as unknown }))
+const session = vi.hoisted(() => ({ db: null as unknown, admin: true }))
+vi.mock('@/lib/auth/current-user', () => ({ isAdmin: async () => session.admin }))
 vi.mock('@/lib/db/client', async (original) => ({ ...(await original<typeof import('@/lib/db/client')>()), getDb: async () => session.db }))
 
 let db: Db
@@ -16,6 +17,7 @@ let chatgercep: ReturnType<typeof fakeChatgercep>
 beforeEach(() => {
   stubLogin()
   session.db = db = testDb()
+  session.admin = true
   chatgercep = fakeChatgercep()
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
@@ -30,6 +32,19 @@ const save = async (key: unknown = CHATGERCEP_TEST_KEY, url: unknown = 'https://
   read(await PUT(new Request('http://localhost/api/chatgercep/connection', { method: 'PUT', body: JSON.stringify({ url, key }) })))
 
 describe('/api/chatgercep/connection', () => {
+  it('is closed to every login but the admin', async () => {
+    linkChatgercep(db)
+    const before = getSettings(db).chatgercep
+    session.admin = false
+    const refused = { status: 403, json: { error: 'Fitur ini khusus admin' } }
+    expect(await read(await GET())).toEqual(refused)
+    expect(await read(await POST())).toEqual(refused)
+    expect(await save()).toEqual(refused)
+    expect(await read(await DELETE())).toEqual(refused)
+    expect(getSettings(db).chatgercep).toEqual(before)
+    expect(chatgercep.requests).toEqual([])
+  })
+
   it('starts with the usual address and nothing connected', async () => {
     expect(await read(await GET())).toEqual({
       status: 200,
