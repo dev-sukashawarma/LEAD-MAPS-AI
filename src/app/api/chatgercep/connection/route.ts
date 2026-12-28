@@ -1,0 +1,44 @@
+import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { CHATGERCEP_KEY, ChatgercepError, chatgercepUrl } from '@/lib/chatgercep/client'
+import { chatgercepView, checkChatgercep, connectChatgercep, disconnectChatgercep } from '@/lib/chatgercep/connection'
+import { getDb } from '@/lib/db/client'
+
+export async function GET() {
+  return NextResponse.json(chatgercepView(await getDb()))
+}
+
+const schema = z.object({
+  url: z.string().trim().max(200),
+  key: z.string().trim().regex(CHATGERCEP_KEY, 'Kunci ChatGercep diawali cgk_. Salin lengkap dari halaman nomor di ChatGercep.'),
+})
+
+/** Checks and saves the ChatGercep key. A number that is not ready yet is saved too, with the reason as a warning. */
+export async function PUT(req: Request) {
+  const parsed = schema.safeParse(await req.json().catch(() => null))
+  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Data tidak valid' }, { status: 400 })
+  const url = chatgercepUrl(parsed.data.url)
+  if (!url) return NextResponse.json({ error: 'Alamat ChatGercep harus diawali https://' }, { status: 400 })
+  const db = await getDb()
+  try {
+    await connectChatgercep(db, url, parsed.data.key)
+  } catch (err) {
+    // A refused key is the user's input; anything else is ChatGercep being unreachable.
+    const status = err instanceof ChatgercepError && err.code !== 'kunci_tidak_sah' ? 502 : 400
+    return NextResponse.json({ error: err instanceof Error ? err.message : 'Gagal menghubungi ChatGercep' }, { status })
+  }
+  return NextResponse.json(chatgercepView(db))
+}
+
+/** "Cek ulang": asks ChatGercep whether the number is ready now. */
+export async function POST() {
+  const db = await getDb()
+  await checkChatgercep(db)
+  return NextResponse.json(chatgercepView(db))
+}
+
+export async function DELETE() {
+  const db = await getDb()
+  disconnectChatgercep(db)
+  return NextResponse.json(chatgercepView(db))
+}

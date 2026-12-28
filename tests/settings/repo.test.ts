@@ -52,6 +52,7 @@ describe('publicSettings', () => {
       googlePlacesApiKeyEnc: 'v1:SEALED-places',
       sendwiaApiKeyEnc: 'v1:SEALED-sendwia',
       sendwiaWebhook: { id: 'wbs_1', url: 'https://app.example/api/webhook/sendwia/main', secretEnc: 'v1:SEALED-webhook' },
+      chatgercep: { url: 'https://chatgercep.com', keyEnc: 'v1:SEALED-chatgercep', wa: '628111', label: 'Toko' },
     }
     const shown = publicSettings(updateSettings(db, { ...secrets, dailyCap: 7, sendwiaLastError: 'Saldo tidak cukup' }))
     expect(JSON.stringify(shown)).not.toMatch(/SEALED|wbs_1/)
@@ -59,8 +60,8 @@ describe('publicSettings', () => {
     expect(shown).toMatchObject({ dailyCap: 7, sendwiaLastError: 'Saldo tidak cukup' })
   })
 
-  it('does not let the settings form write SendWia fields', () => {
-    for (const patch of [{ sendwiaApiKeyEnc: 'x' }, { sendwiaWebhook: null }, { sendwiaInboundSince: 0 }]) {
+  it('does not let the settings form write SendWia or ChatGercep fields', () => {
+    for (const patch of [{ sendwiaApiKeyEnc: 'x' }, { sendwiaWebhook: null }, { sendwiaInboundSince: 0 }, { chatgercep: null }, { chatgercepLastError: 'x' }]) {
       expect(settingsPatchSchema.safeParse(patch).success).toBe(false)
     }
     expect(settingsPatchSchema.safeParse({ splitReplies: true }).success).toBe(true)

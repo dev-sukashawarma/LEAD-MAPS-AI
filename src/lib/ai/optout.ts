@@ -25,6 +25,9 @@ const PHRASES = [
   'stop wa',
   'jangan kirim',
   'jangan hubungi',
+  'jangan chat',
+  'jangan wa ',
+  'jangan ganggu',
   'tidak usah kirim',
   'tolong hapus',
   'hapus nomor',
@@ -34,7 +37,8 @@ const PHRASES = [
 ]
 
 export function isOptOut(text: string): boolean {
-  const normalized = text.trim().toLowerCase()
+  // "Stop." and "STOP!!" mean the same as "stop".
+  const normalized = text.trim().toLowerCase().replace(/[\s.,!?]+$/, '')
   if (!normalized) return false
 
   // Check exact words or single-word matches
@@ -47,7 +51,7 @@ export function isOptOut(text: string): boolean {
   }
 
   // Check if message is essentially just a short opt-out like "please stop"
-  if (/^(please\s+)?(stop|unsubscribe|cancel|berhenti)(\s+please)?$/i.test(normalized)) {
+  if (/^(please\s+|tolong\s+)?(stop|unsubscribe|cancel|berhenti)(\s+(please|ya|aja|saja|dong|kak|pak|bu|min|mas|mbak))*$/i.test(normalized)) {
     return true
   }
 

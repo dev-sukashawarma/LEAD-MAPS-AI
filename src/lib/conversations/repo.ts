@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, inArray, max, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, max, sql } from 'drizzle-orm'
+import { pauseForManualReply } from '@/lib/chatgercep/handoff'
 import type { Db } from '@/lib/db/client'
 import {
   conversations,
@@ -19,7 +20,7 @@ export const REPLY_WINDOW_MS = 24 * 60 * 60_000
 export type NewMessage = {
   conversationId: number
   direction: 'in' | 'out'
-  author: 'lead' | 'ai' | 'human' | 'template'
+  author: Message['author']
   body: string
   mediaUrl?: string | null
   waMessageId?: string | null
@@ -47,6 +48,14 @@ export type ConversationListItem = Conversation & {
  */
 export function waitingForHuman(needsHuman: boolean, lastDirection: 'in' | 'out' | undefined, aiReplyPending: boolean): boolean {
   return needsHuman || (lastDirection === 'in' && !aiReplyPending)
+}
+
+/**
+ * Chats ChatGercep answers: waiting for its answer is not yet waiting for a person. The worker flags the chat when
+ * that takes too long (watchHandedChats), and an answer reported before its question does not confuse this.
+ */
+function needsPerson(conv: Pick<Conversation, 'needsHuman' | 'handledBy'>, lastDirection: 'in' | 'out' | undefined, aiReplyPending: () => boolean): boolean {
+  return conv.handledBy === 'chatgercep' ? conv.needsHuman : waitingForHuman(conv.needsHuman, lastDirection, aiReplyPending())
 }
 
 function hasPendingAiReply(db: Db, conversationId: number): boolean {
@@ -121,8 +130,13 @@ export function isWithinReplyWindow(conv: Pick<Conversation, 'lastInboundAt'>, n
  * Whether a free reply can go out now. Meta's 24 hours bind the official route; the linked device, like the phone
  * itself, may answer later too. Neither may write to someone who never replied: that takes a template.
  */
-export function canReplyNow(db: Db, conv: Pick<Conversation, 'lastInboundAt' | 'waAccountId'>, now: Date): boolean {
-  return isWithinReplyWindow(conv, now) || (conv.lastInboundAt !== null && replyLinkReady(db, conv.waAccountId))
+export function canReplyNow(
+  db: Db,
+  conv: Pick<Conversation, 'lastInboundAt' | 'waAccountId'>,
+  now: Date,
+  linkReady: (id: number | null) => boolean = (id) => replyLinkReady(db, id),
+): boolean {
+  return isWithinReplyWindow(conv, now) || (conv.lastInboundAt !== null && linkReady(conv.waAccountId))
 }
 
 export function setConversationMode(db: Db, id: number, mode: 'ai' | 'human', now: Date = new Date()): void {
@@ -206,13 +220,30 @@ export function listConversations(db: Db, now: Date = new Date()): ConversationL
       .all()
       .map((m) => [m.conversationId, m]),
   )
+  // SendWia can report ChatGercep's answer before the question it answers; show what was written last.
+  const answered = rows.flatMap(({ conversation: c }) => (c.handledBy === 'chatgercep' && lastByConv.get(c.id)?.direction === 'in' ? [c.id] : []))
+  if (answered.length > 0) {
+    for (const m of db
+      .select({ conversationId: messages.conversationId, body: messages.body, direction: messages.direction, at: max(messages.createdAt) })
+      .from(messages)
+      .innerJoin(conversations, eq(messages.conversationId, conversations.id))
+      .where(and(inArray(messages.conversationId, answered), eq(messages.author, 'chatgercep'), gt(messages.createdAt, conversations.lastInboundAt)))
+      .groupBy(messages.conversationId)
+      .all()) lastByConv.set(m.conversationId, m)
+  }
   const pendingConvs = new Set(
     db.select({ payload: jobs.payload }).from(jobs).where(eq(jobs.status, 'pending')).all().map((j) => j.payload.conversationId),
   )
+  // Asked once per number, not once per chat.
+  const links = new Map<number | null, boolean>()
+  const linkReady = (id: number | null) => {
+    if (!links.has(id)) links.set(id, replyLinkReady(db, id))
+    return links.get(id)!
+  }
   return rows.map(({ conversation, lead }) => {
     const last = lastByConv.get(conversation.id)
-    const waiting = waitingForHuman(conversation.needsHuman, last?.direction, pendingConvs.has(conversation.id))
-    const open = canReplyNow(db, conversation, now)
+    const waiting = needsPerson(conversation, last?.direction, () => pendingConvs.has(conversation.id))
+    const open = canReplyNow(db, conversation, now, linkReady)
     return {
       ...conversation,
       leadName: lead.name,
@@ -225,6 +256,18 @@ export function listConversations(db: Db, now: Date = new Date()): ConversationL
       waAccountName: nameOf(conversation.waAccountId),
     }
   })
+}
+
+/**
+ * In the order of writing. What SendWia reported in a chat ChatGercep answers can come out of order, so those
+ * messages are sorted by its clock; messages of this app, which has another clock, keep their place.
+ */
+function inOrder(conv: Conversation, list: Message[]): Message[] {
+  if (conv.handledBy !== 'chatgercep') return list
+  const reported = (m: Message) => m.author === 'lead' || m.author === 'chatgercep'
+  const sorted = list.filter(reported).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id - b.id)
+  let next = 0
+  return list.map((m) => (reported(m) ? sorted[next++] : m))
 }
 
 export function getConversationDetail(
@@ -248,9 +291,9 @@ export function getConversationDetail(
     .all()
   return {
     ...row,
-    messages: list,
+    messages: inOrder(row.conversation, list),
     canReply: row.lead.status === 'active' && open,
-    needsReply: open && row.lead.status === 'active' && waitingForHuman(row.conversation.needsHuman, list.at(-1)?.direction, hasPendingAiReply(db, id)),
+    needsReply: open && row.lead.status === 'active' && needsPerson(row.conversation, list.at(-1)?.direction, () => hasPendingAiReply(db, id)),
   }
 }
 
@@ -261,7 +304,7 @@ export async function sendManualReply(
   body: string,
   now: Date = new Date(),
   mediaUrl?: string | null,
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<{ ok: true; warning?: string } | { ok: false; error: string }> {
   const detail = getConversationDetail(db, id, now)
   if (!detail) return { ok: false, error: 'Percakapan tidak ditemukan' }
   if (!detail.lead.phoneE164) return { ok: false, error: 'Lead tidak punya nomor' }
@@ -270,11 +313,17 @@ export async function sendManualReply(
   }
   if (!wa) return { ok: false, error: 'WhatsApp belum terhubung. Isi API key SendWia di WhatsApp AI → Kelola nomor.' }
   const from = detail.conversation.waAccountId
+  // ChatGercep must not talk over this reply. It goes out anyway when ChatGercep cannot be told.
+  const problem = detail.conversation.handledBy === 'chatgercep' ? await pauseForManualReply(db, detail.conversation, detail.lead.phoneE164) : null
+  const done = {
+    ok: true as const,
+    ...(problem ? { warning: `Balasanmu dikirim, tapi ChatGercep tidak bisa dijeda dan mungkin ikut membalas. ${problem}` } : {}),
+  }
   if (replyLinkReady(db, from)) {
     // The worker owns the linked device; it sends this within a few seconds.
     addMessage(db, { conversationId: id, direction: 'out', author: 'human', body, mediaUrl, status: 'pending' }, now)
     db.update(conversations).set({ needsHuman: false }).where(eq(conversations.id, id)).run()
-    return { ok: true }
+    return done
   }
   let messageId: string
   try {
@@ -289,7 +338,7 @@ export async function sendManualReply(
   // Someone answered by hand, so the handoff is dealt with and the AI takes the lead's next
   // message again. "Ambil Alih" is how to keep the AI out of the chat.
   db.update(conversations).set({ needsHuman: false }).where(eq(conversations.id, id)).run()
-  return { ok: true }
+  return done
 }
 
 /** A queued reply older than this is not sent any more: the chat has moved on and the owner sees it failed. */

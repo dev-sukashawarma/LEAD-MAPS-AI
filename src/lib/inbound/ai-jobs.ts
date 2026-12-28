@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, gte, lt, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, gte, isNull, lt, sql } from 'drizzle-orm'
 import { isOptOut, optOutConfirmation } from '@/lib/ai/optout'
 import type { AiResponder } from '@/lib/ai/responder'
 import { addMessage, canReplyNow, flagNeedsHuman } from '@/lib/conversations/repo'
@@ -61,6 +61,8 @@ export async function processAiJobs(
       db.update(jobs).set({ status: 'done' }).where(eq(jobs.id, job.id)).run()
       continue
     }
+    // ChatGercep answers here; watchHandedChats() deals with this job.
+    if (conv.handledBy === 'chatgercep') continue
 
     const lead = db.select().from(leads).where(eq(leads.id, conv.leadId)).get()
     if (!lead || !lead.phoneE164) {
@@ -294,7 +296,7 @@ export function pruneDoneJobs(db: Db, now: Date = new Date()): number {
  *
  * Each lead message gets at most one forced retry: when the AI still chooses not to answer
  * (an away notice, an empty reply), the chat is not queued again until the lead writes anew.
- * Chats the owner took over (mode "human") are left alone.
+ * Chats the owner took over (mode "human") and chats ChatGercep answers are left alone.
  */
 export function recoverUnansweredChats(db: Db, now: Date = new Date(), maxBatch = 5): number {
   const { aiAutoReply, aiStopped, maxAiReplies } = getSettings(db)
@@ -316,7 +318,7 @@ export function recoverUnansweredChats(db: Db, now: Date = new Date(), maxBatch 
     })
     .from(conversations)
     .innerJoin(leads, eq(conversations.leadId, leads.id))
-    .where(eq(leads.status, 'active'))
+    .where(and(eq(leads.status, 'active'), isNull(conversations.handledBy)))
     .all()
 
   let queued = 0

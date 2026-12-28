@@ -12,6 +12,14 @@ describe('opt-out detection', () => {
     expect(isOptOut('cancel')).toBe(true)
   })
 
+  it.each(['Stop.', 'STOP!!', 'stop ya', 'berhenti kak', 'tolong stop', 'jangan chat lagi', 'jangan wa saya lagi', 'jangan ganggu'])('detects the everyday wording %s', (text) => {
+    expect(isOptOut(text)).toBe(true)
+  })
+
+  it.each(['boleh', 'ya boleh kak', 'stoknya ada?', 'nonstop ya bukanya?', 'berhenti langganan yang lama gimana caranya?'])('does not trigger on %s', (text) => {
+    expect(isOptOut(text)).toBe(false)
+  })
+
   it('does not trigger on normal business inquiries', () => {
     expect(isOptOut('Can you stop by our office tomorrow?')).toBe(false)
     expect(isOptOut('What is your price for charcoal?')).toBe(false)

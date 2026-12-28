@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { and, asc, count, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm'
 import { buildTemplateParams, finishCampaignIfEmpty } from '@/lib/campaigns/repo'
 import { addMessage, getOrCreateConversation } from '@/lib/conversations/repo'
+import { ChatgercepError } from '@/lib/chatgercep/client'
+import { answersFor, noteChatgercepError } from '@/lib/chatgercep/connection'
+import { openerStillDue, registerOpener, withdrawal } from '@/lib/chatgercep/handoff'
 import type { Db } from '@/lib/db/client'
 import { campaigns, conversations, leads, optOuts, outbox } from '@/lib/db/schema'
 import { getSettings, updateSettings } from '@/lib/settings/repo'
@@ -19,6 +22,9 @@ const DAY_MS = 24 * 60 * 60_000
 /** This many different leads refused in a row means something is wrong with the batch, not with them. */
 const FAILURES_BEFORE_PAUSE = 3
 const failuresInARow = new WeakMap<Db, number>()
+
+/** ChatGercep refused what it was told about one lead: look at that lead again much later. */
+const REFUSED_LEAD_WAIT_MS = 30 * 60_000
 
 export async function processOutbox(
   db: Db,
@@ -95,7 +101,7 @@ export async function processOutbox(
 
     // They may have asked to stop after they were queued, also by email or through another lead.
     if (lead.status === 'opted_out' || db.select().from(optOuts).where(eq(optOuts.phoneE164, lead.phoneE164)).get()) {
-      db.update(outbox).set({ status: 'failed', lastError: 'Lead minta berhenti dihubungi' }).where(eq(outbox.id, item.id)).run()
+      db.update(outbox).set({ status: 'failed', lastError: 'Lead minta berhenti dihubungi', ...withdrawal(item) }).where(eq(outbox.id, item.id)).run()
       finishCampaignIfEmpty(db, campaign.id)
       continue
     }
@@ -111,9 +117,38 @@ export async function processOutbox(
 
     const template = campaign.template
     if (!template) {
-      db.update(outbox).set({ status: 'failed', lastError: 'Batch lama tanpa template WhatsApp' }).where(eq(outbox.id, item.id)).run()
+      db.update(outbox).set({ status: 'failed', lastError: 'Batch lama tanpa template WhatsApp', ...withdrawal(item) }).where(eq(outbox.id, item.id)).run()
       finishCampaignIfEmpty(db, campaign.id)
       continue
+    }
+
+    // ChatGercep answers the leads of this number: it must know the opener before the lead can reply to it.
+    const senderPhone = connected.find((a) => a.id === sender)?.phone ?? null
+    const handedOver = answersFor(currentSettings, senderPhone)
+    if (handedOver) {
+      try {
+        await registerOpener(db, { item, campaign, template, lead })
+      } catch (err) {
+        if (!(err instanceof ChatgercepError)) throw err
+        // Nobody would answer this lead, so the opener waits. Nothing was sent: no attempt is used up.
+        const reason = err.message.includes('ChatGercep') ? err.message : `ChatGercep: ${err.message}`
+        const refusedKey = err.code === 'kunci_tidak_sah'
+        const wait = err.rejected ? REFUSED_LEAD_WAIT_MS : CONNECTION_HOLD_MS
+        db.update(outbox)
+          .set({ status: 'pending', lastError: reason, ...(refusedKey ? {} : { sendAfter: new Date(now.getTime() + wait) }) })
+          .where(eq(outbox.id, item.id))
+          .run()
+        noteChatgercepError(db, err.message)
+        if (refusedKey) {
+          updateSettings(db, { globalPause: true, pauseReason: `${reason.replace(/\.?$/, '.')} Ganti kuncinya di Kelola nomor, lalu lanjutkan pengiriman.` })
+          return { processed: false }
+        }
+        if (!err.rejected) holdSender(sender, CONNECTION_HOLD_MS)
+        readiness.set(sender, false) // the other numbers go on
+        continue
+      }
+      // Meanwhile the owner may have paused, or the lead asked to stop: look again next time.
+      if (!openerStillDue(db, item.id, senderPhone)) return { processed: false }
     }
 
     // Lock item
@@ -125,28 +160,40 @@ export async function processOutbox(
       const params = buildTemplateParams(campaign.variableMap, lead)
       const { messageId } = await wa.sendTemplate(lead.phoneE164, { id: template.id, params }, sender, { idempotencyKey })
 
-      // Success
-      db.update(outbox)
-        .set({ status: 'sent', waMessageId: messageId, sentAt: now, waAccountId: sender })
-        .where(eq(outbox.id, item.id))
-        .run()
+      // Success, recorded in one step: a reply can be read by the web app at any moment.
+      db.transaction((trx) => {
+        const tx = trx as unknown as Db
+        tx.update(outbox)
+          .set({
+            status: 'sent',
+            waMessageId: messageId,
+            sentAt: now,
+            waAccountId: sender,
+            // Registered on an earlier try, but answered here after all: ChatGercep must forget it.
+            ...(handedOver ? { handoffState: 'confirm' as const } : item.handoffState === 'registered' ? { handoffState: 'cancel' as const } : {}),
+          })
+          .where(eq(outbox.id, item.id))
+          .run()
 
-      db.update(leads).set({ waStatus: 'contacted' }).where(eq(leads.id, lead.id)).run()
+        tx.update(leads).set({ waStatus: 'contacted' }).where(eq(leads.id, lead.id)).run()
 
-      const conv = getOrCreateConversation(db, lead.id, now)
-      // The chat stays on the number that opened it.
-      if (sender !== null) {
-        const phone = connected.find((a) => a.id === sender)?.phone ?? null
-        db.update(conversations).set({ waAccountId: sender, waFromPhone: phone }).where(eq(conversations.id, conv.id)).run()
-      }
-      addMessage(db, {
-        conversationId: conv.id,
-        direction: 'out',
-        author: 'template',
-        body: renderTemplate(template, params),
-        waMessageId: messageId,
-        status: 'sent',
-      }, now)
+        const conv = getOrCreateConversation(tx, lead.id, now)
+        // The chat stays on the number that opened it, and with who answers there.
+        if (sender !== null) {
+          tx.update(conversations)
+            .set({ waAccountId: sender, waFromPhone: senderPhone, handledBy: handedOver ? 'chatgercep' : null })
+            .where(eq(conversations.id, conv.id))
+            .run()
+        }
+        addMessage(tx, {
+          conversationId: conv.id,
+          direction: 'out',
+          author: 'template',
+          body: renderTemplate(template, params),
+          waMessageId: messageId,
+          status: 'sent',
+        }, now)
+      })
 
       // Promo / product photos attached to this campaign do not go with the first message;
       // they are sent by the AI responder when the lead asks or agrees to see them.
@@ -165,13 +212,19 @@ export async function processOutbox(
       if (refused && item.idempotencyKey === null) {
         db.update(outbox).set({ idempotencyKey: null }).where(eq(outbox.id, item.id)).run()
       }
+      // Surely not delivered, so ChatGercep must forget it; after an uncertain try the lead may still answer it.
+      const failed = {
+        status: 'failed' as const,
+        lastError: errMsg,
+        ...(refused ? withdrawal(handedOver ? { ...item, handoffState: 'registered' } : item) : {}),
+      }
 
       if (action === 'invalid_recipient') {
-        db.update(outbox).set({ status: 'failed', lastError: errMsg }).where(eq(outbox.id, item.id)).run()
+        db.update(outbox).set(failed).where(eq(outbox.id, item.id)).run()
         db.update(leads).set({ waStatus: 'invalid' }).where(eq(leads.id, lead.id)).run()
         finishCampaignIfEmpty(db, campaign.id)
       } else if (action === 'opted_out') {
-        db.update(outbox).set({ status: 'failed', lastError: errMsg }).where(eq(outbox.id, item.id)).run()
+        db.update(outbox).set(failed).where(eq(outbox.id, item.id)).run()
         markOptedOut(db, { id: lead.id, phoneE164: lead.phoneE164 }, 'sendwia_stop', now)
         finishCampaignIfEmpty(db, campaign.id)
       } else if (action === 'pause_all') {
@@ -179,7 +232,7 @@ export async function processOutbox(
         updateSettings(db, { globalPause: true, pauseReason: errMsg })
         return { processed: false } // no extra wait: once resumed, this lead is next
       } else if (action === 'outside_window' || action === 'fail') {
-        db.update(outbox).set({ status: 'failed', lastError: errMsg }).where(eq(outbox.id, item.id)).run()
+        db.update(outbox).set(failed).where(eq(outbox.id, item.id)).run()
         finishCampaignIfEmpty(db, campaign.id)
         const failures = (failuresInARow.get(db) ?? 0) + 1
         failuresInARow.set(db, failures)
@@ -188,7 +241,7 @@ export async function processOutbox(
           updateSettings(db, { globalPause: true, pauseReason: `${failures} pesan pembuka berturut-turut ditolak. Terakhir: ${errMsg}` })
         }
       } else if (attempts >= MAX_SEND_ATTEMPTS) {
-        db.update(outbox).set({ status: 'failed', lastError: errMsg }).where(eq(outbox.id, item.id)).run()
+        db.update(outbox).set(failed).where(eq(outbox.id, item.id)).run()
         finishCampaignIfEmpty(db, campaign.id)
       } else {
         // action === 'retry': the connection or SendWia is the problem, not this lead

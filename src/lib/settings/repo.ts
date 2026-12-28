@@ -76,13 +76,17 @@ export type Settings = {
   sendwiaInboundSince: number | null
   /** Written by the worker for the "Kelola nomor" panel. */
   sendwiaLastError: string | null
+  /** ChatGercep, which answers the leads of one of our numbers; `wa` is that number in digits, keyEnc encryptSecret() output. */
+  chatgercep: { url: string; keyEnc: string; wa: string; label: string } | null
+  /** Why openers of that number wait, for the "Kelola nomor" panel. */
+  chatgercepLastError: string | null
 }
 
 /** Sealed keys stay on the server: GET /api/settings drops them. */
-export const SECRET_SETTING_KEYS = ['aiApiKeyEnc', 'googlePlacesApiKeyEnc', 'sendwiaApiKeyEnc', 'sendwiaWebhook'] as const
+export const SECRET_SETTING_KEYS = ['aiApiKeyEnc', 'googlePlacesApiKeyEnc', 'sendwiaApiKeyEnc', 'sendwiaWebhook', 'chatgercep'] as const
 
 export function publicSettings(s: Settings): Omit<Settings, (typeof SECRET_SETTING_KEYS)[number]> {
-  const { aiApiKeyEnc: _a, googlePlacesApiKeyEnc: _g, sendwiaApiKeyEnc: _s, sendwiaWebhook: _w, ...rest } = s
+  const { aiApiKeyEnc: _a, googlePlacesApiKeyEnc: _g, sendwiaApiKeyEnc: _s, sendwiaWebhook: _w, chatgercep: _c, ...rest } = s
   return rest
 }
 
@@ -152,6 +156,8 @@ export const DEFAULT_SETTINGS: Settings = {
   sendwiaWebhook: null,
   sendwiaInboundSince: null,
   sendwiaLastError: null,
+  chatgercep: null,
+  chatgercepLastError: null,
 }
 
 export const settingsPatchSchema = z

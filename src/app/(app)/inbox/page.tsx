@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react'
 import { SidePanel } from '@/components/side-panel'
 import { ChannelHeader, type ChannelPanel } from './channel-header'
 import { ChatInbox } from './chat-inbox'
+import { ChatgercepCard } from './chatgercep-card'
 import { StartChatCard } from './start-chat-card'
 import { WaAccountsCard } from './wa-accounts-card'
 
@@ -17,7 +18,10 @@ export default function WhatsAppAiPage() {
       <ChannelHeader channel="whatsapp" onOpen={setPanel} />
       <ChatInbox channel="whatsapp" />
       <SidePanel open={panel === 'account'} title="Nomor WhatsApp" onClose={close}>
-        <WaAccountsCard />
+        <div className="space-y-4">
+          <WaAccountsCard />
+          <ChatgercepCard />
+        </div>
       </SidePanel>
       <SidePanel open={panel === 'start'} title="Mulai chat AI" onClose={close}>
         <StartChatCard channel="whatsapp" />

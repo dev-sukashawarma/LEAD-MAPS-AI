@@ -1,10 +1,12 @@
 import type { AiResponder } from '@/lib/ai/responder'
 import { processHumanAlerts } from '@/lib/alerts/human'
+import { deliverHandoffs } from '@/lib/chatgercep/handoff'
 import { processManualReplies } from '@/lib/conversations/repo'
 import { processEnrichment } from '@/lib/enrich/run'
 import type { EnrichDeps } from '@/lib/enrich/website'
 import type { Db } from '@/lib/db/client'
 import { processAiJobs, pruneDoneJobs, recoverUnansweredChats } from '@/lib/inbound/ai-jobs'
+import { watchHandedChats } from '@/lib/inbound/handed-chats'
 import { readLeadPhotos } from '@/lib/inbound/photos'
 import { processLeadDetails } from '@/lib/places/details'
 import type { City, PlacesClient } from '@/lib/places/types'
@@ -78,6 +80,12 @@ export async function tick(ctx: WorkerContext): Promise<void> {
       console.error('Pruning old jobs failed:', err)
     }
   }
+  // Chats ChatGercep answers: flag the ones it left waiting. Works without an AI key and while offline.
+  try {
+    watchHandedChats(ctx.db, now)
+  } catch (err) {
+    console.error('Watching ChatGercep chats failed:', err)
+  }
   if (ctx.wa && ctx.ai) {
     if (recoveryDue) {
       try {
@@ -92,6 +100,7 @@ export async function tick(ctx: WorkerContext): Promise<void> {
   // 2. Send manual replies waiting for the linked device, then the next queued first message
   await processManualReplies(ctx.db, ctx.wa, now)
   if (ctx.wa) await processOutbox(ctx.db, ctx.wa, now)
+  await deliverHandoffs(ctx.db, now).catch((err) => console.error('Reporting openers to ChatGercep failed:', err))
 
   // Email AI: read replies about once a minute, answer them, then send queued first emails.
   // A mail server problem is recorded for the Email AI page and never stops WhatsApp.

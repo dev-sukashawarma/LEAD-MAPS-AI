@@ -1,6 +1,6 @@
 import { asc, eq, gt, max } from 'drizzle-orm'
 import type { Db } from '@/lib/db/client'
-import { conversations, emailMessages, emailThreads, leads, messages } from '@/lib/db/schema'
+import { conversations, emailMessages, emailThreads, leads, messages, type Message } from '@/lib/db/schema'
 import { getSettings, updateSettings } from '@/lib/settings/repo'
 import type { TelegramClient, TelegramUpdate } from './client'
 import { addTelegramRecipient, listTelegramRecipients, removeTelegramRecipient } from './recipients'
@@ -96,7 +96,7 @@ async function sendToAll(tg: TelegramClient, chatIds: number[], html: string): P
 type Forwardable = {
   id: number
   direction: 'in' | 'out'
-  author: 'lead' | 'ai' | 'human' | 'template'
+  author: Message['author']
   body: string
   leadName: string
   phone: string | null
@@ -112,7 +112,7 @@ export function formatForTelegram(m: Forwardable, appUrl?: string): string {
         ? `👤 <b>Kamu → ${who}</b>`
         : m.author === 'template'
           ? `📤 <b>Template → ${who}</b>`
-          : `🤖 <b>AI → ${who}</b>`
+          : `🤖 <b>${m.author === 'chatgercep' ? 'ChatGercep' : 'AI'} → ${who}</b>`
   const body = m.body.length > MAX_BODY ? `${m.body.slice(0, MAX_BODY)}…` : m.body
   const lines = [header, escapeHtml(body)]
   if (m.needsHuman) {

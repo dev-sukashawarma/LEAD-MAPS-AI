@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { uploadImage } from '@/lib/image-client'
 import { pollWhileVisible } from '@/lib/poll'
 import { Select } from '@/components/select'
+import type { ChatgercepView } from '@/lib/chatgercep/connection'
 import type { VariableSource } from '@/lib/db/schema'
 import type { TemplateView } from '@/lib/sendwia/templates'
 import { defaultInputs, inputsReady, TemplatePicker, variableSources, type VariableInput } from './template-picker'
@@ -306,6 +307,8 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
   const [testLead, setTestLead] = useState<Candidate | null>(null)
   // WhatsApp: connected numbers, and the one chosen to send from when there are several.
   const [numbers, setNumbers] = useState<{ id: number; name: string }[]>([])
+  // WhatsApp: our number whose leads ChatGercep answers; undefined while ChatGercep is not connected.
+  const [chatgercepId, setChatgercepId] = useState<number | null>()
   // A number's id, or 'all' for every connected number in turn (the default with several numbers).
   const [fromId, setFromId] = useState<number | 'all' | null>(null)
   // WhatsApp: the Meta-approved template that opens each chat, and what fills its variables.
@@ -447,6 +450,14 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
       .then((r) => r.json())
       .then((s: { aiInstructions?: string }) => setBrief((b) => b || s.aiInstructions || ''))
   }, [loadCandidates])
+
+  useEffect(() => {
+    if (channel !== 'whatsapp') return
+    fetch('/api/chatgercep/connection')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((v: ChatgercepView | null) => v?.connected && setChatgercepId(v.accountId))
+      .catch(() => {})
+  }, [channel])
 
   // Poll quickly while something is on its way, so the progress list moves without a refresh.
   const sending = Boolean(status?.recent.some((q) => q.status === 'pending' || q.status === 'sending'))
@@ -907,6 +918,15 @@ export function StartChatCard({ channel }: { channel: 'whatsapp' | 'email' }) {
                 />
               </span>
             </div>
+          )}
+          {chatgercepId !== undefined && fromId !== null && (
+            <p className="text-xs text-slate-600">
+              {fromId === chatgercepId
+                ? 'Balasan lead dijawab ChatGercep, tanpa biaya SendWia. Foto produk di bawah tidak ikut dikirim.'
+                : fromId === 'all' && numbers.some((n) => n.id === chatgercepId)
+                  ? `Balasan lead ke ${numbers.find((n) => n.id === chatgercepId)!.name} dijawab ChatGercep, tanpa biaya SendWia. Balasan ke nomor lain dijawab AI di aplikasi ini.`
+                  : 'Balasan lead dijawab AI di aplikasi ini: nomor ini bukan nomor yang terhubung ke ChatGercep.'}
+            </p>
           )}
           {ready === false ? (
             <p className="text-xs text-slate-500">{cfg.notReady}</p>

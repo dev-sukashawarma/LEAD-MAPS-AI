@@ -1,4 +1,5 @@
 import { and, asc, eq, gte, inArray, isNull, like, lte, or } from 'drizzle-orm'
+import { isOptOut } from '@/lib/ai/optout'
 import type { Db } from '@/lib/db/client'
 import {
   conversations,
@@ -89,7 +90,14 @@ function applyStatus(db: Db, ev: Extract<WaEvent, { kind: 'status' }>): boolean 
   if (current === 'delivered' || current === 'read') return false
   const reason = `${ev.error ?? 'Pesan gagal terkirim'}${ev.errorCode !== undefined ? ` (Meta ${ev.errorCode})` : ''}`
   if (msg) db.update(messages).set({ status: 'failed' }).where(eq(messages.id, msg.id)).run()
-  if (item) db.update(outbox).set({ status: 'failed', lastError: reason }).where(eq(outbox.id, item.id)).run()
+  if (item) {
+    // ChatGercep still thinks this lead got the opener.
+    const known = item.handoffState === 'confirm' || item.handoffState === 'confirmed'
+    db.update(outbox)
+      .set({ status: 'failed', lastError: reason, ...(known ? { handoffState: 'cancel' as const } : {}) })
+      .where(eq(outbox.id, item.id))
+      .run()
+  }
   const action = classifyMetaCode(ev.errorCode)
   if (action === 'invalid_recipient' && item) db.update(leads).set({ waStatus: 'invalid' }).where(eq(leads.id, item.leadId)).run()
   if (action === 'pause_all') updateSettings(db, { globalPause: true, pauseReason: reason })
@@ -172,6 +180,12 @@ export async function handleWaEvents(
         }
         const latest = conv.lastInboundAt && conv.lastInboundAt > msgTime ? conv.lastInboundAt : msgTime
         tx.update(conversations).set({ lastInboundAt: latest, updatedAt: now }).where(eq(conversations.id, conv.id)).run()
+        // Where ChatGercep answers, no AI job reads this: the opt-out is recorded here, and ChatGercep says goodbye.
+        if (conv.handledBy === 'chatgercep' && isOptOut(ev.body)) {
+          const lead = tx.select({ id: leads.id, phoneE164: leads.phoneE164 }).from(leads).where(eq(leads.id, conv.leadId)).get()
+          if (lead?.phoneE164) markOptedOut(tx as unknown as Db, { id: lead.id, phoneE164: lead.phoneE164 }, 'keyword', now)
+          return true
+        }
         tx.insert(jobs)
           .values({ type: 'ai_reply', payload: { conversationId: conv.id, messageId: msg.id }, status: 'pending', createdAt: now })
           .run()
@@ -186,21 +200,25 @@ export async function handleWaEvents(
       const conv = chatWith(db, ev.to, ev.accountId)
       if (!conv) continue // only chats the AI is part of, never the owner's other chats
       if (recordEcho(db, conv.id, ev)) continue // our own reply, sent through the linked device
+      const byChatgercep = conv.handledBy === 'chatgercep'
+      const at = new Date(ev.timestamp)
       const inserted = db
         .insert(messages)
         .values({
           conversationId: conv.id,
           direction: 'out',
-          author: 'human',
+          author: byChatgercep ? 'chatgercep' : 'human',
           body: ev.body,
           waMessageId: ev.waMessageId,
           status: 'sent',
-          createdAt: new Date(ev.timestamp),
+          createdAt: at,
         })
         .onConflictDoNothing()
         .run()
       if (inserted.changes === 0) continue // already recorded (sent by this app)
-      db.update(conversations).set({ needsHuman: false, updatedAt: now }).where(eq(conversations.id, conv.id)).run()
+      // An answer that is reported late does not settle what the lead asked after it.
+      const settled = !byChatgercep || conv.lastInboundAt === null || at > conv.lastInboundAt
+      db.update(conversations).set({ ...(settled ? { needsHuman: false } : {}), updatedAt: now }).where(eq(conversations.id, conv.id)).run()
       count++
     }
   }

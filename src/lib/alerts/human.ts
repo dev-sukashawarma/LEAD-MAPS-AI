@@ -1,8 +1,8 @@
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, sql } from 'drizzle-orm'
 import { ALERT_TITLE } from '@/lib/alerts/title'
 import { listConversations } from '@/lib/conversations/repo'
 import type { Db } from '@/lib/db/client'
-import { emailMessages, messages } from '@/lib/db/schema'
+import { emailMessages, jobs, messages, type Conversation } from '@/lib/db/schema'
 import { listEmailThreads } from '@/lib/email/repo'
 import { PHOTO_NOTE } from '@/lib/inbound/photos'
 import { getSettings, updateSettings } from '@/lib/settings/repo'
@@ -31,6 +31,7 @@ function reasonFor(
   channel: 'whatsapp' | 'email',
   question = '',
   intent: string | null = null,
+  handledBy: Conversation['handledBy'] = null,
 ): string {
   if (question.includes(`${PHOTO_NOTE} Bukti transfer`)) {
     return 'Lead mengirim bukti transfer. Cocokkan dengan mutasi rekening sebelum mengirim barang.'
@@ -39,6 +40,7 @@ function reasonFor(
     return 'Calon pembeli tertarik. AI sudah berhenti di chat ini: kirim produk dan lanjutkan sampai closing.'
   }
   if (mode === 'human') return 'Kamu sedang Ambil Alih chat ini.'
+  if (handledBy === 'chatgercep') return 'ChatGercep belum menjawab pesan ini. Cek nomornya di ChatGercep, atau balas sendiri.'
   if (needsHuman) return 'AI belum punya jawabannya (tidak ada di arahan) atau lead minta bicara dengan orang.'
   return channel === 'email'
     ? 'Balasan otomatis (misalnya sedang cuti) atau AI balas otomatis dimatikan.'
@@ -53,7 +55,16 @@ export function pendingHumanAlerts(db: Db, appUrl?: string, now: Date = new Date
     const last = db
       .select({ id: messages.id, body: messages.body })
       .from(messages)
-      .where(and(eq(messages.conversationId, c.id), eq(messages.direction, 'in')))
+      .where(
+        and(
+          eq(messages.conversationId, c.id),
+          eq(messages.direction, 'in'),
+          // ChatGercep may still answer a newer message; only the one it left waiting is worth an alert.
+          c.handledBy === 'chatgercep'
+            ? sql`not exists (select 1 from ${jobs} where ${jobs.status} = 'pending' and json_extract(${jobs.payload}, '$.messageId') = ${messages.id})`
+            : undefined,
+        ),
+      )
       .orderBy(desc(messages.id))
       .get()
     if (!last) continue
@@ -64,7 +75,7 @@ export function pendingHumanAlerts(db: Db, appUrl?: string, now: Date = new Date
       leadName: c.leadName,
       contact: c.leadPhone,
       question: last.body,
-      reason: reasonFor(c.mode, c.needsHuman, 'whatsapp', last.body, c.intent),
+      reason: reasonFor(c.mode, c.needsHuman, 'whatsapp', last.body, c.intent, c.handledBy),
       via: c.waAccountName,
       link: appUrl ? `${appUrl}/inbox` : null,
     })

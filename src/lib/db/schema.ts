@@ -164,6 +164,12 @@ export const waAccounts = sqliteTable('wa_accounts', {
   createdAt: createdAt(),
 })
 
+/**
+ * What ChatGercep knows about an opener: `registered` before it is sent, then `confirm` or `cancel` until ChatGercep
+ * has accepted that news (`confirmed`, `cancelled`), or `dropped` when it never will.
+ */
+export const HANDOFF_STATES = ['registered', 'confirm', 'confirmed', 'cancel', 'cancelled', 'dropped'] as const
+
 export const outbox = sqliteTable(
   'outbox',
   {
@@ -186,6 +192,9 @@ export const outbox = sqliteTable(
     sentAt: integer('sent_at', { mode: 'timestamp_ms' }),
     /** Number that sends this first message; empty means the first connected number. */
     waAccountId: integer('wa_account_id').references(() => waAccounts.id, { onDelete: 'set null' }),
+    /** Name of this opener at ChatGercep, kept over retries; null while the AI here answers the lead. */
+    handoffId: text('handoff_id'),
+    handoffState: text('handoff_state', { enum: HANDOFF_STATES }),
   },
   (t) => [uniqueIndex('outbox_lead').on(t.leadId)],
 )
@@ -203,6 +212,8 @@ export const conversations = sqliteTable('conversations', {
   waAccountId: integer('wa_account_id').references(() => waAccounts.id, { onDelete: 'set null' }),
   /** Phone number of ours that opened this chat; messages reaching another number are not part of it. */
   waFromPhone: text('wa_from_phone'),
+  /** 'chatgercep': ChatGercep answers this lead and the AI here stays out of the chat. Null: the AI here answers. */
+  handledBy: text('handled_by', { enum: ['chatgercep'] }),
   lastInboundAt: integer('last_inbound_at', { mode: 'timestamp_ms' }),
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
     .notNull()
@@ -215,7 +226,8 @@ export const messages = sqliteTable('messages', {
     .notNull()
     .references(() => conversations.id, { onDelete: 'cascade' }),
   direction: text('direction', { enum: ['in', 'out'] }).notNull(),
-  author: text('author', { enum: ['lead', 'ai', 'human', 'template'] }).notNull(),
+  /** 'chatgercep': an answer SendWia reported in a chat ChatGercep handles. */
+  author: text('author', { enum: ['lead', 'ai', 'human', 'template', 'chatgercep'] }).notNull(),
   body: text('body').notNull(),
   mediaUrl: text('media_url'),
   waMessageId: text('wa_message_id').unique(),

@@ -1,7 +1,7 @@
-import { and, eq, gte, isNotNull, like } from 'drizzle-orm'
+import { and, eq, gte, isNotNull, isNull, like } from 'drizzle-orm'
 import type { AiResponder } from '@/lib/ai/responder'
 import type { Db } from '@/lib/db/client'
-import { messages } from '@/lib/db/schema'
+import { conversations, messages } from '@/lib/db/schema'
 import { imageMimeType, MAX_IMAGE_BYTES } from '@/lib/media/store'
 
 /** Marks what the AI saw in a photo, appended to the "[Foto] caption" message. */
@@ -40,8 +40,10 @@ export async function readLeadPhotos(
   const rows = db
     .select({ id: messages.id, body: messages.body, mediaUrl: messages.mediaUrl })
     .from(messages)
+    .innerJoin(conversations, eq(messages.conversationId, conversations.id))
     .where(
       and(
+        isNull(conversations.handledBy), // ChatGercep reads the photos in its own chats
         eq(messages.direction, 'in'),
         like(messages.body, '[Foto]%'),
         isNotNull(messages.mediaUrl),

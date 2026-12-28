@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { pollWhileVisible } from '@/lib/poll'
 import { useConfirm } from '@/components/confirm-dialog'
+import type { ChatgercepView } from '@/lib/chatgercep/connection'
 import type { ConnectionView } from '@/lib/sendwia/connection'
 import type { WaAccountView } from '@/lib/wa-accounts/repo'
 
@@ -110,9 +111,12 @@ function statusDot(a: WaAccountView): string {
   return a.error ? 'bg-amber-400' : 'bg-emerald-500'
 }
 
-function statusText(a: WaAccountView, keySaved: boolean): string {
+function statusText(a: WaAccountView, keySaved: boolean, byChatgercep: boolean): string {
   if (a.legacy) return 'Nomor lama dari scan QR, tidak dipakai lagi. Riwayat chat-nya tetap ada. Keluarkan juga perangkatnya di HP: WhatsApp > Perangkat tertaut.'
-  if (a.status === 'connected') return `Terhubung${a.label && a.phone ? ` sebagai ${a.phone}` : ''}. AI membalas chat dan template pembuka dikirim dari nomor ini.`
+  if (a.status === 'connected') {
+    const who = byChatgercep ? 'Template pembuka dikirim dari nomor ini, balasan lead dijawab ChatGercep.' : 'AI membalas chat dan template pembuka dikirim dari nomor ini.'
+    return `Terhubung${a.label && a.phone ? ` sebagai ${a.phone}` : ''}. ${who}`
+  }
   return keySaved ? 'Tidak terhubung. Periksa nomor ini di SendWia.' : 'Tidak dipakai sampai SendWia dihubungkan lagi.'
 }
 
@@ -120,6 +124,8 @@ function statusText(a: WaAccountView, keySaved: boolean): string {
 export function WaAccountsCard() {
   const [connection, setConnection] = useState<ConnectionView | null>(null)
   const [accounts, setAccounts] = useState<WaAccountView[] | null>(null)
+  // Our number whose leads ChatGercep answers: nothing is sent through SendWia there after the opener.
+  const [chatgercepId, setChatgercepId] = useState<number | null>(null)
   const [busy, setBusy] = useState<number | 'connect' | 'refresh' | 'disconnect' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [apiKey, setApiKey] = useState('')
@@ -131,9 +137,10 @@ export function WaAccountsCard() {
 
   const load = useCallback(async () => {
     try {
-      const [conn, list] = await Promise.all([fetch('/api/whatsapp/connection'), fetch('/api/wa-accounts')])
+      const [conn, list, cg] = await Promise.all([fetch('/api/whatsapp/connection'), fetch('/api/wa-accounts'), fetch('/api/chatgercep/connection')])
       if (conn.ok) setConnection(await conn.json())
       if (list.ok) setAccounts(await list.json())
+      if (cg.ok) setChatgercepId(((await cg.json()) as ChatgercepView).accountId)
     } catch {
       // Offline for a moment: the next poll tries again.
     }
@@ -390,7 +397,7 @@ export function WaAccountsCard() {
                         </button>
                       </p>
                     )}
-                    <p className="text-xs text-slate-500">{statusText(a, connection.connected)}</p>
+                    <p className="text-xs text-slate-500">{statusText(a, connection.connected, a.id === chatgercepId)}</p>
                     {a.error && <p className="text-xs text-red-600">{a.error}</p>}
                   </div>
                   {a.status !== 'connected' && (
@@ -404,7 +411,8 @@ export function WaAccountsCard() {
                       Hapus
                     </button>
                   )}
-                  {!a.legacy && (a.status === 'connected' || a.link.status !== 'off') && (
+                  {/* Of no use where ChatGercep answers, but one that is on can still be switched off. */}
+                  {!a.legacy && ((a.status === 'connected' && a.id !== chatgercepId) || a.link.status !== 'off') && (
                     <ReplyLinkPanel account={a} busy={busy !== null} onAction={(action) => linkReplies(a, action)} />
                   )}
                 </li>

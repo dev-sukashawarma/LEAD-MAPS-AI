@@ -15,6 +15,8 @@ type ConversationListItem = {
   /** Email list: email address. */
   leadContact?: string | null
   mode: 'ai' | 'human'
+  /** WhatsApp: 'chatgercep' when ChatGercep answers this lead instead of the AI here. */
+  handledBy?: 'chatgercep' | null
   needsHuman: boolean
   intent: string | null
   optedOut: boolean
@@ -30,7 +32,7 @@ type ConversationListItem = {
 type Message = {
   id: number
   direction: 'in' | 'out'
-  author: 'lead' | 'ai' | 'human' | 'template'
+  author: 'lead' | 'ai' | 'human' | 'template' | 'chatgercep'
   body: string
   mediaUrl?: string | null
   subject?: string | null
@@ -44,6 +46,7 @@ type ConversationDetail = {
     id: number
     leadId: number
     mode: 'ai' | 'human'
+    handledBy?: 'chatgercep' | null
     needsHuman: boolean
     aiReplyCount: number
     lastInboundAt: string | null
@@ -115,6 +118,9 @@ function cannotReplyReason(d: ConversationDetail, channel: Channel): string {
 /** Why the lead's last message is waiting for a person, shown in the chat banner. */
 function waitingReason(d: ConversationDetail, channel: Channel): string {
   if (d.conversation.mode === 'human') return `Kamu sedang mengambil alih ${COPY[channel].item} ini dan lead menunggu balasanmu.`
+  if (d.conversation.handledBy === 'chatgercep') {
+    return 'ChatGercep belum menjawab pesan terakhir lead. Cek nomornya di ChatGercep, atau balas lewat kotak di bawah atau dari HP; pesan lead berikutnya tetap dijawab ChatGercep.'
+  }
   if (d.conversation.needsHuman) {
     return channel === 'whatsapp'
       ? 'AI menunggu kamu di chat ini. Balas lewat kotak di bawah, dari HP, atau dari dashboard SendWia; setelah kamu membalas, AI melanjutkan pesan berikutnya dari lead.'
@@ -161,6 +167,9 @@ export function ChatInbox({ channel }: { channel: Channel }) {
   const replyFileRef = useRef<HTMLInputElement>(null)
   const [sending, setSending] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
+  // What went wrong with "Ambil Alih" or with pausing ChatGercep; belongs to the open chat.
+  const [notice, setNotice] = useState<string | null>(null)
+  const [switching, setSwitching] = useState(false)
 
   const loadList = () => {
     fetch(copy.api)
@@ -204,7 +213,10 @@ export function ChatInbox({ channel }: { channel: Channel }) {
 
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  useEffect(() => setConfirmDelete(false), [selectedId])
+  useEffect(() => {
+    setConfirmDelete(false)
+    setNotice(null)
+  }, [selectedId])
 
   const deleteChat = async () => {
     if (!detail) return
@@ -225,11 +237,20 @@ export function ChatInbox({ channel }: { channel: Channel }) {
   const toggleMode = async () => {
     if (!detail) return
     const nextMode = detail.conversation.mode === 'ai' ? 'human' : 'ai'
-    await fetch(`${copy.api}/${detail.conversation.id}/mode`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mode: nextMode }),
-    })
+    setNotice(null)
+    setSwitching(true)
+    try {
+      const res = await fetch(`${copy.api}/${detail.conversation.id}/mode`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: nextMode }),
+      })
+      if (!res.ok) setNotice(((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'Gagal mengubah mode chat, coba lagi.')
+    } catch {
+      setNotice('Koneksi terputus, coba lagi.')
+    } finally {
+      setSwitching(false)
+    }
     loadDetail(detail.conversation.id)
     loadList()
   }
@@ -262,6 +283,7 @@ export function ChatInbox({ channel }: { channel: Channel }) {
       }
       setReplyText('')
       setReplyImage(null)
+      setNotice(data.warning ?? null)
       loadDetail(selectedId)
       loadList()
     } catch {
@@ -375,11 +397,12 @@ export function ChatInbox({ channel }: { channel: Channel }) {
                     detail.conversation.mode === 'ai' ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-800'
                   }`}
                 >
-                  {detail.conversation.mode === 'ai' ? '🤖 AI Aktif' : '👤 Manual (Human)'}
+                  {detail.conversation.mode === 'human' ? '👤 Manual (Human)' : detail.conversation.handledBy === 'chatgercep' ? '🤖 ChatGercep Aktif' : '🤖 AI Aktif'}
                 </span>
                 <button
                   onClick={toggleMode}
-                  className="rounded-lg border border-slate-200 bg-paper px-3 py-1 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
+                  disabled={switching}
+                  className="rounded-lg border border-slate-200 bg-paper px-3 py-1 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50"
                 >
                   {detail.conversation.mode === 'ai' ? 'Ambil Alih' : 'Serahkan ke AI'}
                 </button>
@@ -423,6 +446,15 @@ export function ChatInbox({ channel }: { channel: Channel }) {
               </div>
             )}
 
+            {notice && (
+              <div role="alert" className="flex items-start justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+                <p>{notice}</p>
+                <button type="button" onClick={() => setNotice(null)} className="shrink-0 font-semibold text-amber-800 hover:text-amber-950">
+                  Tutup
+                </button>
+              </div>
+            )}
+
             {detail.needsReply && (
               <div role="status" className="flex items-start gap-3 border-b border-red-200 bg-red-50 px-4 py-3 text-sm">
                 <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-red-500" aria-hidden />
@@ -454,7 +486,9 @@ export function ChatInbox({ channel }: { channel: Channel }) {
                           ? 'Template WA'
                           : m.author === 'ai'
                             ? 'AI Responder'
-                            : 'Manual'}
+                            : m.author === 'chatgercep'
+                              ? 'ChatGercep'
+                              : 'Manual'}
                     </span>
                     {channel === 'email' && m.subject && (
                       <span className={`mb-1 text-xs font-semibold ${isOut ? 'text-emerald-50' : 'text-slate-600'}`}>{m.subject}</span>
