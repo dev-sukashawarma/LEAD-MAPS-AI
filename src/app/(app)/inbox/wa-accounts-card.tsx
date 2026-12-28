@@ -27,11 +27,13 @@ const CONNECT_STEPS = [
   { title: 'Tempel API key di kolom ini', body: 'Klik Hubungkan. Nomor Official-mu muncul otomatis di bawah.' },
 ]
 
+const AI_ANSWERS_RULE = { title: 'Matikan bot SendWia di nomor ini', body: 'Yang membalas lead adalah AI di aplikasi ini. Kalau bot SendWia juga aktif, lead dibalas dua kali.' }
+
 const RULES = [
   { title: 'Template dulu', body: 'Pesan pertama ke lead harus memakai template yang sudah disetujui Meta. Buat di SendWia, menu Templates.' },
   { title: 'Balasan bebas 24 jam', body: 'Setelah lead membalas, kamu dan AI bebas membalas selama 24 jam sejak pesan terakhirnya. Lewat dari itu, tunggu lead menulis lagi, kecuali balasannya lewat scan QR.' },
   { title: 'Penerima harus setuju dihubungi (opt-in)', body: 'Ini aturan Meta. Nomor yang sering diblokir atau dilaporkan penerima bisa dibatasi.' },
-  { title: 'Matikan bot SendWia di nomor ini', body: 'Yang membalas lead adalah AI di aplikasi ini. Kalau bot SendWia juga aktif, lead dibalas dua kali.' },
+  AI_ANSWERS_RULE,
   { title: 'Batas awal 250 orang per hari', body: 'Verifikasi bisnis di Meta menaikkan batas ini.' },
 ]
 
@@ -120,8 +122,8 @@ function statusText(a: WaAccountView, keySaved: boolean, byChatgercep: boolean):
   return keySaved ? 'Tidak terhubung. Periksa nomor ini di SendWia.' : 'Tidak dipakai sampai SendWia dihubungkan lagi.'
 }
 
-/** The SendWia connection and its official WhatsApp numbers. Numbers are added and removed at SendWia. */
-export function WaAccountsCard() {
+/** The SendWia connection and its official WhatsApp numbers. Numbers are added and removed at SendWia. Managed: the key is set on the server. */
+export function WaAccountsCard({ managed }: { managed: boolean }) {
   const [connection, setConnection] = useState<ConnectionView | null>(null)
   const [accounts, setAccounts] = useState<WaAccountView[] | null>(null)
   // Our number whose leads ChatGercep answers: nothing is sent through SendWia there after the opener.
@@ -239,7 +241,7 @@ export function WaAccountsCard() {
 
   const current = accounts.filter((a) => !a.legacy)
   const connected = current.filter((a) => a.status === 'connected').length
-  const showForm = !connection.connected || replacing
+  const showForm = !managed && (!connection.connected || replacing)
 
   return (
     <section className="space-y-4 rounded-2xl bg-paper p-5 shadow-sm">
@@ -250,7 +252,9 @@ export function WaAccountsCard() {
           <p className="text-sm text-slate-500">
             {connection.connected
               ? 'WhatsApp terhubung lewat nomor resmi (Official) Meta di SendWia.'
-              : 'Belum terhubung. WhatsApp AI memakai nomor resmi (Official) Meta lewat SendWia.'}
+              : managed
+                ? 'Belum terhubung. API key diatur di server dan disambungkan otomatis.'
+                : 'Belum terhubung. WhatsApp AI memakai nomor resmi (Official) Meta lewat SendWia.'}
           </p>
         </div>
         {connection.connected && (
@@ -258,19 +262,21 @@ export function WaAccountsCard() {
             <button type="button" onClick={() => call('refresh', '/api/whatsapp/connection', 'POST')} disabled={busy !== null} className={secondaryClass}>
               {busy === 'refresh' ? 'Memuat...' : 'Muat ulang'}
             </button>
-            {!replacing && (
+            {!managed && !replacing && (
               <button type="button" onClick={() => setReplacing(true)} disabled={busy !== null} className={secondaryClass}>
                 Ganti API key
               </button>
             )}
-            <button
-              type="button"
-              onClick={disconnect}
-              disabled={busy !== null}
-              className="rounded-xl border border-slate-200 px-3 py-1.5 text-sm font-medium hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
-            >
-              {busy === 'disconnect' ? 'Memutuskan...' : 'Putuskan'}
-            </button>
+            {!managed && (
+              <button
+                type="button"
+                onClick={disconnect}
+                disabled={busy !== null}
+                className="rounded-xl border border-slate-200 px-3 py-1.5 text-sm font-medium hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+              >
+                {busy === 'disconnect' ? 'Memutuskan...' : 'Putuskan'}
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -278,7 +284,7 @@ export function WaAccountsCard() {
       {connection.connected && (
         <div className="space-y-1 rounded-xl border border-slate-200 px-4 py-3 text-xs text-slate-600">
           <p>
-            API key: <span className="font-mono text-slate-800">{connection.keyHint}</span>
+            API key: {managed ? 'diatur di server' : <span className="font-mono text-slate-800">{connection.keyHint}</span>}
           </p>
           <p>
             Pesan masuk:{' '}
@@ -400,7 +406,7 @@ export function WaAccountsCard() {
                         </button>
                       </p>
                     )}
-                    <p className="text-xs text-slate-500">{statusText(a, connection.connected, a.id === chatgercepId)}</p>
+                    <p className="text-xs text-slate-500">{statusText(a, connection.connected || managed, a.id === chatgercepId)}</p>
                     {a.error && <p className="text-xs text-red-600">{a.error}</p>}
                   </div>
                   {a.status !== 'connected' && (
@@ -415,7 +421,7 @@ export function WaAccountsCard() {
                     </button>
                   )}
                   {/* Of no use where ChatGercep answers, but one that is on can still be switched off. */}
-                  {!a.legacy && ((a.status === 'connected' && a.id !== chatgercepId) || a.link.status !== 'off') && (
+                  {!a.legacy && ((!managed && a.status === 'connected' && a.id !== chatgercepId) || a.link.status !== 'off') && (
                     <ReplyLinkPanel account={a} busy={busy !== null} onAction={(action) => linkReplies(a, action)} />
                   )}
                 </li>
@@ -426,13 +432,13 @@ export function WaAccountsCard() {
       )}
 
       {/* Open by default until a number is connected. */}
-      <details open={connected === 0} className="group rounded-xl border border-amber-200 bg-amber-50/60 px-4 py-3 text-sm text-slate-700">
+      <details open={!managed && connected === 0} className="group rounded-xl border border-amber-200 bg-amber-50/60 px-4 py-3 text-sm text-slate-700">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-3 font-semibold text-amber-900">
           <span>Aturan nomor resmi WhatsApp</span>
           <span className="text-amber-700 transition group-open:rotate-180">⌄</span>
         </summary>
         <div className="mt-3">
-          <Steps items={RULES} />
+          <Steps items={chatgercepId === null ? RULES : RULES.filter((r) => r !== AI_ANSWERS_RULE)} />
         </div>
       </details>
     </section>

@@ -155,7 +155,8 @@ function ChatPhoto({ url, fromLead, onOpen }: { url: string; fromLead: boolean; 
 }
 
 /** Conversation list and thread, shared by WhatsApp AI and Email AI. */
-export function ChatInbox({ channel }: { channel: Channel }) {
+/** canStart: this login may start new chats; without it the empty list gives no instructions for that. */
+export function ChatInbox({ channel, canStart = true }: { channel: Channel; canStart?: boolean }) {
   const copy = COPY[channel]
   const [conversations, setConversations] = useState<ConversationListItem[]>([])
   const [filter, setFilter] = useState<'all' | 'interested' | 'needs_human'>('all')
@@ -325,8 +326,8 @@ export function ChatInbox({ channel }: { channel: Channel }) {
           {filtered.length === 0 ? (
             <div className="space-y-2 p-6 text-center text-xs text-slate-500">
               <p className="font-medium text-slate-600">Belum ada percakapan.</p>
-              <p>{copy.empty}</p>
-              <p>{copy.emptyNote}</p>
+              {canStart && <p>{copy.empty}</p>}
+              {canStart && <p>{copy.emptyNote}</p>}
             </div>
           ) : (
             filtered.map((c) => (

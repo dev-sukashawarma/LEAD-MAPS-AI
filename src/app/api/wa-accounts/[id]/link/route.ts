@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { getDb } from '@/lib/db/client'
+import { whatsappAccess } from '@/lib/sendwia/server-keys'
 import { accountView, getWaAccount, updateWaAccount } from '@/lib/wa-accounts/repo'
 
 const schema = z.object({ action: z.enum(['connect', 'logout']) })
@@ -10,6 +11,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const id = Number((await params).id)
   const parsed = schema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) return NextResponse.json({ error: 'Aksi tidak valid' }, { status: 400 })
+  if ((await whatsappAccess()) === 'closed') return NextResponse.json({ error: 'WhatsApp di aplikasi ini dikelola admin' }, { status: 403 })
   const db = await getDb()
   const account = getWaAccount(db, id)
   if (!account) return NextResponse.json({ error: 'Nomor tidak ditemukan' }, { status: 404 })

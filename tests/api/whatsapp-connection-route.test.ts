@@ -9,9 +9,9 @@ import { stubLogin } from '../helpers/env'
 import { errorResponse, fakeSendwia, networkError, sendwiaAccount } from '../helpers/sendwia'
 import { linkWhatsApp } from '../helpers/wa'
 
-const session = vi.hoisted(() => ({ db: null as unknown }))
+const session = vi.hoisted(() => ({ db: null as unknown, admin: true }))
 vi.mock('@/lib/db/client', async (original) => ({ ...(await original<typeof import('@/lib/db/client')>()), getDb: async () => session.db }))
-vi.mock('@/lib/auth/current-user', () => ({ requestWorkspace: async () => 'toko-budi' }))
+vi.mock('@/lib/auth/current-user', () => ({ requestWorkspace: async () => 'toko-budi', isAdmin: async () => session.admin }))
 
 let keys = 0
 let key: string
@@ -20,6 +20,8 @@ let sendwia: ReturnType<typeof fakeSendwia>
 
 beforeEach(() => {
   stubLogin()
+  vi.stubEnv('SENDWIA_API_KEY', undefined)
+  session.admin = true
   key = `swk_live_rahasia_${++keys}`
   session.db = db = testDb()
   sendwia = fakeSendwia()
@@ -36,6 +38,21 @@ const read = async (res: Response) => ({ status: res.status, json: await res.jso
 const save = async (apiKey: unknown) => read(await PUT(new Request('http://localhost/api/whatsapp/connection', { method: 'PUT', body: JSON.stringify({ apiKey }) })))
 
 describe('/api/whatsapp/connection', () => {
+  it('takes no key from the app once the server has one, and closes to every login but the admin', async () => {
+    await save(key)
+    const asked = sendwia.requests.length
+    vi.stubEnv('SENDWIA_API_KEY', key)
+    expect(await read(await GET())).toMatchObject({ status: 200, json: { connected: true } })
+    expect(await save(`${key}x`)).toMatchObject({ status: 403, json: { error: expect.stringContaining('di server') } })
+    expect((await DELETE()).status).toBe(403)
+    session.admin = false
+    for (const res of [await GET(), await POST(), await DELETE()]) expect(res.status).toBe(403)
+    expect((await save(`${key}x`)).status).toBe(403)
+    expect(sendwia.requests).toHaveLength(asked)
+    vi.stubEnv('SENDWIA_API_KEY', undefined)
+    expect((await read(await GET())).json).toMatchObject({ connected: true })
+  })
+
   it('saves a key for the workspace of this login and never shows it again', async () => {
     vi.stubEnv('APP_URL', 'https://bot.example.com')
     const saved = await save(` ${key} `)

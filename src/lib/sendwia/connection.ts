@@ -33,7 +33,7 @@ export function connectionView(db: Db): ConnectionView {
     keyHint: maskKey(key),
     testMode: Boolean(key?.startsWith('swk_test_')),
     webhook: Boolean(key && webhookSecret(db)),
-    error: key ? s.sendwiaLastError : unreadable ? KEY_UNREADABLE : null,
+    error: key ? s.sendwiaLastError : unreadable ? KEY_UNREADABLE : s.sendwiaLastError,
   }
 }
 

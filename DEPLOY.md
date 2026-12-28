@@ -33,11 +33,13 @@ dan Coolify cukup membuka aplikasi di `127.0.0.1:<port>`.
 | `AI_API_KEY` | kunci 9Router |
 | `AI_MODEL` | `SUKA-LEAD-MAPS-AI` |
 | `TELEGRAM_BOT_TOKEN` | opsional; bot sendiri per resource, jangan dipakai berdua |
+| `SENDWIA_API_KEY` | opsional: API key SendWia untuk akun utama saja. Bila diisi, formulir di aplikasi hilang dan akun lain tidak bisa memakai WhatsApp |
+| `CHATGERCEP_KEY`, `CHATGERCEP_URL` | opsional, internal: balasan lead dijawab ChatGercep (URL bawaan: `https://chatgercep.com`) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | opsional, Email AI: akun email pengirim (port 465 = SSL, 587 = STARTTLS) |
 | `IMAP_HOST`, `IMAP_PORT` | opsional, Email AI: membaca balasan (993 = SSL); login sama dengan SMTP kecuali diisi `IMAP_USER`/`IMAP_PASSWORD` |
 | `EMAIL_FROM`, `EMAIL_FROM_NAME` | opsional: alamat dan nama pengirim (bawaan: `SMTP_USER`) |
 
-   API key SendWia tidak diisi di sini, tapi di aplikasi (lihat langkah 3). Variabel `WA_*` dan `MEDIA_DIR`
+   Tanpa `SENDWIA_API_KEY`, tiap akun menempel key-nya sendiri di aplikasi (lihat langkah 3). Variabel `WA_*` dan `MEDIA_DIR`
    dari versi lama tidak dipakai lagi dan boleh dihapus.
 
 7. **Deploy**. Healthcheck memakai `/api/health`.

@@ -129,7 +129,7 @@ describe('an opener from the number ChatGercep answers', () => {
     change()
     await processOutbox(t.db, t.wa.client, NOW)
     expect(t.wa.calls).toEqual([])
-    expect(getSettings(t.db)).toMatchObject({ globalPause: true, pauseReason: expect.stringMatching(/ChatGercep.*Kelola nomor/) })
+    expect(getSettings(t.db)).toMatchObject({ globalPause: true, pauseReason: expect.stringMatching(/ChatGercep.*CHATGERCEP_KEY/) })
     expect(getSettings(t.db).pauseReason).toContain(reason)
     expect(item(t.db)).toMatchObject({ status: 'pending', attempts: 0, sendAfter: NOW })
   })

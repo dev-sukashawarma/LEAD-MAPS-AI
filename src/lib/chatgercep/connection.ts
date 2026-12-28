@@ -19,7 +19,7 @@ export type ChatgercepView = {
   error: string | null
 }
 
-export const CHATGERCEP_KEY_UNREADABLE = 'Kunci ChatGercep yang tersimpan tidak bisa dibuka lagi karena login aplikasi berubah. Tempel kuncinya sekali lagi.'
+export const CHATGERCEP_KEY_UNREADABLE = 'Kunci ChatGercep yang tersimpan tidak bisa dibuka lagi karena login aplikasi berubah. Isi ulang CHATGERCEP_KEY di server.'
 const NOT_READY = 'Nomor ini belum siap di ChatGercep'
 
 const digits = (phone: string | null | undefined) => (phone ?? '').replace(/\D/g, '')
@@ -39,7 +39,7 @@ export function chatgercepApi(settings: Pick<Settings, 'chatgercep'>): Chatgerce
 
 export function chatgercepView(db: Db): ChatgercepView {
   const { chatgercep: saved, chatgercepLastError } = getSettings(db)
-  if (!saved) return { connected: false, url: DEFAULT_CHATGERCEP_URL, keyHint: null, wa: null, label: null, accountId: null, error: null }
+  if (!saved) return { connected: false, url: DEFAULT_CHATGERCEP_URL, keyHint: null, wa: null, label: null, accountId: null, error: chatgercepLastError }
   const key = openSecret(saved.keyEnc)
   return {
     connected: true,

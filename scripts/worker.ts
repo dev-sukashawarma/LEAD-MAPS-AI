@@ -11,6 +11,7 @@ import { processTelegramUpdates } from '@/lib/telegram/monitor'
 import { listWorkspaces, MAIN_WORKSPACE, workspaceDb, workspaceLinkDir } from '@/lib/workspaces'
 import { ReplyLinks } from '@/worker/reply-link'
 import { SendwiaLink } from '@/worker/sendwia'
+import { ServerKeys } from '@/worker/server-keys'
 import { tick, type WorkerContext } from '@/worker/tick'
 
 // Short cycle so lead replies are picked up quickly; each tick is cheap when idle.
@@ -18,7 +19,7 @@ const INTERVAL_MS = 2000
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** One workspace's share of the worker: its database, WhatsApp (SendWia) and mailbox. */
-type Runner = { slug: string; db: Db; ctx: WorkerContext; whatsapp: SendwiaLink; replies: ReplyLinks; emailKey: string; aiKey: string; placesKey: string }
+type Runner = { slug: string; db: Db; ctx: WorkerContext; whatsapp: SendwiaLink; replies: ReplyLinks; serverKeys?: ServerKeys; emailKey: string; aiKey: string; placesKey: string }
 
 /** Searches fail with a clear message until the customer saves a Google key in Pengaturan. */
 const noPlaces: PlacesClient = {
@@ -49,6 +50,8 @@ async function main() {
         ctx: { db, ...shared, places: noPlaces, background: new Map() },
         whatsapp: new SendwiaLink(db, slug),
         replies: new ReplyLinks(db, workspaceLinkDir(slug)),
+        // The WhatsApp keys set on the server are the admin's: no other workspace ever gets them.
+        serverKeys: slug === MAIN_WORKSPACE ? new ServerKeys(db, slug) : undefined,
         emailKey: '',
         aiKey: '',
         placesKey: '',
@@ -112,7 +115,8 @@ async function main() {
       try {
         refreshEmail(runner)
         refreshKeys(runner)
-        runner.whatsapp.sync()
+        runner.serverKeys?.sync()
+        if (!runner.serverKeys?.busy) runner.whatsapp.sync()
         runner.replies.sync()
         // Openers through SendWia, replies through the linked device where there is one.
         const official = runner.whatsapp.client()

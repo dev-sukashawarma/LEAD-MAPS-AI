@@ -140,7 +140,7 @@ export async function processOutbox(
           .run()
         noteChatgercepError(db, err.message)
         if (refusedKey) {
-          updateSettings(db, { globalPause: true, pauseReason: `${reason.replace(/\.?$/, '.')} Ganti kuncinya di Kelola nomor, lalu lanjutkan pengiriman.` })
+          updateSettings(db, { globalPause: true, pauseReason: `${reason.replace(/\.?$/, '.')} Ganti CHATGERCEP_KEY di server, lalu lanjutkan pengiriman.` })
           return { processed: false }
         }
         if (!err.rejected) holdSender(sender, CONNECTION_HOLD_MS)

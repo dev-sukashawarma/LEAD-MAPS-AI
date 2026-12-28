@@ -4,6 +4,8 @@ import type { Lead } from '@/lib/db/schema'
 import { getSettings } from '@/lib/settings/repo'
 import { createSendwiaApi, type SendwiaApi } from './api'
 
+export const SENDWIA_KEY = /^swk_[A-Za-z0-9_-]{8,200}$/
+
 const apis = new Map<string, SendwiaApi>()
 
 /** One API client per key, so every caller shares it. */
@@ -17,8 +19,8 @@ export function sendwiaApi(apiKey: string): SendwiaApi {
 }
 
 /**
- * This workspace's SendWia API, or null until a key is saved. There is no server-wide key on
- * purpose: another login must never send from the admin's number or spend the admin's balance.
+ * This workspace's SendWia API, or null until a key is saved. A key set on the server is saved here for the
+ * main workspace only (see server-keys.ts): another login must never send from the admin's number.
  */
 export function getSendwiaApi(db: Db): SendwiaApi | null {
   const key = openSecret(getSettings(db).sendwiaApiKeyEnc)

@@ -38,8 +38,8 @@ async function loadSummary(channel: 'whatsapp' | 'email'): Promise<Summary | nul
   }
 }
 
-/** Top of the WhatsApp AI and Email AI pages: account state, queue at a glance, and the two panels. */
-export function ChannelHeader({ channel, onOpen }: { channel: 'whatsapp' | 'email'; onOpen: (panel: ChannelPanel) => void }) {
+/** Top of the WhatsApp AI and Email AI pages: account state, queue at a glance, and the two panels (left out without onOpen). */
+export function ChannelHeader({ channel, onOpen }: { channel: 'whatsapp' | 'email'; onOpen?: (panel: ChannelPanel) => void }) {
   const copy = COPY[channel]
   const [summary, setSummary] = useState<Summary | null>(null)
 
@@ -75,40 +75,42 @@ export function ChannelHeader({ channel, onOpen }: { channel: 'whatsapp' | 'emai
           )}
         </p>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => onOpen('account')}
-          title={summary?.account}
-          className="flex items-center gap-2 rounded-xl border border-slate-300 bg-paper px-3.5 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:border-amber-400 hover:bg-amber-50"
-        >
-          <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4 text-slate-500" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="12" cy="12" r="3" />
-            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" />
-          </svg>
-          {channel === 'email' ? 'Kelola email' : 'Kelola nomor'}
-          {summary && (
-            <span
-              className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                summary.connected ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'
-              }`}
-            >
-              <span className={`h-1.5 w-1.5 rounded-full ${summary.connected ? 'bg-emerald-500' : 'bg-red-500'}`} aria-hidden />
-              {summary.badge}
-            </span>
-          )}
-          <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4 text-slate-400" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
-            <path d="m9 6 6 6-6 6" />
-          </svg>
-        </button>
-        <button
-          type="button"
-          onClick={() => onOpen('start')}
-          className="rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-amber-600"
-        >
-          + {copy.start}
-        </button>
-      </div>
+      {onOpen && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onOpen('account')}
+            title={summary?.account}
+            className="flex items-center gap-2 rounded-xl border border-slate-300 bg-paper px-3.5 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:border-amber-400 hover:bg-amber-50"
+          >
+            <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4 text-slate-500" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" />
+            </svg>
+            {channel === 'email' ? 'Kelola email' : 'Kelola nomor'}
+            {summary && (
+              <span
+                className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                  summary.connected ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'
+                }`}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${summary.connected ? 'bg-emerald-500' : 'bg-red-500'}`} aria-hidden />
+                {summary.badge}
+              </span>
+            )}
+            <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4 text-slate-400" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
+              <path d="m9 6 6 6-6 6" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpen('start')}
+            className="rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-amber-600"
+          >
+            + {copy.start}
+          </button>
+        </div>
+      )}
     </section>
   )
 }
