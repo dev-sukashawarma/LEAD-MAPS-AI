@@ -100,6 +100,36 @@ describe('sending from the shop', () => {
     expect(sendwia.to('POST /messages')).toEqual([]) // the worker sends, at its own pace
   })
 
+  it('sends a different product to each group of leads, all or nothing', async () => {
+    connect()
+    const [a, b, c] = [insertLead(db).id, insertLead(db).id, insertLead(db).id]
+    const offer = (product: string, leadIds: number[], over = {}) => ({ leadIds, variables: [{ field: 'name' }, { text: product }], instructions: `${BRIEF} ${product}`, ...over })
+    for (const offers of [
+      [offer('Robot Review', [a]), offer('Robot WA', [b], { variables: [{ field: 'name' }] })],
+      [offer('Robot Review', [a]), offer('Robot WA', [a, b])],
+      [offer('Robot Review', [a]), offer('Robot WA', [])],
+      [offer('Robot Review', Array.from({ length: 30 }, (_, i) => i + 1)), offer('Robot WA', Array.from({ length: 30 }, (_, i) => i + 31))],
+      [],
+    ]) expect((await call(POST, 'POST', { body: { templateId: 44, offers } })).status).toBe(400)
+    expect(db.select().from(outbox).all()).toEqual([])
+    expect(db.select().from(campaigns).all()).toEqual([])
+
+    const sent = await call(POST, 'POST', { body: { templateId: 44, offers: [offer('Robot Review', [a, c]), offer('Robot WA', [b])] } })
+    expect(sent).toMatchObject({ status: 201, json: { queued: 3, skipped: 0, status: { pending: 3 } } })
+    const rows = db.select({ leadId: outbox.leadId, instructions: campaigns.instructions }).from(outbox).innerJoin(campaigns, eq(outbox.campaignId, campaigns.id)).all()
+    expect(rows.map((r) => [r.leadId, r.instructions?.split(' ').slice(-2).join(' ')])).toEqual([[a, 'Robot Review'], [c, 'Robot Review'], [b, 'Robot WA']])
+    expect(sendwia.to('GET /templates')).toHaveLength(2) // one check per accepted request, however many products
+  })
+
+  it('tells what is known of each business without asking SendWia', async () => {
+    insertLead(db, { name: 'Kholis Jual Beli Motor', category: 'Toko', website: 'https://motor.example', about: 'x'.repeat(500) })
+    const { leads: found } = (await call(GET, 'GET', { search: '?part=leads' })).json
+    expect(found[0]).toMatchObject({ name: 'Kholis Jual Beli Motor', hasWebsite: true })
+    expect(found[0].about).toHaveLength(200)
+    expect(JSON.stringify(found)).not.toMatch(/phone|motor\.example/)
+    expect(sendwia.requests).toEqual([])
+  })
+
   it('refuses an empty or oversized batch and an unapproved template', async () => {
     connect()
     const id = insertLead(db).id
@@ -146,6 +176,24 @@ describe('finding leads from the shop', () => {
 
     expect((await call(SEARCH_POST, 'POST', { body: { searchId: json.id, placeIds: ['hp'] } })).json).toEqual({ saved: 1 })
     expect(db.select().from(leads).where(eq(leads.placeId, 'hp')).get()).toMatchObject({ waStatus: 'new', phoneE164: '+6281234567890' })
+  })
+
+  it('searches the whole country, one kecamatan or a chosen radius, like Cari Lead', async () => {
+    const { json } = await call(SEARCH_GET, 'GET')
+    expect(json.radiusKm).toHaveLength(json.cities.length)
+    expect(json.coverageKm).toBeGreaterThan(1000)
+    const { districts } = (await call(SEARCH_GET, 'GET', { search: '?city=Bekasi' })).json
+    expect(districts).toContain('Jatiasih')
+    expect((await call(SEARCH_GET, 'GET', { search: '?city=Atlantis' })).json).toEqual({ districts: [] })
+
+    const base = { keyword: 'kafe, hotel', maxResults: 500 }
+    for (const over of [{}, { city: 'Bekasi', district: 'Jatiasih' }, { city: 'Bekasi', radiusKm: 25, maxResults: 20 }]) expect((await call(SEARCH_POST, 'POST', { body: { ...base, ...over } })).status).toBe(201)
+    expect(db.select().from(searches).all()).toMatchObject([
+      { keywords: ['kafe', 'hotel'], country: 'ID', city: null, radiusM: null, maxResults: 500 },
+      { city: 'Bekasi', district: 'Jatiasih' },
+      { city: 'Bekasi', radiusM: 25_000, maxResults: 20 },
+    ])
+    for (const over of [{ district: 'Jatiasih' }, { city: 'Bekasi', district: 'Tebet' }, { radiusKm: 25 }, { city: 'Bekasi', radiusKm: 7 }, { maxResults: 5000 }]) expect((await call(SEARCH_POST, 'POST', { body: { ...base, ...over } })).status, JSON.stringify(over)).toBe(400)
   })
 
   it('explains a failed search and an unknown one', async () => {

@@ -6,7 +6,8 @@ import { refuseShop } from '@/lib/auth/shop'
 import { leads } from '@/lib/db/schema'
 import { saveLeads } from '@/lib/leads/repo'
 import { normalizePhone } from '@/lib/phone/normalize'
-import { loadCities } from '@/lib/places/cities'
+import { autoRadius, countryCoverageKm, loadCities } from '@/lib/places/cities'
+import { loadKecamatan } from '@/lib/places/kecamatan'
 import { parseSearchInput } from '@/lib/searches/input'
 import { createSearch, getSearchWithResults } from '@/lib/searches/run'
 import { MAIN_WORKSPACE, workspaceDb } from '@/lib/workspaces'
@@ -15,12 +16,18 @@ export const dynamic = 'force-dynamic'
 
 const COUNTRY = 'ID'
 
-/** `?id=` is one search with the places WhatsApp can reach; without it, the cities to search in. */
+/** `?id=` is one search with the places WhatsApp can reach, `?city=` the kecamatan of a city; without either, the cities. */
 export function GET(req: Request) {
   const refused = refuseShop(req)
   if (refused) return refused
-  const id = new URL(req.url).searchParams.get('id')
-  if (id === null) return NextResponse.json({ cities: loadCities(COUNTRY).map((c) => c.name) })
+  const params = new URL(req.url).searchParams
+  const city = params.get('city')
+  if (city !== null) return NextResponse.json({ districts: loadKecamatan(COUNTRY, city) })
+  const id = params.get('id')
+  if (id === null) {
+    const cities = loadCities(COUNTRY)
+    return NextResponse.json({ cities: cities.map((c) => c.name), radiusKm: cities.map((c) => autoRadius(c.population) / 1000), coverageKm: countryCoverageKm(cities) })
+  }
 
   const db = workspaceDb(MAIN_WORKSPACE)
   const data = /^[1-9]\d{0,11}$/.test(id) ? getSearchWithResults(db, Number(id)) : null
@@ -48,8 +55,11 @@ export function GET(req: Request) {
 }
 
 const command = z.union([
-  z.object({ keyword: z.string().trim().min(2).max(100), city: z.string().trim().min(1).max(120), maxResults: z.union([z.literal(20), z.literal(60)]) }).strict(),
-  z.object({ searchId: z.number().int().positive(), placeIds: z.array(z.string().min(1).max(300)).min(1).max(100) }).strict(),
+  // City, kecamatan, radius and size are checked by parseSearchInput, as for Cari Lead; no city searches the whole country.
+  z
+    .object({ keyword: z.string().trim().min(2).max(300), city: z.string().max(120).nullish(), district: z.string().max(80).nullish(), radiusKm: z.number().nullish(), maxResults: z.number() })
+    .strict(),
+  z.object({ searchId: z.number().int().positive(), placeIds: z.array(z.string().min(1).max(300)).min(1).max(500) }).strict(),
 ])
 
 /** Starts a Google Maps search, or saves places of one as leads. */
@@ -57,7 +67,7 @@ export async function POST(req: Request) {
   const refused = refuseShop(req)
   if (refused) return refused
   const parsed = command.safeParse(await req.json().catch(() => null))
-  if (!parsed.success) return NextResponse.json({ error: 'Isi jenis usaha dan kotanya dulu' }, { status: 400 })
+  if (!parsed.success) return NextResponse.json({ error: 'Isi jenis usahanya dulu' }, { status: 400 })
   const db = workspaceDb(MAIN_WORKSPACE)
   if ('searchId' in parsed.data) return NextResponse.json(saveLeads(db, parsed.data.searchId, parsed.data.placeIds))
 
