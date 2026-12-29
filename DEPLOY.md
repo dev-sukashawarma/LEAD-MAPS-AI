@@ -35,6 +35,7 @@ dan Coolify cukup membuka aplikasi di `127.0.0.1:<port>`.
 | `TELEGRAM_BOT_TOKEN` | opsional; bot sendiri per resource, jangan dipakai berdua |
 | `SENDWIA_API_KEY` | opsional: API key SendWia untuk akun utama saja. Bila diisi, formulir di aplikasi hilang dan akun lain tidak bisa memakai WhatsApp |
 | `CHATGERCEP_KEY`, `CHATGERCEP_URL` | opsional, internal: balasan lead dijawab ChatGercep (URL bawaan: `https://chatgercep.com`) |
+| `WA_HISTORY_KEY` | opsional, internal: kunci (`openssl rand -hex 32`) yang dipakai dashboard toko membaca riwayat chat lead akun utama. Isi yang sama dipasang di toko sebagai `LEADS_WA_KEY`; kosong = mati |
 | `BUSINESS_KEYS` | opsional: nomor dan kunci bisnis lain, `username=nomor,swk_...,cgk_...`, dipisah `;` (lihat "Beberapa bisnis") |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | opsional, Email AI: akun email pengirim (port 465 = SSL, 587 = STARTTLS) |
 | `IMAP_HOST`, `IMAP_PORT` | opsional, Email AI: membaca balasan (993 = SSL); login sama dengan SMTP kecuali diisi `IMAP_USER`/`IMAP_PASSWORD` |
