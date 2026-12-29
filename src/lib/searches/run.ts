@@ -100,6 +100,7 @@ export async function runSearchJob(
         city,
         district: search.district,
         radiusM: search.radiusM,
+        share: !investor,
         max: search.maxResults,
         cursor: search.cursor,
         existingIds,

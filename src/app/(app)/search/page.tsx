@@ -10,6 +10,7 @@ import {
   type InvestorSectorId,
   type InvestorTypeId,
 } from '@/lib/searches/investor'
+import { KeywordAi } from './keyword-ai'
 import { OutletPicker, type Outlet } from './outlet-picker'
 
 type Country = { code: string; name: string }
@@ -101,6 +102,8 @@ export default function SearchPage() {
   const [coverageKm, setCoverageKm] = useState(0)
   const [mode, setMode] = useState<Mode>('business')
   const [keyword, setKeyword] = useState('')
+  // What the owner offers, remembered between visits; the AI suggests keywords from it.
+  const [goal, setGoal] = useState('')
   const [investorSector, setInvestorSector] = useState<InvestorSectorId>('fnb')
   const [investorTypes, setInvestorTypes] = useState<Set<InvestorTypeId>>(new Set(DEFAULT_INVESTOR_TYPES.fnb))
   const [customTypes, setCustomTypes] = useState<string[]>([])
@@ -128,6 +131,10 @@ export default function SearchPage() {
     fetch('/api/countries')
       .then((r) => r.json())
       .then(setCountries)
+    fetch('/api/settings')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s: { searchGoal?: string } | null) => s?.searchGoal && setGoal((typed) => typed || s.searchGoal!))
+      .catch(() => {})
   }, [])
 
   useEffect(() => {
@@ -293,11 +300,34 @@ export default function SearchPage() {
         </div>
 
         {mode === 'business' ? (
-          <label className="block space-y-1.5 text-sm">
-            <span className="font-medium">Kata kunci</span>
-            <input className={inputClass} value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder={nearOutlet ? 'Contoh: kantor, sekolah, gym' : 'Contoh: kafe, dokter gigi, bengkel'} required />
-            {nearOutlet && <span className="block text-xs text-slate-500">Pisahkan dengan koma untuk mencari beberapa jenis tempat sekaligus.</span>}
-          </label>
+          <div className="space-y-3">
+            <label className="block space-y-1.5 text-sm">
+              <span className="font-medium">Kata kunci</span>
+              <input
+                className={inputClass}
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+                maxLength={300}
+                placeholder={nearOutlet ? 'Contoh: kantor, sekolah, gym' : 'Contoh: kafe, dokter gigi, bengkel'}
+                required
+              />
+              <span className="block text-xs text-slate-500">Pisahkan dengan koma untuk mencari beberapa jenis tempat sekaligus.</span>
+            </label>
+            <KeywordAi
+              // Another place: the suggestions no longer fit.
+              key={nearOutlet ? `outlet-${outlet?.id}` : `kota-${country}-${city}-${district}`}
+              goal={goal}
+              onGoal={setGoal}
+              keyword={keyword}
+              onKeyword={setKeyword}
+              area={
+                nearOutlet
+                  ? { country, outletId: outlet?.id, radiusKm: outletRadiusKm }
+                  : { country, city: city || null, district: city && district ? district : null, radiusKm: radiusKm ? Number(radiusKm) : null }
+              }
+              blocked={nearOutlet && !outlet ? 'Pilih outlet dulu di bawah, supaya AI menyesuaikan dengan lokasinya.' : null}
+            />
+          </div>
         ) : (
           <fieldset className="space-y-2 text-sm">
             <legend className="sr-only">Investor</legend>

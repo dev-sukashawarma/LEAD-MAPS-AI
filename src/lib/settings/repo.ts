@@ -4,6 +4,8 @@ import { settings } from '@/lib/db/schema'
 
 export type Settings = {
   productInfo: string
+  /** What the owner last wanted to offer, for keyword suggestions. */
+  searchGoal: string
   /** Owner's direction for the AI: goal of the chat, tone, what to say or avoid. */
   aiInstructions: string
   dailyCap: number
@@ -112,6 +114,7 @@ export type StoredEmailAccount = {
 export const DEFAULT_SETTINGS: Settings = {
   productInfo: '',
   aiInstructions: '',
+  searchGoal: '',
   // A new official number may reach 250 people a day; reports and blocks lower that, so start low.
   dailyCap: 20,
   minDelaySec: 30,

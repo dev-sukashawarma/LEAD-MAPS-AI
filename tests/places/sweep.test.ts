@@ -219,3 +219,14 @@ describe('sweepSearch with several keywords', () => {
     expect(t.saved.map((p) => p.placeId)).toEqual(['vc'])
   })
 })
+
+describe('sweepSearch with several terms in one city', () => {
+  it('gives each term its share, and what one leaves over to the next', async () => {
+    const many = (id: string, n: number) => ({ places: Array.from({ length: n }, (_, i) => place(`${id}${i}`)), nextPageToken: 'lagi' })
+    const t = setup({ 'kantor in New York|': many('a', 20), 'gym in New York|': { places: [place('g')] }, 'klinik in New York|': many('k', 20) })
+    await sweepSearch({ ...base, city: NY, keywords: ['kantor', 'gym', 'klinik'], share: true, max: 30 }, t.deps)
+    const found = (id: string) => t.saved.filter((p) => p.placeId.startsWith(id)).length
+    expect([found('a'), found('g'), found('k')]).toEqual([10, 1, 19])
+    expect(t.calls).toHaveLength(3)
+  })
+})

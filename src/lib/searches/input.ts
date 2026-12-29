@@ -40,7 +40,7 @@ const common = {
 const schema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('business'),
-    keyword: z.string().trim().min(1, 'Kata kunci wajib diisi').max(100),
+    keyword: z.string().trim().min(1, 'Kata kunci wajib diisi').max(300, 'Kata kunci terlalu panjang'),
     ...common,
   }),
   z.object({
@@ -89,7 +89,7 @@ export function parseSearchInput(
   const terms =
     data.kind === 'investor'
       ? investorQueries(data.investorTypes, data.customTypes)
-      : { keyword: data.keyword, keywords: outlet ? splitKeywords(data.keyword) : null }
+      : { keyword: data.keyword, keywords: splitKeywords(data.keyword) }
   return {
     ok: true,
     value: {
@@ -105,7 +105,7 @@ export function parseSearchInput(
   }
 }
 
-/** "kantor, sekolah, gym" is three searches around an outlet; null when it is just one. */
+/** "kantor, sekolah, gym" is three searches; null when it is just one. */
 function splitKeywords(text: string): string[] | null {
   const terms = [...new Set(text.split(',').map((t) => t.trim()).filter(Boolean))].slice(0, MAX_KEYWORDS)
   return terms.length > 1 ? terms : null

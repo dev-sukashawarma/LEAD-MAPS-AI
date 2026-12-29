@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { KEYWORD_SYSTEM, keywordPrompt, parseKeywordPlan, type KeywordContext, type KeywordPlan } from './keywords'
 
 export const AI_INTENTS = [
   'interested',
@@ -56,6 +57,8 @@ export interface AiResponder {
   readImage?(image: { data: Buffer; mimeType: string }): Promise<string>
   /** Judges whether places from an investor search are real investors, one verdict per place. */
   checkInvestors?(candidates: InvestorCandidate[]): Promise<InvestorVerdict[]>
+  /** Google Maps search terms that lead to places likely to buy. */
+  suggestKeywords?(context: KeywordContext): Promise<KeywordPlan>
 }
 
 export type LeadFacts = {
@@ -453,6 +456,8 @@ function aiErrorMessage(status: number, body: string): string {
   return `AI error ${status}: ${detail.slice(0, 300)}`
 }
 
+const KEYWORDS_TIMEOUT_MS = 60_000
+
 export function createRouterResponder({
   baseUrl,
   apiKey,
@@ -463,11 +468,12 @@ export function createRouterResponder({
   const endpoint = `${baseUrl.replace(/\/+$/, '')}/chat/completions`
   const { headers, extraBody } = providerRequest(provider, apiKey)
 
-  async function complete(messages: Array<{ role: string; content: string | ContentPart[] }>): Promise<string> {
+  async function complete(messages: Array<{ role: string; content: string | ContentPart[] }>, signal?: AbortSignal): Promise<string> {
     const res = await fetchImpl(endpoint, {
       method: 'POST',
       headers,
       body: JSON.stringify({ model, stream: false, messages, ...extraBody }),
+      signal,
     })
     if (!res.ok) {
       throw new Error(aiErrorMessage(res.status, await res.text()))
@@ -496,6 +502,22 @@ export function createRouterResponder({
           { role: 'user', content: candidates.map(investorCandidateLines).join('\n\n') },
         ]),
       )
+    },
+
+    async suggestKeywords(context) {
+      const messages = [
+        { role: 'system', content: KEYWORD_SYSTEM },
+        { role: 'user', content: keywordPrompt(context) },
+      ]
+      // Someone is waiting for this one.
+      const signal = AbortSignal.timeout(KEYWORDS_TIMEOUT_MS)
+      const answer = await complete(messages, signal)
+      try {
+        return parseKeywordPlan(answer, context.avoid)
+      } catch {
+        // Smaller models sometimes wrap or break the JSON; one more try usually settles it.
+        return parseKeywordPlan(await complete(messages, signal), context.avoid)
+      }
     },
 
     async readImage({ data, mimeType }) {

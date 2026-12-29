@@ -17,6 +17,8 @@ export type SweepInput = {
   /** One kecamatan of `city`: searched by name, and places named in another kecamatan are dropped. */
   district?: string | null
   radiusM?: number | null
+  /** Several terms in one city each get their share of `max`; what one leaves over goes to the next. */
+  share?: boolean
   max: number
   cursor: number
   existingIds: Set<string>
@@ -67,6 +69,7 @@ export async function sweepSearch(input: SweepInput, deps: SweepDeps): Promise<{
     const { city: target, query } = targets[i]
     const radius = input.radiusM ?? autoRadius(target.population)
     let pageToken: string | undefined
+    const limit = input.share && input.city ? seen.size + Math.ceil((input.max - seen.size) / (targets.length - i)) : input.max
 
     for (let page = 0; page < MAX_PAGES; page++) {
       const res = await deps.places.textSearch({
@@ -82,7 +85,7 @@ export async function sweepSearch(input: SweepInput, deps: SweepDeps): Promise<{
 
       const fresh: NormalizedPlace[] = []
       for (const p of res.places ?? []) {
-        if (seen.size >= input.max) break
+        if (seen.size >= limit) break
         if (seen.has(p.id)) continue
         if (p.businessStatus && p.businessStatus !== 'OPERATIONAL') continue
         if (isExcluded(p, excluded, input.excludeNames)) continue
@@ -96,7 +99,7 @@ export async function sweepSearch(input: SweepInput, deps: SweepDeps): Promise<{
         deps.checkpoint(i, seen.size)
         return { count: seen.size }
       }
-      if (!res.nextPageToken) break
+      if (!res.nextPageToken || seen.size >= limit) break
       pageToken = res.nextPageToken
     }
 
