@@ -185,7 +185,7 @@ export default async function DashboardPage() {
               <div className="min-w-0">
                 <div className="truncate text-sm font-semibold">{s.keyword}</div>
                 <div className="truncate text-xs text-slate-500">
-                  {s.city ? `${s.city}, ` : ''}
+                  {s.outlet ? `sekitar ${s.outlet.name}, ` : s.city ? `${s.city}, ` : ''}
                   {countryNames.of(s.country) ?? s.country} · {s.resultCount} hasil · {SEARCH_STATUS[s.status]}
                 </div>
               </div>

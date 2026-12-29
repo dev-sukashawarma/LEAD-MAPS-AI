@@ -1,4 +1,4 @@
-import type { PlaceDetails, PlacesClient, TextSearchRequest, TextSearchResponse } from './types'
+import type { PlaceDetails, PlaceResult, PlacesClient, TextSearchRequest, TextSearchResponse } from './types'
 
 const ENDPOINT = 'https://places.googleapis.com/v1/places:searchText'
 const DETAILS_ENDPOINT = 'https://places.googleapis.com/v1/places'
@@ -22,6 +22,9 @@ export const PLACES_FIELD_MASK = [
   'places.businessStatus',
   'nextPageToken',
 ].join(',')
+
+/** Only what tells outlets apart, so Google charges its lower rate. */
+const FIND_FIELD_MASK = 'places.id,places.displayName,places.formattedAddress,places.addressComponents,places.location'
 
 export class PlacesApiError extends Error {
   constructor(
@@ -67,6 +70,16 @@ export function createPlacesClient({
         }
         await sleep(retryDelaysMs[attempt])
       }
+    },
+
+    async findPlaces(query: string, country: string): Promise<PlaceResult[]> {
+      const res = await fetchImpl(ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': apiKey, 'X-Goog-FieldMask': FIND_FIELD_MASK },
+        body: JSON.stringify({ textQuery: query, regionCode: country, languageCode: 'id', pageSize: 10 }),
+      })
+      if (!res.ok) throw new PlacesApiError(res.status, await res.text())
+      return ((await res.json()) as TextSearchResponse).places ?? []
     },
 
     async placeDetails(placeId: string): Promise<PlaceDetails> {

@@ -27,6 +27,10 @@ export type TextSearchRequest = {
   locationBias?: {
     circle: { center: { latitude: number; longitude: number }; radius: number }
   }
+  /** Nothing outside it is returned; Google only takes a rectangle here. */
+  locationRestriction?: {
+    rectangle: { low: { latitude: number; longitude: number }; high: { latitude: number; longitude: number } }
+  }
 }
 
 export type TextSearchResponse = { places?: PlaceResult[]; nextPageToken?: string }
@@ -35,6 +39,8 @@ export type PlaceDetails = Pick<PlaceResult, 'rating' | 'userRatingCount' | 'edi
 
 export interface PlacesClient {
   textSearch(req: TextSearchRequest): Promise<TextSearchResponse>
+  /** A few places matching a name or address, with where they are. */
+  findPlaces?(query: string, country: string): Promise<PlaceResult[]>
   /** Rating and description of one place, for leads saved before searches returned them. */
   placeDetails?(placeId: string): Promise<PlaceDetails>
 }

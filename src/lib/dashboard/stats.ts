@@ -14,7 +14,7 @@ export type DashboardData = {
   totals: { leads: number; searches: number; messagesSent: number; repliesReceived: number; chats: number; waiting: number }
   leadStatus: LeadStatusGroup[]
   daily: DailyActivity[]
-  recentSearches: Pick<Search, 'id' | 'keyword' | 'country' | 'city' | 'status' | 'resultCount' | 'createdAt'>[]
+  recentSearches: Pick<Search, 'id' | 'keyword' | 'country' | 'city' | 'outlet' | 'status' | 'resultCount' | 'createdAt'>[]
   /** Chats whose last lead message waits for a person. */
   waitingChats: { conversationId: number; leadName: string; lastMessage: string | null; updatedAt: Date }[]
   latestReplies: { conversationId: number; leadName: string; body: string; createdAt: Date }[]
@@ -109,6 +109,7 @@ export function getDashboardData(db: Db, now: Date = new Date()): DashboardData 
         keyword: searches.keyword,
         country: searches.country,
         city: searches.city,
+        outlet: searches.outlet,
         status: searches.status,
         resultCount: searches.resultCount,
         createdAt: searches.createdAt,

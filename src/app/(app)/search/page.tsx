@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from 'react'
 import { Select } from '@/components/select'
+import { distanceM } from '@/lib/places/geo'
 import {
   DEFAULT_INVESTOR_TYPES,
   INVESTOR_SECTORS,
@@ -9,6 +10,7 @@ import {
   type InvestorSectorId,
   type InvestorTypeId,
 } from '@/lib/searches/investor'
+import { OutletPicker, type Outlet } from './outlet-picker'
 
 type Country = { code: string; name: string }
 type Result = {
@@ -17,6 +19,8 @@ type Result = {
   address: string | null
   category: string | null
   city: string | null
+  lat: number | null
+  lng: number | null
   phoneRaw: string | null
   website: string | null
   /** Investor searches: the AI's verdict on whether this is a real investor. */
@@ -28,6 +32,8 @@ type SearchState = {
   status: 'queued' | 'running' | 'done' | 'failed'
   resultCount: number
   error: string | null
+  /** The point it searched around; null for a city or country. */
+  outlet?: { name: string; lat: number; lng: number } | null
 }
 type Mode = 'business' | 'investor'
 type CityOption = { name: string; radiusKm: number }
@@ -36,6 +42,8 @@ const kmFormat = new Intl.NumberFormat('id-ID')
 
 const MAX_OPTIONS = [20, 60, 100, 250, 500]
 const RADIUS_OPTIONS = [5, 10, 25, 50]
+const OUTLET_RADIUS_OPTIONS = [1, 2, 3, 4, 5]
+const distanceFormat = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 
 const inputClass =
   'w-full rounded-xl border border-slate-200 bg-paper px-3.5 py-2.5 text-sm outline-none transition focus:border-amber-400 focus:ring-4 focus:ring-amber-100'
@@ -103,6 +111,10 @@ export default function SearchPage() {
   const [kecamatanList, setKecamatanList] = useState<string[]>([])
   const [district, setDistrict] = useState('')
   const [radiusKm, setRadiusKm] = useState('')
+  // Search around one of the business's own outlets instead of a city.
+  const [nearOutlet, setNearOutlet] = useState(false)
+  const [outlet, setOutlet] = useState<Outlet | null>(null)
+  const [outletRadiusKm, setOutletRadiusKm] = useState(2)
   const [maxResults, setMaxResults] = useState(100)
   const [searchId, setSearchId] = useState<number | null>(null)
   const [search, setSearch] = useState<SearchState | null>(null)
@@ -191,9 +203,9 @@ export default function SearchPage() {
         kind: mode,
         ...target,
         country,
-        city: city || null,
-        district: city && district ? district : null,
-        radiusKm: radiusKm ? Number(radiusKm) : null,
+        ...(nearOutlet
+          ? { outletId: outlet?.id, radiusKm: outletRadiusKm }
+          : { city: city || null, district: city && district ? district : null, radiusKm: radiusKm ? Number(radiusKm) : null }),
         maxResults,
       }),
     })
@@ -238,8 +250,12 @@ export default function SearchPage() {
   const verdictCounts = Object.fromEntries(
     VERDICT_FILTERS.map(({ value }) => [value, value === 'all' ? results.length : results.filter((r) => verdictOf(r) === value).length]),
   ) as Record<VerdictFilter, number>
+  const center = search?.outlet
+  const distanceOf = (r: Result) => (center && r.lat !== null && r.lng !== null ? distanceM(center, { lat: r.lat, lng: r.lng }) : Infinity)
   // Investor searches open on the places the AI confirmed; the rest are one click away.
-  const shown = investorSearch && verdictFilter !== 'all' ? results.filter((r) => verdictOf(r) === verdictFilter) : results
+  const matching = investorSearch && verdictFilter !== 'all' ? results.filter((r) => verdictOf(r) === verdictFilter) : results
+  // Around an outlet: nearest first.
+  const shown = center ? [...matching].sort((a, b) => distanceOf(a) - distanceOf(b)) : matching
   // "Select all" never picks places the AI judged not to be investors.
   const selectable = shown.filter((r) => r.investorCheck !== 'not_investor')
   const allSelected = selectable.length > 0 && selectable.every((r) => selected.has(r.placeId))
@@ -279,7 +295,8 @@ export default function SearchPage() {
         {mode === 'business' ? (
           <label className="block space-y-1.5 text-sm">
             <span className="font-medium">Kata kunci</span>
-            <input className={inputClass} value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="Contoh: kafe, dokter gigi, bengkel" required />
+            <input className={inputClass} value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder={nearOutlet ? 'Contoh: kantor, sekolah, gym' : 'Contoh: kafe, dokter gigi, bengkel'} required />
+            {nearOutlet && <span className="block text-xs text-slate-500">Pisahkan dengan koma untuk mencari beberapa jenis tempat sekaligus.</span>}
           </label>
         ) : (
           <fieldset className="space-y-2 text-sm">
@@ -364,6 +381,51 @@ export default function SearchPage() {
           </fieldset>
         )}
 
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <span className="font-medium">Lokasi</span>
+          <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1" role="group" aria-label="Lokasi pencarian">
+            {[false, true].map((near) => (
+              <button
+                key={String(near)}
+                type="button"
+                onClick={() => setNearOutlet(near)}
+                aria-pressed={nearOutlet === near}
+                className={`rounded-lg px-4 py-1.5 font-medium transition-colors ${
+                  nearOutlet === near ? 'bg-amber-500 text-white shadow-sm' : 'text-slate-600 hover:text-slate-800'
+                }`}
+              >
+                {near ? 'Sekitar outlet' : 'Per kota'}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {nearOutlet && (
+          <div className="grid gap-4 md:grid-cols-4">
+            <OutletPicker value={outlet?.id ?? null} onChange={setOutlet} country={country} />
+            <div className="space-y-1.5 text-sm">
+              <span className="font-medium">Radius</span>
+              <Select
+                ariaLabel="Radius dari outlet"
+                value={String(outletRadiusKm)}
+                onChange={(value) => setOutletRadiusKm(Number(value))}
+                options={OUTLET_RADIUS_OPTIONS.map((km) => ({ value: String(km), label: `${km} km` }))}
+              />
+              <p className="text-xs text-slate-500">Jarak lurus dari outlet. Tempat di luar radius tidak ikut.</p>
+            </div>
+            <div className="space-y-1.5 text-sm">
+              <span className="font-medium">Maksimal hasil</span>
+              <Select
+                ariaLabel="Maksimal hasil"
+                value={String(maxResults)}
+                onChange={(value) => setMaxResults(Number(value))}
+                options={MAX_OPTIONS.map((n) => ({ value: String(n), label: `${n} hasil` }))}
+              />
+            </div>
+          </div>
+        )}
+
+        {!nearOutlet && (
         <div className={`grid gap-4 ${kecamatanList.length ? 'md:grid-cols-3 xl:grid-cols-5' : 'md:grid-cols-4'}`}>
           <div className="space-y-1.5 text-sm">
             <span className="font-medium">Negara</span>
@@ -435,11 +497,12 @@ export default function SearchPage() {
             />
           </div>
         </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-4">
           <button
             type="submit"
-            disabled={running || (mode === 'investor' && investorTypes.size === 0 && customTypes.length === 0)}
+            disabled={running || (nearOutlet && !outlet) || (mode === 'investor' && investorTypes.size === 0 && customTypes.length === 0)}
             className="rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-amber-600 disabled:opacity-50"
           >
             {running ? 'Mencari...' : mode === 'business' ? 'Cari lead' : 'Cari investor'}
@@ -473,7 +536,9 @@ export default function SearchPage() {
                   ? `${results.length} hasil sempat ditemukan sebelum pencarian berhenti.`
                   : running
                     ? `Mencari... ${results.length} hasil sejauh ini.`
-                    : `${results.length} hasil ditemukan. Pilih lead yang ingin disimpan.`}
+                    : center && results.length === 0
+                      ? `Tidak ada hasil di sekitar ${center.name}. Perbesar radius atau ganti kata kunci.`
+                      : `${results.length} hasil ditemukan${center ? ` di sekitar ${center.name}, urut dari yang terdekat` : ''}. Pilih lead yang ingin disimpan.`}
                 {investorSearch && results.length > 0 && (
                   <span className="mt-2 flex flex-wrap items-center gap-1.5 text-xs" role="group" aria-label="Hasil cek AI">
                     {VERDICT_FILTERS.filter(({ value }) => value === 'investor' || value === 'all' || verdictCounts[value] > 0).map(({ value, label }) => (
@@ -511,6 +576,7 @@ export default function SearchPage() {
                     <th className="px-2 py-2.5 font-medium">Bisnis</th>
                     <th className="px-2 py-2.5 font-medium">{investorSearch ? 'Kategori Google' : 'Kategori'}</th>
                     {investorSearch && <th className="px-2 py-2.5 font-medium">Cek AI</th>}
+                    {center && <th className="px-2 py-2.5 font-medium">Jarak</th>}
                     <th className="px-2 py-2.5 font-medium">Kota</th>
                     <th className="px-2 py-2.5 font-medium">Telepon</th>
                     <th className="px-2 py-2.5 font-medium">Website</th>
@@ -519,7 +585,7 @@ export default function SearchPage() {
                 <tbody>
                   {investorSearch && shown.length === 0 && results.length > 0 && (
                     <tr>
-                      <td colSpan={7} className="px-5 py-8 text-center text-sm text-slate-500">
+                      <td colSpan={8} className="px-5 py-8 text-center text-sm text-slate-500">
                         {verdictCounts.checking > 0
                           ? 'AI masih memeriksa hasil pencarian. Investor yang lolos muncul di sini.'
                           : 'Tidak ada hasil di kelompok ini. Coba lihat kelompok lain di atas, atau cari dengan jenis investor lain.'}
@@ -540,6 +606,9 @@ export default function SearchPage() {
                         <td className="px-2 py-3">
                           <InvestorBadge check={r.investorCheck ?? null} reason={r.investorReason ?? null} />
                         </td>
+                      )}
+                      {center && (
+                        <td className="px-2 py-3 whitespace-nowrap">{Number.isFinite(distanceOf(r)) ? `${distanceFormat.format(distanceOf(r) / 1000)} km` : '-'}</td>
                       )}
                       <td className="px-2 py-3">{r.city ?? '-'}</td>
                       <td className="px-2 py-3 whitespace-nowrap">{r.phoneRaw ?? '-'}</td>

@@ -1,10 +1,15 @@
 import { z } from 'zod'
 import { loadKecamatan } from '@/lib/places/kecamatan'
+import type { Outlet } from '@/lib/db/schema'
 import type { City } from '@/lib/places/types'
 import { INVESTOR_TYPE_IDS, investorQueries } from './investor'
 
 export const MAX_RESULT_OPTIONS = [20, 60, 100, 250, 500] as const
 export const RADIUS_KM_OPTIONS = [5, 10, 25, 50] as const
+
+/** Around an outlet. */
+export const OUTLET_RADIUS_KM_OPTIONS = [1, 2, 3, 4, 5] as const
+const MAX_KEYWORDS = 10
 
 export type CreateSearchInput = {
   kind: 'business' | 'investor'
@@ -15,6 +20,8 @@ export type CreateSearchInput = {
   /** One kecamatan of the city; null searches the whole city. */
   district: string | null
   radiusM: number | null
+  /** Search around this point instead of a city. */
+  outlet?: { name: string; lat: number; lng: number }
   maxResults: number
 }
 
@@ -25,7 +32,8 @@ const common = {
     .transform((s) => s.toUpperCase()),
   city: z.string().trim().min(1).nullish(),
   district: z.string().trim().min(1).max(80).nullish(),
-  radiusKm: z.union([z.literal(5), z.literal(10), z.literal(25), z.literal(50)]).nullish(),
+  outletId: z.number().int().positive().nullish(),
+  radiusKm: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(10), z.literal(25), z.literal(50)]).nullish(),
   maxResults: z.union([z.literal(20), z.literal(60), z.literal(100), z.literal(250), z.literal(500)]),
 }
 
@@ -47,6 +55,7 @@ const schema = z.discriminatedUnion('kind', [
 export function parseSearchInput(
   raw: unknown,
   loadCities: (country: string) => City[],
+  findOutlet: (id: number) => Outlet | undefined = () => undefined,
 ): { ok: true; value: CreateSearchInput } | { ok: false; error: string } {
   // Older clients send no kind: treat them as a business search.
   const withKind = raw && typeof raw === 'object' && !('kind' in raw) ? { ...raw, kind: 'business' } : raw
@@ -55,8 +64,17 @@ export function parseSearchInput(
     return { ok: false, error: parsed.error.issues[0]?.message ?? 'Input tidak valid' }
   }
   const data = parsed.data
-  const { country, city, district, radiusKm, maxResults } = data
-  if (radiusKm && !city) return { ok: false, error: 'Radius manual hanya untuk kota tertentu' }
+  const { city, district, radiusKm, maxResults } = data
+  const outlet = data.outletId ? findOutlet(data.outletId) : undefined
+  if (data.outletId) {
+    if (!outlet) return { ok: false, error: 'Outlet tidak ditemukan. Pilih outlet lain.' }
+    if (city || district) return { ok: false, error: 'Pilih kota atau outlet, jangan keduanya' }
+    if (!radiusKm || !OUTLET_RADIUS_KM_OPTIONS.some((km) => km === radiusKm)) return { ok: false, error: 'Radius dari outlet 1 sampai 5 km' }
+  } else if (radiusKm && !RADIUS_KM_OPTIONS.some((km) => km === radiusKm)) {
+    return { ok: false, error: 'Radius kota minimal 5 km' }
+  }
+  const country = outlet?.country ?? data.country
+  if (radiusKm && !city && !outlet) return { ok: false, error: 'Radius manual hanya untuk kota tertentu' }
   if (city && !loadCities(country).some((c) => c.name === city)) {
     return { ok: false, error: `Kota "${city}" tidak dikenal untuk ${country}` }
   }
@@ -71,7 +89,7 @@ export function parseSearchInput(
   const terms =
     data.kind === 'investor'
       ? investorQueries(data.investorTypes, data.customTypes)
-      : { keyword: data.keyword, keywords: null }
+      : { keyword: data.keyword, keywords: outlet ? splitKeywords(data.keyword) : null }
   return {
     ok: true,
     value: {
@@ -82,6 +100,13 @@ export function parseSearchInput(
       district: district ?? null,
       radiusM: radiusKm ? radiusKm * 1000 : null,
       maxResults,
+      ...(outlet ? { outlet: { name: outlet.name, lat: outlet.lat, lng: outlet.lng } } : {}),
     },
   }
+}
+
+/** "kantor, sekolah, gym" is three searches around an outlet; null when it is just one. */
+function splitKeywords(text: string): string[] | null {
+  const terms = [...new Set(text.split(',').map((t) => t.trim()).filter(Boolean))].slice(0, MAX_KEYWORDS)
+  return terms.length > 1 ? terms : null
 }

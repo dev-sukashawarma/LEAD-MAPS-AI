@@ -29,14 +29,14 @@ export type SweepDeps = {
   checkpoint: (cursor: number, count: number) => void
 }
 
-export function normalizePlace(p: PlaceResult, target: City, district: string | null = null): NormalizedPlace {
+export function normalizePlace(p: PlaceResult, target: City | null, district: string | null = null): NormalizedPlace {
   const locality = p.addressComponents?.find((c) => c.types?.includes('locality'))
   return {
     placeId: p.id,
     name: p.displayName?.text ?? '',
     address: p.formattedAddress ?? null,
     category: p.primaryTypeDisplayName?.text ?? null,
-    city: locality?.longText ?? target.name,
+    city: locality?.longText ?? target?.name ?? null,
     district: district ?? kecamatanFromAddress(p.formattedAddress ?? null),
     lat: p.location?.latitude ?? null,
     lng: p.location?.longitude ?? null,
@@ -48,7 +48,7 @@ export function normalizePlace(p: PlaceResult, target: City, district: string | 
   }
 }
 
-function isExcluded(p: PlaceResult, excluded: Set<string>, names?: RegExp): boolean {
+export function isExcluded(p: PlaceResult, excluded: Set<string>, names?: RegExp): boolean {
   if (names && [p.displayName?.text, p.primaryTypeDisplayName?.text].some((text) => text && names.test(text))) return true
   if (excluded.size === 0) return false
   return (p.primaryType !== undefined && excluded.has(p.primaryType)) || (p.types ?? []).some((t) => excluded.has(t))

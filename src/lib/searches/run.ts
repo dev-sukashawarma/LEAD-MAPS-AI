@@ -1,9 +1,11 @@
 import { asc, eq, inArray } from 'drizzle-orm'
 import type { Db } from '@/lib/db/client'
 import { searchResults, searches, type Search, type SearchResult } from '@/lib/db/schema'
+import { listOutlets } from '@/lib/outlets/repo'
+import { searchAround } from '@/lib/places/around'
 import { describeSearchError } from '@/lib/places/errors'
 import { sweepSearch } from '@/lib/places/sweep'
-import type { City, PlacesClient } from '@/lib/places/types'
+import type { City, NormalizedPlace, PlacesClient } from '@/lib/places/types'
 import type { CreateSearchInput } from './input'
 import { INVESTOR_EXCLUDED_NAMES, INVESTOR_EXCLUDED_TYPES } from './investor'
 
@@ -21,6 +23,7 @@ export function createSearch(db: Db, input: NewSearch): number {
       city: input.city,
       district: input.district ?? null,
       radiusM: input.radiusM,
+      outlet: input.outlet ?? null,
       maxResults: input.maxResults,
     })
     .returning({ id: searches.id })
@@ -61,12 +64,38 @@ export async function runSearchJob(
         .map((r) => r.placeId),
     )
 
+    const save = (found: NormalizedPlace[]) => {
+      db.insert(searchResults)
+        .values(found.map((p) => ({ searchId: id, ...p })))
+        .onConflictDoNothing()
+        .run()
+    }
+    const investor = search.kind === 'investor'
+    if (search.outlet) {
+      const { count } = await searchAround(
+        {
+          center: search.outlet,
+          radiusM: search.radiusM ?? 5_000,
+          keywords: search.keywords?.length ? search.keywords : [search.keyword],
+          excludeTypes: investor ? INVESTOR_EXCLUDED_TYPES : [],
+          excludeNames: investor ? INVESTOR_EXCLUDED_NAMES : undefined,
+          country: search.country,
+          max: search.maxResults,
+          existingIds,
+          ownIds: new Set(listOutlets(db).flatMap((o) => (o.placeId ? [o.placeId] : []))),
+        },
+        { places: deps.places, save },
+      )
+      db.update(searches).set({ status: 'done', resultCount: count, error: null }).where(eq(searches.id, id)).run()
+      return
+    }
+
     const { count } = await sweepSearch(
       {
         keyword: search.keyword,
         keywords: search.keywords,
-        excludeTypes: search.kind === 'investor' ? INVESTOR_EXCLUDED_TYPES : [],
-        excludeNames: search.kind === 'investor' ? INVESTOR_EXCLUDED_NAMES : undefined,
+        excludeTypes: investor ? INVESTOR_EXCLUDED_TYPES : [],
+        excludeNames: investor ? INVESTOR_EXCLUDED_NAMES : undefined,
         country: search.country,
         city,
         district: search.district,
@@ -78,12 +107,7 @@ export async function runSearchJob(
       {
         places: deps.places,
         cities,
-        save: (found) => {
-          db.insert(searchResults)
-            .values(found.map((p) => ({ searchId: id, ...p })))
-            .onConflictDoNothing()
-            .run()
-        },
+        save,
         checkpoint: (cursor, resultCount) => {
           db.update(searches).set({ cursor, resultCount }).where(eq(searches.id, id)).run()
         },

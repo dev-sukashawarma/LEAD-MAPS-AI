@@ -11,6 +11,23 @@ export const INVESTOR_CHECKS = ['investor', 'not_investor', 'unsure'] as const
 export const ENRICH_STATUSES = ['none', 'pending', 'done', 'failed'] as const
 export const DETAILS_STATUSES = ['pending', 'done', 'failed'] as const
 
+/** The business's own outlets, saved as points to search leads around. */
+export const outlets = sqliteTable(
+  'outlets',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    name: text('name').notNull(),
+    address: text('address'),
+    country: text('country').notNull(),
+    lat: real('lat').notNull(),
+    lng: real('lng').notNull(),
+    /** Google's id; null for a point given as coordinates. */
+    placeId: text('place_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('outlets_place').on(t.placeId)],
+)
+
 export const searches = sqliteTable('searches', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   keyword: text('keyword').notNull(),
@@ -19,6 +36,8 @@ export const searches = sqliteTable('searches', {
   /** One kecamatan of the city to search instead of the whole city. */
   district: text('district'),
   radiusM: integer('radius_m'),
+  /** Searched around this point instead of a city; a copy, so it outlives the saved outlet. */
+  outlet: text('outlet', { mode: 'json' }).$type<{ name: string; lat: number; lng: number }>(),
   maxResults: integer('max_results').notNull(),
   kind: text('kind', { enum: LEAD_KINDS }).notNull().default('business'),
   /** Every query term for this search; null means just `keyword`. */
@@ -115,6 +134,7 @@ export const leads = sqliteTable('leads', {
   createdAt: createdAt(),
 })
 
+export type Outlet = typeof outlets.$inferSelect
 export type Search = typeof searches.$inferSelect
 export type SearchResult = typeof searchResults.$inferSelect
 export type Lead = typeof leads.$inferSelect
