@@ -118,7 +118,7 @@ async function tellChatgercep(db: Db, chat: Chat, tell: (api: ChatgercepApi) => 
   try {
     const settings = getSettings(db)
     const api = chatgercepApi(settings)
-    if (!api) return 'ChatGercep tidak terhubung. Periksa CHATGERCEP_KEY di server.'
+    if (!api) return 'ChatGercep tidak terhubung. Periksa CHATGERCEP_KEY (atau BUSINESS_KEYS) di server.'
     // Another number's key would pause that number's chat with this person instead.
     if (chat.waFromPhone && !answersFor(settings, chat.waFromPhone)) return `ChatGercep sekarang terhubung ke nomor lain, bukan ${chat.waFromPhone}.`
     await tell(api)

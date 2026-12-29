@@ -7,6 +7,7 @@ import { getSettings, updateSettings } from '@/lib/settings/repo'
 import type { SendwiaApi } from './api'
 import { getSendwiaApi, sendwiaApi } from './config'
 import { WEBHOOK_EVENTS } from './events'
+import { numberFilter, serverKeys } from './server-keys'
 import { syncAccounts } from './sync'
 
 /** What the "Kelola nomor" panel shows about the SendWia connection. */
@@ -76,7 +77,7 @@ async function ensureWebhook(db: Db, api: SendwiaApi, workspace: string, appUrl:
 
 /** Refreshes numbers and the webhook. A webhook problem is reported but never blocks sending. */
 export async function refreshConnection(db: Db, api: SendwiaApi, workspace: string, appUrl: string | undefined = process.env.APP_URL): Promise<number> {
-  const official = await syncAccounts(db, api)
+  const official = await syncAccounts(db, api, numberFilter(workspace))
   try {
     await ensureWebhook(db, api, workspace, appUrl)
     updateSettings(db, { sendwiaLastError: null })
@@ -97,7 +98,12 @@ export async function connectSendwia(
   const secret = sealSecret()
   if (!secret) throw new Error('Login aplikasi belum diatur, API key tidak bisa disimpan aman.')
   await api.me()
-  if (!(await api.accounts()).some((a) => a.gateway === 'official')) {
+  const official = (await api.accounts()).filter((a) => a.gateway === 'official')
+  const { number } = serverKeys(workspace)
+  if (number && !official.some((a) => numberFilter(workspace)(a.phone_number))) {
+    throw new Error(`Nomor +${number} tidak ada di akun SendWia pemilik key ini, atau bukan nomor Official (Meta).`)
+  }
+  if (official.length === 0) {
     throw new Error('Akun SendWia ini belum punya nomor Official (Meta). Hubungkan nomor Official di SendWia dulu; nomor scan QR (Unofficial) tidak dipakai.')
   }
   const before = getSettings(db)

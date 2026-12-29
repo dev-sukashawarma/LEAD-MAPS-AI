@@ -35,6 +35,7 @@ dan Coolify cukup membuka aplikasi di `127.0.0.1:<port>`.
 | `TELEGRAM_BOT_TOKEN` | opsional; bot sendiri per resource, jangan dipakai berdua |
 | `SENDWIA_API_KEY` | opsional: API key SendWia untuk akun utama saja. Bila diisi, formulir di aplikasi hilang dan akun lain tidak bisa memakai WhatsApp |
 | `CHATGERCEP_KEY`, `CHATGERCEP_URL` | opsional, internal: balasan lead dijawab ChatGercep (URL bawaan: `https://chatgercep.com`) |
+| `BUSINESS_KEYS` | opsional: nomor dan kunci bisnis lain, `username=nomor,swk_...,cgk_...`, dipisah `;` (lihat "Beberapa bisnis") |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | opsional, Email AI: akun email pengirim (port 465 = SSL, 587 = STARTTLS) |
 | `IMAP_HOST`, `IMAP_PORT` | opsional, Email AI: membaca balasan (993 = SSL); login sama dengan SMTP kecuali diisi `IMAP_USER`/`IMAP_PASSWORD` |
 | `EMAIL_FROM`, `EMAIL_FROM_NAME` | opsional: alamat dan nama pengirim (bawaan: `SMTP_USER`) |
@@ -88,6 +89,23 @@ dashboard SendWia, tapi:
 - Domain berganti? Ubah `APP_URL` lalu redeploy; webhook lama diganti otomatis.
 
 Telegram: **Pengaturan → Pemantauan Telegram → Hubungkan Telegram**.
+
+## Beberapa bisnis dalam satu aplikasi
+
+Tiap bisnis satu login, dengan lead, arahan AI, batas harian, chat, nomor SendWia dan ChatGercep sendiri. Akun utama
+tetap memakai `SENDWIA_API_KEY` dan `CHATGERCEP_KEY`; bisnis lain diatur begini:
+
+1. SendWia: nomor bisnis itu terhubung sebagai **Official (Meta)** mode **Coexistence**, dan template pembukanya sudah
+   disetujui Meta. Boleh di akun SendWia yang sama (kunci `swk_` yang sama) atau akun lain.
+2. ChatGercep: scan QR nomor yang **sama**, isi Informasi Usaha bisnis itu, nyalakan balasan otomatis, lalu buat kunci
+   (`cgk_...`) di halaman nomornya. Izin pengirim akun itu harus aktif.
+3. Aplikasi ini: **Pengaturan > Akun**, tambah login, mis. `tokobudi`.
+4. Coolify: isi `BUSINESS_KEYS`, lalu redeploy. Contoh dua bisnis:
+   `tokobudi=6281234567890,swk_live_xxx,cgk_xxx;tokosari=6289876543210,swk_live_yyy,cgk_yyy`
+
+Nomor yang tertulis di `BUSINESS_KEYS` hanya bisa dipakai login itu, juga bila satu akun SendWia dengan akun utama. Selama
+kunci ChatGercep belum tersambung, atau milik nomor lain, pesan pembuka bisnis itu ditahan supaya balasannya tidak
+berbayar. Bila sebuah bisnis dihapus dari `BUSINESS_KEYS`, WhatsApp-nya diputus; lead dan chat-nya tetap ada.
 
 ## Opsional: balasan lewat scan QR
 

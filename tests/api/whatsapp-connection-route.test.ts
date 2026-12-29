@@ -21,6 +21,7 @@ let sendwia: ReturnType<typeof fakeSendwia>
 beforeEach(() => {
   stubLogin()
   vi.stubEnv('SENDWIA_API_KEY', undefined)
+  vi.stubEnv('BUSINESS_KEYS', undefined)
   session.admin = true
   key = `swk_live_rahasia_${++keys}`
   session.db = db = testDb()
@@ -51,6 +52,19 @@ describe('/api/whatsapp/connection', () => {
     expect(sendwia.requests).toHaveLength(asked)
     vi.stubEnv('SENDWIA_API_KEY', undefined)
     expect((await read(await GET())).json).toMatchObject({ connected: true })
+  })
+
+  it('lets a business see its own connection, which only the server can change', async () => {
+    session.admin = false
+    vi.stubEnv('BUSINESS_KEYS', `toko-lain=628999,${key}`)
+    expect((await GET()).status).toBe(403)
+    vi.stubEnv('BUSINESS_KEYS', `toko-budi=628111,${key}`)
+    expect((await GET()).status).toBe(200)
+    expect(await save(key)).toMatchObject({ status: 403, json: { error: expect.stringContaining('di server') } })
+    expect((await DELETE()).status).toBe(403)
+    // The admin's own connection does not change because another business was added.
+    session.admin = true
+    expect((await save(key)).status).toBe(200)
   })
 
   it('saves a key for the workspace of this login and never shows it again', async () => {

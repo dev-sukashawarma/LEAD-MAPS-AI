@@ -88,7 +88,7 @@ export function ChatgercepCard() {
       {view.error && (
         <p className="rounded-xl bg-amber-50 px-4 py-3 text-xs break-words text-amber-800">
           <b>Belum siap.</b> {view.error.replace(/\.?$/, '.')}
-          {view.connected && ' Template pembuka dari nomor ini menunggu sampai ChatGercep siap menjawab.'}
+          {' '}Template pembuka dari nomor ini menunggu sampai ChatGercep siap menjawab.
         </p>
       )}
     </section>

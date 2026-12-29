@@ -19,7 +19,7 @@ export type ChatgercepView = {
   error: string | null
 }
 
-export const CHATGERCEP_KEY_UNREADABLE = 'Kunci ChatGercep yang tersimpan tidak bisa dibuka lagi karena login aplikasi berubah. Isi ulang CHATGERCEP_KEY di server.'
+export const CHATGERCEP_KEY_UNREADABLE = 'Kunci ChatGercep yang tersimpan tidak bisa dibuka lagi karena login aplikasi berubah. Isi ulang CHATGERCEP_KEY (atau BUSINESS_KEYS) di server.'
 const NOT_READY = 'Nomor ini belum siap di ChatGercep'
 
 const digits = (phone: string | null | undefined) => (phone ?? '').replace(/\D/g, '')
@@ -59,12 +59,16 @@ export function noteChatgercepError(db: Db, error: string | null, settings: Pick
   if (settings.chatgercepLastError !== error) updateSettings(db, { chatgercepLastError: error })
 }
 
-/** Checks and saves a key. Throws with a readable message when it is refused; a number that is not ready yet is only a warning. */
-export async function connectChatgercep(db: Db, url: string, key: string, api: ChatgercepApi = createChatgercepApi({ url, key })): Promise<void> {
+/**
+ * Checks and saves a key. Throws with a readable message when it is refused, or belongs to another number than
+ * `number`; a number that is not ready yet is only a warning.
+ */
+export async function connectChatgercep(db: Db, url: string, key: string, number: string | null = null, api: ChatgercepApi = createChatgercepApi({ url, key })): Promise<void> {
   const secret = sealSecret()
   if (!secret) throw new Error('Login aplikasi belum diatur, kunci tidak bisa disimpan aman.')
   const status = await api.status()
   if (!status.wa) throw new Error('Nomor pemilik kunci ini belum tertaut ke WhatsApp di ChatGercep. Tautkan dulu di sana.')
+  if (number && status.wa !== number) throw new Error(`Kunci ChatGercep ini milik nomor +${status.wa}, bukan +${number}. Pakai kunci dari halaman nomor yang sama.`)
   updateSettings(db, {
     chatgercep: { url, keyEnc: encryptSecret(key, secret), wa: status.wa, label: status.label },
     chatgercepLastError: problemOf(status),

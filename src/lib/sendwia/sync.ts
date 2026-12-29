@@ -29,10 +29,11 @@ export function accountLookup(db: Db): AccountLookup {
 /**
  * Copies the official (Meta) numbers of the SendWia account into wa_accounts. A number this app already
  * knew by phone keeps its row, also when it returns under another SendWia id, so its chats stay with it. Unofficial numbers are never used.
- * Returns how many official numbers there are.
+ * `uses` leaves out numbers of other businesses on the same SendWia account. Returns how many official numbers there are.
  */
-export async function syncAccounts(db: Db, api: SendwiaApi): Promise<number> {
-  const official = (await api.accounts()).filter((a) => a.gateway === 'official')
+export async function syncAccounts(db: Db, api: SendwiaApi, uses: (phone: string | null) => boolean = () => true): Promise<number> {
+  const everyOfficial = (await api.accounts()).filter((a) => a.gateway === 'official')
+  const official = everyOfficial.filter((a) => uses(a.phone_number))
   db.transaction((tx) => {
     const rows = tx.select().from(waAccounts).all()
     for (const a of official) {
@@ -58,7 +59,8 @@ export async function syncAccounts(db: Db, api: SendwiaApi): Promise<number> {
     }
     for (const r of rows) {
       if (!r.providerId || official.some((a) => a.id === r.providerId)) continue
-      tx.update(waAccounts).set({ status: 'disconnected', error: 'Nomor ini tidak ada lagi di akun SendWia.' }).where(eq(waAccounts.id, r.id)).run()
+      const error = everyOfficial.some((a) => a.id === r.providerId) ? 'Nomor ini dipakai bisnis lain di aplikasi ini.' : 'Nomor ini tidak ada lagi di akun SendWia.'
+      tx.update(waAccounts).set({ status: 'disconnected', error }).where(eq(waAccounts.id, r.id)).run()
     }
   })
   return official.length

@@ -76,6 +76,8 @@ export type Settings = {
   sendwiaInboundSince: number | null
   /** Written by the worker for the "Kelola nomor" panel. */
   sendwiaLastError: string | null
+  /** The keys below came from BUSINESS_KEYS on the server, so they go when this business is taken out there. */
+  whatsappFromServer: boolean
   /** ChatGercep, which answers the leads of one of our numbers; `wa` is that number in digits, keyEnc encryptSecret() output. */
   chatgercep: { url: string; keyEnc: string; wa: string; label: string } | null
   /** Why openers of that number wait, for the "Kelola nomor" panel. */
@@ -156,6 +158,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sendwiaWebhook: null,
   sendwiaInboundSince: null,
   sendwiaLastError: null,
+  whatsappFromServer: false,
   chatgercep: null,
   chatgercepLastError: null,
 }

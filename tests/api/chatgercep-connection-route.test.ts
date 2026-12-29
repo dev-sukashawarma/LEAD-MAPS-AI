@@ -8,8 +8,8 @@ import { testDb } from '../helpers/db'
 import { stubLogin } from '../helpers/env'
 import { linkWhatsApp } from '../helpers/wa'
 
-const session = vi.hoisted(() => ({ db: null as unknown, admin: true }))
-vi.mock('@/lib/auth/current-user', () => ({ isAdmin: async () => session.admin }))
+const session = vi.hoisted(() => ({ db: null as unknown, admin: true, workspace: 'tokobudi' }))
+vi.mock('@/lib/auth/current-user', () => ({ isAdmin: async () => session.admin, requestWorkspace: async () => session.workspace }))
 vi.mock('@/lib/db/client', async (original) => ({ ...(await original<typeof import('@/lib/db/client')>()), getDb: async () => session.db }))
 
 let db: Db
@@ -19,6 +19,7 @@ beforeEach(() => {
   session.db = db = testDb()
   session.admin = true
   vi.stubEnv('CHATGERCEP_KEY', undefined)
+  vi.stubEnv('BUSINESS_KEYS', undefined)
   chatgercep = fakeChatgercep()
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
@@ -52,6 +53,15 @@ describe('/api/chatgercep/connection', () => {
     expect(await read(await GET())).toMatchObject({ status: 200, json: { connected: false, error: null } })
     updateSettings(db, { chatgercepLastError: 'Kunci tidak dikenal' })
     expect((await read(await GET())).json).toMatchObject({ connected: false, error: 'Kunci tidak dikenal' })
+  })
+
+  it('shows a business its own ChatGercep, and no other login', async () => {
+    vi.stubEnv('BUSINESS_KEYS', `tokobudi=628111,swk_live_budi1234,${CHATGERCEP_TEST_KEY}`)
+    session.admin = false
+    expect(await read(await GET())).toMatchObject({ status: 200, json: { connected: false } })
+    session.workspace = 'tokosari'
+    expect((await GET()).status).toBe(403)
+    session.workspace = 'tokobudi'
   })
 
   it('never shows the key', async () => {

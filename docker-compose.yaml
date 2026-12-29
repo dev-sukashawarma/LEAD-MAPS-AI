@@ -27,6 +27,7 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       SENDWIA_API_KEY: ${SENDWIA_API_KEY:-}
       CHATGERCEP_KEY: ${CHATGERCEP_KEY:-}
+      BUSINESS_KEYS: ${BUSINESS_KEYS:-}
     volumes:
       - storage:/app/storage
     healthcheck:
@@ -57,6 +58,7 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       SENDWIA_API_KEY: ${SENDWIA_API_KEY:-}
       CHATGERCEP_KEY: ${CHATGERCEP_KEY:-}
+      BUSINESS_KEYS: ${BUSINESS_KEYS:-}
     volumes:
       - storage:/app/storage
     depends_on:

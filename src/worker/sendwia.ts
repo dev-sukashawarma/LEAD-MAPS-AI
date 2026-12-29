@@ -4,6 +4,7 @@ import { waAccounts } from '@/lib/db/schema'
 import type { SendwiaApi } from '@/lib/sendwia/api'
 import { getSendwiaApi } from '@/lib/sendwia/config'
 import { KEY_UNREADABLE, refreshConnection, webhookSecret } from '@/lib/sendwia/connection'
+import { numberFilter } from '@/lib/sendwia/server-keys'
 import { pollInbound, pollOwnMessages, pollStatuses, syncAccounts } from '@/lib/sendwia/sync'
 import { getWhatsAppClient } from '@/lib/services'
 import { getSettings, updateSettings } from '@/lib/settings/repo'
@@ -75,7 +76,7 @@ export class SendwiaLink {
           this.webhookCheckAt = t + WEBHOOK_CHECK_MS
           this.failed = false
         } else {
-          await syncAccounts(this.db, api)
+          await syncAccounts(this.db, api, numberFilter(this.workspace))
         }
       }
       // Before the leads' messages, so the AI knows what a person already answered.

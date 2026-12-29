@@ -8,6 +8,7 @@ import { emailConfigKey, resolveEmailConfig } from '@/lib/email/config'
 import { createEmailClients } from '@/lib/email/clients'
 import { createTelegramClient } from '@/lib/telegram/client'
 import { processTelegramUpdates } from '@/lib/telegram/monitor'
+import { businesses } from '@/lib/sendwia/server-keys'
 import { listWorkspaces, MAIN_WORKSPACE, workspaceDb, workspaceLinkDir } from '@/lib/workspaces'
 import { ReplyLinks } from '@/worker/reply-link'
 import { SendwiaLink } from '@/worker/sendwia'
@@ -19,7 +20,7 @@ const INTERVAL_MS = 2000
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** One workspace's share of the worker: its database, WhatsApp (SendWia) and mailbox. */
-type Runner = { slug: string; db: Db; ctx: WorkerContext; whatsapp: SendwiaLink; replies: ReplyLinks; serverKeys?: ServerKeys; emailKey: string; aiKey: string; placesKey: string }
+type Runner = { slug: string; db: Db; ctx: WorkerContext; whatsapp: SendwiaLink; replies: ReplyLinks; serverKeys: ServerKeys; emailKey: string; aiKey: string; placesKey: string }
 
 /** Searches fail with a clear message until the customer saves a Google key in Pengaturan. */
 const noPlaces: PlacesClient = {
@@ -50,8 +51,8 @@ async function main() {
         ctx: { db, ...shared, places: noPlaces, background: new Map() },
         whatsapp: new SendwiaLink(db, slug),
         replies: new ReplyLinks(db, workspaceLinkDir(slug)),
-        // The WhatsApp keys set on the server are the admin's: no other workspace ever gets them.
-        serverKeys: slug === MAIN_WORKSPACE ? new ServerKeys(db, slug) : undefined,
+        // WhatsApp keys set on the server, if this workspace has any of its own there.
+        serverKeys: new ServerKeys(db, slug),
         emailKey: '',
         aiKey: '',
         placesKey: '',
@@ -104,6 +105,9 @@ async function main() {
 
   console.log('LeadMap-AI worker started')
   if (shared.telegram) console.log('Telegram monitoring configured')
+  for (const { workspace } of businesses()) {
+    if (!listWorkspaces().includes(workspace)) console.error(`BUSINESS_KEYS: no login "${workspace}" yet. Add it in Pengaturan > Akun; it connects by itself.`)
+  }
 
   while (!stopping) {
     try {
@@ -115,12 +119,13 @@ async function main() {
       try {
         refreshEmail(runner)
         refreshKeys(runner)
-        runner.serverKeys?.sync()
-        if (!runner.serverKeys?.busy) runner.whatsapp.sync()
+        runner.serverKeys.sync()
+        if (!runner.serverKeys.busy) runner.whatsapp.sync()
         runner.replies.sync()
         // Openers through SendWia, replies through the linked device where there is one.
         const official = runner.whatsapp.client()
         runner.ctx.wa = official && runner.replies.wrap(official)
+        runner.ctx.holdOpeners = runner.serverKeys.holdOpeners
         await tick(runner.ctx)
       } catch (err) {
         console.error(`[${runner.slug}] Worker tick failed:`, err)

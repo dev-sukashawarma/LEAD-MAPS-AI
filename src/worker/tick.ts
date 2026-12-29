@@ -26,6 +26,8 @@ export type WorkerContext = {
   places: PlacesClient
   loadCities: (country: string) => City[]
   wa?: WhatsAppClient
+  /** No openers for now: ChatGercep should answer them but is not connected yet (see ServerKeys). */
+  holdOpeners?: boolean
   ai?: AiResponder
   /** When set, look up emails/LinkedIn from lead websites. */
   enrich?: EnrichDeps
@@ -99,7 +101,7 @@ export async function tick(ctx: WorkerContext): Promise<void> {
 
   // 2. Send manual replies waiting for the linked device, then the next queued first message
   await processManualReplies(ctx.db, ctx.wa, now)
-  if (ctx.wa) await processOutbox(ctx.db, ctx.wa, now)
+  if (ctx.wa && !ctx.holdOpeners) await processOutbox(ctx.db, ctx.wa, now)
   await deliverHandoffs(ctx.db, now).catch((err) => console.error('Reporting openers to ChatGercep failed:', err))
 
   // Email AI: read replies about once a minute, answer them, then send queued first emails.
