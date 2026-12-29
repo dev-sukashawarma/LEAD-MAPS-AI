@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
 import { getDb } from '@/lib/db/client'
 import { normalizePhone } from '@/lib/phone/normalize'
-import { releaseDeferredSends } from '@/lib/queue/release'
-import { getSettings, publicSettings, settingsConflict, settingsPatchSchema, updateSettings } from '@/lib/settings/repo'
+import { applySettings } from '@/lib/settings/apply'
+import { getSettings, publicSettings, settingsPatchSchema } from '@/lib/settings/repo'
 import { accountWithPhone } from '@/lib/wa-accounts/repo'
 
 export async function GET() {
@@ -29,19 +29,7 @@ export async function PATCH(req: Request) {
       parsed.data.ownerAlertPhone = phone.e164
     }
   }
-  const before = getSettings(db)
-  const conflict = settingsConflict({ ...before, ...parsed.data })
-  if (conflict) return NextResponse.json({ error: conflict }, { status: 400 })
-  const updated = updateSettings(db, parsed.data)
-  // New sending hours or daily cap settings apply to what is already queued, not only to new batches.
-  if (
-    updated.sendAnytime !== before.sendAnytime ||
-    updated.startHour !== before.startHour ||
-    updated.endHour !== before.endHour ||
-    updated.unlimitedDaily !== before.unlimitedDaily ||
-    updated.dailyCap !== before.dailyCap
-  ) {
-    releaseDeferredSends(db)
-  }
-  return NextResponse.json(publicSettings(updated))
+  const result = applySettings(db, parsed.data)
+  if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 })
+  return NextResponse.json(publicSettings(result.settings))
 }

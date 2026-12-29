@@ -1,12 +1,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { getDb } from '@/lib/db/client'
-import { startOutreach } from '@/lib/outreach/start'
-import { inArray } from 'drizzle-orm'
-import { leads } from '@/lib/db/schema'
-import { getSendwiaApi, isTestLead, isTestMode } from '@/lib/sendwia/config'
-import { chosenSenders } from '@/lib/sendwia/senders'
-import { templatesForSenders } from '@/lib/sendwia/templates'
+import { startBatch } from '@/lib/outreach/batch'
 import { updateSettings } from '@/lib/settings/repo'
 
 const schema = z.object({
@@ -35,35 +30,10 @@ export async function POST(req: Request) {
   }
   const { leadIds, instructions, templateId, variables, images } = parsed.data
   const db = await getDb()
-  const api = getSendwiaApi(db)
-  const senders = chosenSenders(db, parsed.data.waAccountId ?? null)
-  if (!api || senders.length === 0) return NextResponse.json({ error: 'Nomor WhatsApp yang dipilih belum terhubung' }, { status: 400 })
-
-  // A test key delivers nothing, yet each lead can get only one opener: do not use up real leads.
-  if (isTestMode(db)) {
-    const chosen = db.select({ placeId: leads.placeId }).from(leads).where(inArray(leads.id, leadIds.slice(0, 500))).all()
-    if (leadIds.length > 500 || !chosen.every(isTestLead)) {
-      return NextResponse.json({ error: 'API key SendWia masih Mode Uji: pesan tidak benar-benar terkirim. Pakai "Tes ke nomor sendiri", atau ganti ke kunci Mode Live.' }, { status: 400 })
-    }
-  }
-
-  // Read again from SendWia: the text and approval must be what Meta has now, not what the page showed.
-  let template
-  try {
-    template = (await templatesForSenders(api, senders.map((s) => s.providerId))).find((t) => t.id === templateId)
-  } catch (err) {
-    console.error('Checking the SendWia template failed:', err)
-    return NextResponse.json({ error: 'Template tidak bisa dicek ke SendWia. Coba lagi sebentar.' }, { status: 502 })
-  }
-  if (!template) return NextResponse.json({ error: 'Template ini tidak tersedia atau belum disetujui Meta untuk nomor yang dipilih' }, { status: 400 })
-  if (template.unsupported) return NextResponse.json({ error: template.unsupported }, { status: 400 })
-  if (variables.length !== template.keys.length) return NextResponse.json({ error: 'Isi semua variabel template' }, { status: 400 })
+  const result = await startBatch(db, { leadIds, templateId, variables, instructions, images, sender: parsed.data.waAccountId ?? null })
+  if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
 
   // Remember the latest brief so the Inbox can prefill it next time.
   updateSettings(db, { aiInstructions: instructions })
-  const { id, name, language, body, keys } = template
-  return NextResponse.json(
-    startOutreach(db, { leadIds, template: { id, name, language, body, keys }, variables, instructions, waAccountIds: senders.map((s) => s.id), images }),
-    { status: 201 },
-  )
+  return NextResponse.json(result.value, { status: 201 })
 }

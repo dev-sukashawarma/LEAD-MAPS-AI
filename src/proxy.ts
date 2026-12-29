@@ -5,8 +5,8 @@ import { getAuthConfig, SESSION_COOKIE, verifySessionToken } from '@/lib/auth/se
 // The health check is for the container platform and reveals nothing; the privacy
 // policy must be public for Google's OAuth consent screen. Checkout, its payment API and the
 // gateways' webhooks are public for buyers on bot24jam.com.
-// /api/wa-history is for the shop's server and checks its own key.
-const PUBLIC_PATHS = ['/login', '/privacy', '/panduan', '/checkout', '/api/checkout', '/api/payments', '/icon_bank', '/api/auth/login', '/api/auth/desktop', '/api/webhook/sendwia', '/api/wa-history', '/api/health', '/image']
+// /api/wa-history and /api/shop are for the shop's server and check its key.
+const PUBLIC_PATHS = ['/login', '/privacy', '/panduan', '/checkout', '/api/checkout', '/api/payments', '/icon_bank', '/api/auth/login', '/api/auth/desktop', '/api/webhook/sendwia', '/api/wa-history', '/api/shop', '/api/health', '/image']
 
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl

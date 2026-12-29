@@ -1,13 +1,10 @@
-import { createHash, timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
+import { refuseShop } from '@/lib/auth/shop'
 import { chatHistory, chatMessages } from '@/lib/conversations/history'
 import { MAIN_WORKSPACE, workspaceDb } from '@/lib/workspaces'
 
 export const dynamic = 'force-dynamic'
-
-const MIN_KEY = 24
-const hash = (text: string) => createHash('sha256').update(text).digest()
 
 const query = z.object({
   id: z.coerce.number().int().positive().optional(),
@@ -18,13 +15,11 @@ const query = z.object({
 
 /**
  * WhatsApp chats of the main workspace for the shop's dashboard, server to server and read-only.
- * `Authorization: Bearer <WA_HISTORY_KEY>`; without that key on the server the route does not exist.
+ * See lib/auth/shop for its key.
  */
 export function GET(req: Request) {
-  const key = process.env.WA_HISTORY_KEY?.trim() ?? ''
-  if (key.length < MIN_KEY) return NextResponse.json({ error: 'Tidak ditemukan' }, { status: 404 })
-  const given = /^Bearer (.+)$/.exec(req.headers.get('authorization') ?? '')?.[1] ?? ''
-  if (!timingSafeEqual(hash(given), hash(key))) return NextResponse.json({ error: 'Kunci ditolak' }, { status: 401 })
+  const refused = refuseShop(req)
+  if (refused) return refused
 
   const parsed = query.safeParse(Object.fromEntries(new URL(req.url).searchParams))
   if (!parsed.success) return NextResponse.json({ error: 'Permintaan tidak valid' }, { status: 400 })
